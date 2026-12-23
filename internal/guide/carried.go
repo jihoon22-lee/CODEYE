@@ -10,8 +10,9 @@ import (
 // fixed since, with its places where this source has them.
 type Carried struct {
 	// Entry is the problem as the stage that found it recorded it, and Verdict
-	// the last one of the recheck, nil for none. Neither names a command: this
-	// analysis gives the same numbers to commands of its own.
+	// the last one of the recheck, nil for none. How often it happens is the
+	// same in both (checklist.Problem). Neither names a command: this analysis
+	// gives the same numbers to commands of its own.
 	Entry, Verdict Entry
 	// Again: the recheck argues it again. Otherwise its verdict stands.
 	Again bool

@@ -87,8 +87,10 @@ type Problem struct {
 	Stage string `json:"stage"`
 	// Entry is the problem as that stage recorded it and Verdict the last one
 	// of the recheck, nil for a problem that has none, both in the shape of the
-	// result form. Neither names a command as its evidence: this analysis gives
-	// the same numbers to commands of its own.
+	// result form. How often it happens is the recheck's word in both, where it
+	// has one: a report keeps no other, and one from before the field none.
+	// Neither names a command as its evidence: this analysis gives the same
+	// numbers to commands of its own.
 	Entry   map[string]any `json:"entry"`
 	Verdict map[string]any `json:"verdict"`
 	// Commands are the commands that show it, and EvidenceRunID is the analysis

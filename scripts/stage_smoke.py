@@ -247,6 +247,7 @@ def check_saved_list(root, session, state, project, first, source, ran, most_pic
     """TC-1739: the list the first run saved, a person's change to it, a run of the same source and one of a changed source."""
     where = f"projects/{project}/checklist"
     ids = lambda items: sorted(x["id"] for x in items)
+    carried = []
 
     def analyse(last, as_saved, cleared):
         run_id = session.enqueue(project)
@@ -258,6 +259,7 @@ def check_saved_list(root, session, state, project, first, source, ran, most_pic
         # A stage that held no conversation tells how it went all the same.
         check_progress(session, project, run_id, view, records)
         check_went_on(last, report, records, ran, cleared)
+        carried.append(len(records["environment"]["earlier"]["problems"]))
         return run_id, report, records
 
     # The whole analysis saved its list, and what built and started the app.
@@ -294,6 +296,7 @@ def check_saved_list(root, session, state, project, first, source, ran, most_pic
     # The changed source: the model adds what is new and gets past neither of the person's words.
     mock.write_project(source, mock.CHANGED)
     third, after, records = analyse(before, ("documents",), cleared=True)
+    print(f"  이어받은 문제: 같은 소스의 분석 {carried[0]}개, 바뀐 소스의 분석 {carried[1]}개")
     # The page has its form now, so the app stage does without the browser and has nothing to say of pictures.
     assert all("browser" not in t["tools"] for t in records["app"]["conversations"]), records["app"]["conversations"]
     assert WITHOUT_PICTURES not in records["app"]["limitations"] + after["limitations"], after["limitations"]
