@@ -171,6 +171,69 @@ func TestTestsThatCouldNotRunAreAskedForOnce(t *testing.T) {
 	}
 }
 
+// TC-1873: a text of the summary with words of the form is kept and sent back
+// once, with what to write instead.
+func TestSummaryTextsAreAskedForInPlainWords(t *testing.T) {
+	p, b := testPen(t, "summary")
+	entry := object{"item": "overview", "text": "빌드(C12)는 했지만 앱 실행·QA는 partial이고 severity가 높은 문제가 있다"}
+	r := call(t, p, "record", object{"list": "texts", "entry": entry})
+	if want := "refused: form_words\n사용자가 읽는 글에 기록 양식의 낱말이 있다. 우리말로 바꿔 같은 이름으로 다시 기록한다.\n- partial: 일부만 함\n- severity: 심각도\n- C12: 번호 대신 그 명령으로 한 일\n" +
+		"분석하는 프로젝트에 있는 이름이면 바꾸지 않고 백틱(`)으로 감싼다."; !r.IsError || r.Text != want {
+		t.Errorf("%+v", r)
+	}
+	if got := b.Lists()["texts"]; len(got) != 1 || got[0].Str("text") != entry["text"] {
+		t.Errorf("kept %v", got)
+	}
+	if r = call(t, p, "record", object{"list": "texts", "entry": entry}); r.IsError || r.Text != "바꿔 기록했다. texts 1건." {
+		t.Errorf("the same text again: %+v", r)
+	}
+	if r = call(t, p, "record", object{"list": "texts", "entry": object{"item": "error", "text": "`state_dir`를 비우면 test_deploy가 write_issues를 부르지 않는다"}}); r.IsError {
+		t.Errorf("names of the project: %+v", r)
+	}
+}
+
+// TC-1874: a reason or a way out with words of the form is sent back once,
+// after everything else a finish is sent back for. The reason of a done is
+// not kept and not looked at.
+func TestReasonIsAskedForInPlainWordsOnce(t *testing.T) {
+	open := guide.Gap{What: "써 보지 않은 점검 항목", Names: []string{"sign-in"}}
+	for _, c := range []struct {
+		stage                   string
+		status, reason, unblock string
+		open                    []guide.Gap
+		// refused are the codes of the finishes sent back.
+		refused string
+	}{
+		{"documents", "partial", "문서 둘은 not_tried다", "", nil, "form_words"},
+		{"documents", "not_done", "문서가 없다", "stage를 다시 한다", nil, "form_words"},
+		{"load", "not_applicable", "api_server가 없다", "", nil, "form_words"},
+		{"documents", "partial", "`docs/api.md`를 열지 못했다", "test_deploy를 고친다", nil, ""},
+		{"documents", "done", "모두 done이다", "", nil, ""},
+		{"app", "partial", "앱은 partial이다", "", []guide.Gap{open}, "not_finished form_words"},
+		{"environment", "done", "done이다", "", []guide.Gap{open}, "not_finished not_finished"},
+	} {
+		p, _ := testPen(t, c.stage, c.open...)
+		var refused []string
+		for p.finished() == nil && len(refused) < 5 {
+			if r := call(t, p, "finish", object{"status": c.status, "reason": c.reason, "unblock": c.unblock}); r.IsError {
+				code, _, _ := strings.Cut(strings.TrimPrefix(r.Text, "refused: "), "\n")
+				refused = append(refused, code)
+			}
+		}
+		if got := strings.Join(refused, " "); got != c.refused || p.finished().Reason != c.reason {
+			t.Errorf("%s %s %q: sent back for %q, taken as %+v", c.stage, c.status, c.reason, got, p.finished())
+		}
+	}
+	p, _ := testPen(t, "documents")
+	r := call(t, p, "finish", object{"status": "partial", "reason": "문서 둘은 not_tried다", "unblock": "stage를 다시 한다"})
+	if !strings.Contains(r.Text, "우리말로 바꿔 다시 끝낸다.\n- not_tried: 해 보지 못함\n- stage: 단계\n") || p.finished() != nil || p.last() == nil {
+		t.Errorf("%+v", r)
+	}
+	if r = call(t, p, "finish", object{"status": "partial", "reason": "문서 둘을 읽지 못했다"}); r.IsError || p.last() != p.finished() || p.last().Reason != "문서 둘을 읽지 못했다" {
+		t.Errorf("%+v, %+v", r, p.last())
+	}
+}
+
 // TC-1709: a key or a value the secrets analysis found does not get into the
 // records, whichever tool the model writes it with.
 func TestRecordingToolsMaskSecrets(t *testing.T) {

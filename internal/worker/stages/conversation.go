@@ -237,7 +237,7 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 			code = "policy_blocked"
 			break
 		}
-		if p := pen.finished(); p != nil {
+		if p := pen.last(); p != nil {
 			out.turn.Finish = p
 			out.record.Finish = &stagedoc.Finish{Status: p.Status, Reason: p.Reason, Unblock: p.Unblock}
 			code = ""

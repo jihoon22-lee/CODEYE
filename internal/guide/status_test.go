@@ -335,7 +335,7 @@ func TestShareOfTheAppAnswersForItself(t *testing.T) {
 	id, other := items[0].Str("id"), items[1].Str("id")
 	lists := map[string][]Entry{listChecks: {{"id": "x", "checklist_id": id, "result": resultNotTried, "note": "원격 저장소가 없다"}, {"id": "y", "checklist_id": other, "result": "pass"}}}
 	gaps := p.Missing(s, r, lists, first, nil)
-	if len(gaps) != 1 || gapText(gaps) != "해 보지 못한 것: x" || gaps[0].Skipped["x"] != "원격 저장소가 없다" {
+	if len(gaps) != 1 || gaps[0].String() != "해 보지 못한 것: x" || gaps[0].Skipped["x"] != "원격 저장소가 없다" {
 		t.Errorf("%+v", gaps)
 	}
 	if gaps = p.Missing(s, r, lists, second, nil); len(gaps) != 0 {
@@ -424,7 +424,7 @@ func TestMissingTellsTheUntriedApart(t *testing.T) {
 		c.entry["result"], c.entry["note"] = resultNotTried, "까닭"
 		gaps := p.Missing(s, r, map[string][]Entry{c.list: {c.entry}}, nil, nil)
 		i := slices.IndexFunc(gaps, func(g Gap) bool { return g.What == c.what })
-		if i < 0 || !slices.Contains(gaps[i].Names, c.name) || !maps.Equal(gaps[i].Skipped, map[string]string{c.name: "까닭"}) || strings.Contains(gapText(gaps), "까닭") {
+		if i < 0 || !slices.Contains(gaps[i].Names, c.name) || !maps.Equal(gaps[i].Skipped, map[string]string{c.name: "까닭"}) || strings.Contains(p.gapText(gaps), "까닭") {
 			t.Errorf("%s: %+v", id, gaps)
 		}
 	}
@@ -480,8 +480,8 @@ func TestMissingNamesWhatIsLeft(t *testing.T) {
 		}
 	}
 	lists := map[string][]Entry{"tools": r.List("static_analysis.tools"), "judgements": {{"id": "a", "finding_ids": []any{"F1"}}}}
-	if got := gapText(p.Missing(p.Stage("static_analysis"), r, lists, nil, []string{"F1", "F2"})); got != "판단하지 않은 도구 결과: F2" {
-		t.Errorf("%q", got)
+	if gaps := p.Missing(p.Stage("static_analysis"), r, lists, nil, []string{"F1", "F2"}); len(gaps) != 1 || gaps[0].String() != "판단하지 않은 도구 결과: F2" {
+		t.Errorf("%v", gaps)
 	}
 	long := Gap{What: "x", Names: strings.Split(strings.Repeat("a,", 11)+"a", ",")}
 	if got := long.String(); !strings.HasSuffix(got, " 밖 4개") {

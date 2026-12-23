@@ -553,6 +553,86 @@ func TestForeignRequestVoidsTheConversation(t *testing.T) {
 	}
 }
 
+// TC-1873: each text of the summary is sent back for its words once, also for
+// the number of a command an earlier stage ran. A model that leaves it at that
+// has written it: the stage is done and the report has a text.
+func TestSummaryIsDoneWithTextsNotWrittenAgain(t *testing.T) {
+	items := []string{"overview", "error", "vulnerability", "implementation", "doc_gap", "improvement", "not_done"}
+	const said = "빌드(C1)는 했고 앱 실행·QA는 partial이다"
+	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+		if c.stage != "summary" {
+			return analyse(c)
+		}
+		for _, item := range items {
+			text, refused := c.try("record", object{"list": "texts", "entry": object{"item": item, "text": said}})
+			if !refused || !strings.Contains(text, "form_words") || !strings.Contains(text, "- partial: 일부만 함\n- C1: 번호 대신 그 명령으로 한 일\n") {
+				t.Errorf("%s: %s", item, text)
+			}
+		}
+		c.record("texts", object{"item": "overview", "text": "빌드는 했고 앱 실행·QA는 일부만 했다"})
+		return c.finish("done", "", "")
+	})
+	for _, s := range []string{"environment", "documents", "build", "summary"} {
+		r.run(stageTask(s))
+	}
+	p, calls := r.parts["summary"], r.docs["summary"].Conversations[0].Tools["record"]
+	if p.Status != "done" || len(p.Lists["texts"]) != len(items) || calls.Count != 8 || calls.Refused != 7 {
+		t.Fatalf("%+v, %+v", p, calls)
+	}
+	for i, e := range p.Lists["texts"] {
+		if want := map[bool]string{true: "빌드는 했고 앱 실행·QA는 일부만 했다", false: said}[i == 0]; e["item"] != items[i] || e["text"] != want {
+			t.Errorf("%v", e)
+		}
+	}
+}
+
+// TC-1874: a finish sent back for its words alone does not keep the stage from
+// ending. Whatever becomes of the conversation, it ended as it said, and it is
+// neither asked again nor waited for.
+func TestFinishSentBackForItsWordsCounts(t *testing.T) {
+	const first = "문서 둘은 not_tried다"
+	for _, x := range []struct {
+		name   string
+		then   func(c *chat) opencode.Reply
+		reason string
+	}{
+		{"written again", func(c *chat) opencode.Reply { return c.finish("partial", "문서 둘을 읽지 못했다", "") }, "문서 둘을 읽지 못했다"},
+		{"the same again", func(c *chat) opencode.Reply { return c.finish("partial", first, "") }, first},
+		{"no more said", func(c *chat) opencode.Reply { return opencode.Reply{Text: "알겠다"} }, first},
+		{"no reason the second time", func(c *chat) opencode.Reply {
+			c.try("finish", object{"status": "partial"})
+			return opencode.Reply{Text: "끝"}
+		}, first},
+		{"out of time", func(c *chat) opencode.Reply { return opencode.Reply{Reason: "model_timeout"} }, first},
+		{"provider gone", func(c *chat) opencode.Reply { return opencode.Reply{Reason: "model_unavailable"} }, first},
+	} {
+		r := newRig(t, testBase(), Limits{Hold: time.Hour}, func(c *chat) opencode.Reply {
+			c.record("files", object{"path": "app/main.py", "result": "read", "note": "읽었다"})
+			if text, refused := c.try("finish", object{"status": "partial", "reason": first}); !refused || !strings.Contains(text, "form_words") {
+				t.Errorf("%s: %s", x.name, text)
+			}
+			return x.then(c)
+		})
+		r.run(stageTask("documents"))
+		p, d := r.parts["documents"], r.docs["documents"]
+		if len(d.Conversations) != 1 || d.Conversations[0].Messages != 1 || d.Conversations[0].Ended != "" || d.Conversations[0].Finish == nil || d.Why != guide.WhyModel || p.Status != "partial" || p.Reason != x.reason {
+			t.Errorf("%s: %s %+v, %+v", x.name, d.Why, p, d.Conversations)
+		}
+	}
+
+	// What a conversation said that asked for something outside its tools is
+	// not used, sent back or not.
+	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+		c.record("files", object{"path": "app/main.py", "result": "read", "note": "읽었다"})
+		c.try("finish", object{"status": "partial", "reason": first})
+		return opencode.Reply{Reason: "policy_blocked"}
+	})
+	r.run(stageTask("documents"))
+	if p, d := r.parts["documents"], r.docs["documents"]; d.Conversations[0].Finish != nil || d.Why != guide.WhyCut || p.Status != "not_done" || strings.Contains(p.Reason, first) {
+		t.Errorf("%s %+v", d.Why, p)
+	}
+}
+
 // TC-1714: a provider that answered before and went away gets one wait per
 // conversation; after three such conversations in a row, or when it refuses
 // the key, the stages left end at once with that reason.

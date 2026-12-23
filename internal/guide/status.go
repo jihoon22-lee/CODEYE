@@ -28,10 +28,21 @@ func (g Gap) String() string {
 	return g.What + ": " + strings.Join(names, ", ") + more
 }
 
-func gapText(gaps []Gap) string {
+// The gaps whose names are words of the form, or numbers the report does not
+// show (forReader).
+const (
+	gapEmpty   = "비어 있는 목록"
+	gapStages  = "applicability에 없는 단계"
+	gapResults = "판단하지 않은 도구 결과"
+	gapFocus   = "보지 않은 것"
+	gapItems   = "글이 없는 항목"
+)
+
+// gapText is what the reason of a stage says of the gaps.
+func (p *Pack) gapText(gaps []Gap) string {
 	parts := make([]string, len(gaps))
 	for i, g := range gaps {
-		parts[i] = g.String()
+		parts[i] = p.forReader(g).String()
 	}
 	return strings.Join(parts, ". ")
 }
@@ -95,7 +106,7 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 				left = append(left, n)
 			}
 		}
-		gap("비어 있는 목록", left)
+		gap(gapEmpty, left)
 	}
 	checks := lists[listChecks]
 	items := before.List("checklist.items")
@@ -121,7 +132,7 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 					left = append(left, s)
 				}
 			}
-			gap("applicability에 없는 단계", left)
+			gap(gapStages, left)
 		}
 		empty("components")
 	case "documents":
@@ -155,7 +166,7 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 				left = append(left, f)
 			}
 		}
-		gap("판단하지 않은 도구 결과", left)
+		gap(gapResults, left)
 	case "structure":
 		empty("modules", "comparisons")
 	case "checklist":
@@ -180,7 +191,7 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 				}
 			}
 		}
-		skipped("보지 않은 것", left, why)
+		skipped(gapFocus, left, why)
 	case "conformance":
 		seen, why := map[string]bool{}, map[string]string{}
 		for _, e := range checks {
@@ -233,7 +244,7 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 					left = append(left, i)
 				}
 			}
-			gap("글이 없는 항목", left)
+			gap(gapItems, left)
 		}
 	}
 	return out
@@ -646,8 +657,9 @@ func (p *Pack) Settle(stage *Stage, before *Result, r Records) Settled {
 			} else if onlyNotRun {
 				why = WhyNotRun
 			}
-			change("%s%s", text, gapText(gaps))
-			lower(StatusPartial, why, gapText(gaps), "")
+			left := p.gapText(gaps)
+			change("%s%s", text, left)
+			lower(StatusPartial, why, left, "")
 		}
 	}
 	if finished == 0 && len(r.Turns) == 0 && out.Reason == "" {
