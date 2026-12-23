@@ -156,6 +156,74 @@ func TestProblemsOverTheLimitHaveTheirOwnRule(t *testing.T) {
 	}
 }
 
+// TC-1868: a hundred problems are argued again in one analysis. Of a hundred
+// and one the least severe is left, wherever it stands in the lists.
+func TestTheHundredMostSevereProblemsAreArguedAgain(t *testing.T) {
+	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+		c.record("verdicts", object{"problem_id": c.share()[0], "verdict": "confirmed_by_code", "reason": "그대로다", "locations": []string{"app/main.py:4"}, "broken_promise": "", "user_harm": "손해"})
+		return c.finish("done", "", "")
+	})
+	at := object{"locations": []string{"app/main.py:4"}}
+	all := []object{problem("p-least", "error", "low", at)}
+	for i := range 100 {
+		all = append(all, problem(fmt.Sprintf("p-%03d", i), "error", "medium", at))
+	}
+	r.given("code_review", "done", "", "", map[string][]object{"problems": all})
+	r.run(stageTask("recheck"))
+	p, d := r.parts["recheck"], r.docs["recheck"]
+	var left []string
+	for _, v := range p.Lists["verdicts"] {
+		if v["verdict"] == "unconfirmed" {
+			left = append(left, fmt.Sprint(v["problem_id"], ": ", v["reason"]))
+		}
+	}
+	if len(d.Conversations) != 100 || len(p.Lists["verdicts"]) != 101 || !slices.Equal(left, []string{"p-least: 한 분석에서 다시 따지는 100개를 넘었다"}) || d.Why != guide.WhyOverLimit {
+		t.Errorf("%d conversations, %s, left %v", len(d.Conversations), d.Why, left)
+	}
+}
+
+// TC-1869: a recheck that runs out of time leaves the least severe problems,
+// and the summary still gets its turn.
+func TestRecheckOutOfTimeLeavesTheLeastSevere(t *testing.T) {
+	// The recheck keeps a minute of 32 for the summary, and a conversation
+	// needs shortestMessage: from end on it opens none.
+	limits := Limits{Attempt: 32 * time.Minute}
+	end := time.Now().Add(2 * time.Second)
+	summed := false
+	r := newRig(t, testBase(), limits, func(c *chat) opencode.Reply {
+		if c.stage == "summary" {
+			summed = true
+			return c.finish("not_done", "모의", "모의")
+		}
+		id := c.share()[0]
+		c.record("verdicts", object{"problem_id": id, "verdict": "confirmed_by_code", "reason": "그대로다", "locations": []string{"app/main.py:4"}, "broken_promise": "", "user_harm": "손해"})
+		if id == "p-high" {
+			time.Sleep(time.Until(end))
+		}
+		return c.finish("done", "", "")
+	})
+	at := object{"locations": []string{"app/main.py:4"}}
+	r.given("code_review", "done", "", "", map[string][]object{"problems": {problem("p-low", "error", "low", at), problem("p-high", "error", "high", at), problem("p-medium", "error", "medium", at), problem("p-critical", "error", "critical", at)}})
+	r.h.now.deadline = end.Add(limits.closing() + shortestMessage)
+	r.run(stageTask("recheck"))
+	r.run(stageTask("summary"))
+	p, d := r.parts["recheck"], r.docs["recheck"]
+	verdicts := map[string]string{}
+	for _, v := range p.Lists["verdicts"] {
+		verdicts[fmt.Sprint(v["problem_id"])] = fmt.Sprint(v["verdict"])
+	}
+	if want := map[string]string{"p-critical": "confirmed_by_code", "p-high": "confirmed_by_code", "p-medium": "unconfirmed", "p-low": "unconfirmed"}; !maps.Equal(verdicts, want) || len(d.Conversations) != 2 {
+		t.Errorf("%d conversations, %v", len(d.Conversations), verdicts)
+	}
+	// The recheck itself used the time up, not a stage before it.
+	if last := p.Lists["verdicts"][3]; p.Status != "partial" || d.Why != guide.WhyIncomplete || !strings.Contains(p.Reason, "문제 2개는 다시 따지지 못해") || last["reason"] != "이 분석의 전체 시간 한도를 다 썼다" {
+		t.Errorf("%s %+v", d.Why, p)
+	}
+	if !summed {
+		t.Errorf("the summary had no turn: %+v", r.parts["summary"])
+	}
+}
+
 // TC-1713: nothing to hand out is no work, unless the stage before did not
 // get to it.
 func TestStageWithNothingHandedOver(t *testing.T) {

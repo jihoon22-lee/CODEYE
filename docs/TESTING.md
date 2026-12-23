@@ -267,7 +267,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1821 | 써 본 화면 항목에 저장한 화면이 없음. 브라우저가 없는 노드, 데스크톱 앱만 있는 프로젝트 | 브라우저가 있으면 항목의 이름을 한 번 알리고 두 번째 끝내기는 받는다. 상태는 그대로다. 나머지는 묻지 않는다 | REQ-055,056; [A243](DECISIONS.md#분석-단계) |
 | TC-1822 | 소스와 설정이 그대로인 예약 실행. 직전 분석에 끊긴 단계(모델 서버 끊김, 대화 시간 한도, 분석 시간 한도, 복구 뒤 시작 못 함), 여러 대화 중 하나만 끊긴 단계, 맡은 것이 남은 단계(재확인의 상한만 넘은 것은 TC-1824), 기록이 없는 단계, 처음 보는 규칙의 단계가 있음 | 모두 다시 분석하고 `inputs_reason`이 `basis_report_not_repeatable:stage:<단계>:<규칙>`이다. 다시 따지지 못한 문제가 있는 재확인은 다른 대화가 `partial`로 끝냈어도 `stage_incomplete`다 | REQ-044,055; [A244](DECISIONS.md#분석-단계) |
 | TC-1823 | 같은 예약 실행. 직전 분석의 단계가 모두 했음이나 해당 없음이거나, 모델이 스스로 `partial`이나 `not_done`으로 끝냈거나, 모델 미설정이나 저장소 코드 미허용으로 하지 못함. 단계 기록이 없는 이전 보고서 | 생략한다. 명령 없이 한 단계의 한계는 실행을 허가하지 않아 못 한 단계가 있을 때만 받는다. 이전 보고서의 판단은 그대로다 | REQ-044,055; [A244](DECISIONS.md#분석-단계) |
-| TC-1824 | 다시 따질 문제가 상한(40개)을 넘은 문제 재확인. 대화가 모두 `done`으로 끝난 것, 판정을 남기지 못한 대화가 함께 있는 것, `partial`로 끝낸 대화가 함께 있는 것 | 셋 다 단계는 `partial`이고 이유에 다시 따지지 못한 문제의 수가 있다. 첫째만 규칙이 `stage_over_limit`이고, 소스와 설정이 그대로인 다음 예약 실행을 생략한다. 나머지는 `stage_incomplete`이고 다시 분석한다 | REQ-044,055; [A244](DECISIONS.md#분석-단계) |
+| TC-1824 | 다시 따질 문제가 상한(100개)을 넘은 문제 재확인. 대화가 모두 `done`으로 끝난 것, 판정을 남기지 못한 대화가 함께 있는 것, `partial`로 끝낸 대화가 함께 있는 것 | 셋 다 단계는 `partial`이고 이유에 다시 따지지 못한 문제의 수가 있다. 첫째만 규칙이 `stage_over_limit`이고, 소스와 설정이 그대로인 다음 예약 실행을 생략한다. 나머지는 `stage_incomplete`이고 다시 분석한다 | REQ-044,055; [A244](DECISIONS.md#분석-단계) |
 | TC-1825 | 그림을 본 앱 대화가 끊겨 남은 일을 그림 없이 함. 상태 400, 413, 503. 남은 일에 브라우저를 쓴 것과 쓰지 않은 것. 뒤에 같은 단계의 다음 묶음, 부하 테스트, 브라우저를 쓰는 재확인이 이어짐 | 400과 413 뒤의 대화는 모두 그림이 없고, 503 뒤의 대화는 다시 그림을 본다. 그림 없이 브라우저를 쓴 단계만 한계 `stage_held_without_pictures:<끊긴 코드>`를 한 번 남기고, 보고서의 `limitations`에 문구와 함께 한 번 실린다. 소스와 설정이 그대로인 다음 예약 실행은 `model_request_refused`면 생략하고, `model_unavailable`이면 단계가 모두 `done`이어도 분석한다(`inputs_reason`은 `basis_report_not_repeatable:limitation:stage_held_without_pictures`) | REQ-044,055; [A245](DECISIONS.md#분석-단계) |
 | TC-1826 | 앱 실행·QA의 대화가 화면을 메시지 둘에 걸쳐 10개 저장함. 모델 서버는 요청 하나에 그림을 8개까지 받음 | 그림은 8개만 보이고 거절이 없다. 9번째부터의 답은 저장한 이름, 화면의 글, 그림을 다 보았다는 말을 담고, 화면은 모두 저장되어 기록의 근거가 된다. 답이 남은 수를 알린다. 다음 대화는 다시 8개다 | REQ-055; [A245](DECISIONS.md#분석-단계) |
 | TC-1827 | 같은 대화. 모델 서버는 요청 하나에 그림을 2개까지 받음 | 끊긴 대화가 남긴 항목만 그림 없는 새 대화가 받아 끝내고 단계는 `done`이다. 새 대화는 앞 대화의 기록을 본다. 뒤 단계의 대화도 그림이 없고 도구 설명이 그렇게 말한다. 대화 번호를 새로 알리지 않는다 | REQ-055; [A245](DECISIONS.md#분석-단계) |
@@ -282,6 +282,8 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1852 | 받기를 끈 job과 켠 job의 없는 패키지(`tsc`·`eslint`의 `TestMissingPackageIsAFailureUnlessDownloadsAreOff`, `rustpack`의 `TestMissingCrateIsAFailureUnlessDownloadsAreOff`, 재생과 실제 도구 시험의 `gap`·`nodeps`). cargo가 crates.io, 다른 레지스트리, Git에서 찾지 못함, 경로와 vendor 디렉터리에 없음, 맞는 버전이 없음, 다른 오류가 함께 있음. tsc에 문법 오류나 어긋난 종료 코드가 함께 있음, 저장소 안의 파일이 없음 | 받기를 끈 job에서 받아야 하는 패키지만 없으면 `unsupported`(`dependency_download_disabled`)이고 처리 파일은 null이다. 나머지는 `failed`(`dependency_unavailable`)다. 미지원만 예약 생략의 기준이 될 수 있다 | REQ-044, REQ-013; [A252](DECISIONS.md#분석기) |
 | TC-1853 | `.codeye.yml`이 폴더를 제외함. PR이 제외한 파일과 다른 파일을 바꿈, 제외한 폴더 안으로·밖으로·안에서 이름을 바꿈, 그 안으로 베낌, 변경을 계산하지 못해 GitHub의 목록을 씀, 제외한 바뀐 파일에서 비밀값을 찾음, 제외한 문서와 다른 문서가 있음 | 단계는 제외하지 않은 파일과 문서의 이름과 수만 받는다. 제외한 폴더로 옮긴 파일은 옛 이름이 지워진 것으로 받는다. 제외한 파일의 비밀값에는 `F` 번호가 붙고 그 위치는 이 PR의 변경이다. 단계 기록은 PR이 바꾼 파일을 모두 센다 | REQ-051; [A114](DECISIONS.md) |
 | TC-1854 | 공급자가 입력 가운데 캐시에서 읽은 토큰을 알려 줌(실제 OpenCode와 루프백 모델 서버, 입력 50 중 40) | 대화의 `usage`가 캐시에 들지 않은 입력 10과 `cache_read` 40을 따로 적는다. 여러 메시지와 끊긴 메시지에서도 더한다 | REQ-056; [단계 기록](EXECUTION.md#단계-기록) |
+| TC-1868 | 다시 따질 문제가 101개. 가장 가벼운 문제가 목록의 맨 앞에 있음 | 심각한 100개를 문제마다 대화 하나로 다시 따진다. 남은 하나는 가장 가벼운 문제고, 판정은 `unconfirmed`, 이유는 100개를 넘었다는 말이다 | REQ-055; [A257](DECISIONS.md#분석-단계) |
+| TC-1869 | 재확인을 하는 동안 종합의 몫을 뺀 시간을 다 씀. 심각도가 다른 문제 넷 가운데 둘을 따진 뒤임 | 심각한 둘만 판정이 있고 가벼운 둘은 시간 한도를 이유로 `unconfirmed`다. 단계는 `partial`이고 종합의 대화가 열린다 | REQ-055; [A257](DECISIONS.md#분석-단계) |
 
 ### 격리 공간과 명령 도구의 시험
 
@@ -341,6 +343,8 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestEarlierConversationsAreHandedOver`, `TestAnalysisGoesThroughEveryStage` | TC-1757 | 없음 |
 | `TestStagesWithoutTheirConditions`, `TestAttemptModelSaysWhetherItUsesTools` | TC-1712 | 없음 |
 | `TestProblemsAreArguedAgainOneByOne`, `TestStageWithNothingHandedOver` | TC-1713 | 없음 |
+| `TestTheHundredMostSevereProblemsAreArguedAgain` | TC-1868 | 없음 |
+| `TestRecheckOutOfTimeLeavesTheLeastSevere`, `TestRecheckLeavesTimeForTheSummary` | TC-1869 | 없음 |
 | `TestConversationThatDoesNotFinish`, `TestForeignRequestVoidsTheConversation`, `TestProviderThatWentAway`, `TestProviderThatNeverAnswered`, `TestTimeLimits`, `TestNothingStartsAfterAnUnconfirmedCleanup` | TC-1714 | 없음 |
 | `TestFoundSecretsReachEveryGate` | TC-1715 | 없음 |
 | `TestHideTakesTheSecretAndLeavesTheLines`, `FuzzHideKeepsNoValue`, `TestReplacerTakesTheLongestValueFirst`([`secretlines`](../internal/worker/secretlines)) | TC-1846 | 없음 |

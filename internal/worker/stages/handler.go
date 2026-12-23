@@ -59,7 +59,7 @@ const (
 	// provider's calls by itself.
 	DefaultHold     = 10*time.Minute + 15*time.Second
 	DefaultBatch    = 6
-	DefaultProblems = 40
+	DefaultProblems = 100
 )
 
 // closing is the part of the attempt's time the recheck leaves to the
