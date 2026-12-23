@@ -55,7 +55,8 @@ def check_problem_standing() -> None:
         want.update(result_item=want.pop("item"), occurs=want["occurs"] or None)
         ensure(at == want, "check_result.py: " + case["name"])
     for case in table["candidates"]:
-        ensure(checker.candidates(case["problems"], {v["problem_id"]: v for v in case["verdicts"]}) == case["want"], "check_result.py: " + case["name"])
+        left = {c["entry"]["id"]: (c["entry"], c["verdict"] or {}) for c in case.get("earlier", [])}
+        ensure(checker.candidates(case["problems"], {v["problem_id"]: v for v in case["verdicts"]}, left) == case["want"], "check_result.py: " + case["name"])
     print(f"PASS: where a problem stands ({combinations} combinations, {len(table['standing'])} verdicts, {len(table['candidates'])} choices)")
 
 

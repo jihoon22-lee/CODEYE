@@ -275,8 +275,7 @@ def relation_faults(result, plan, commands=None, left=None):
 
     verdicts = {e["problem_id"]: e for e in stages["recheck"]["verdicts"]}
     errors += [f"recheck.verdicts: 이번 분석에서 찾은 문제는 고쳐짐으로 끝낼 수 없다: {p}" for p, v in verdicts.items() if v["verdict"] == "fixed" and p not in left]
-    # 지난 분석의 문제는 이번에 다시 따지지 않았으면 지난 판정대로다.
-    first = candidates([e for e, _ in left.values()] + [e for _, e in problems.values()], {p: last for p, (_, last) in left.items()} | verdicts)
+    first = candidates([e for _, e in problems.values()], verdicts, left)
     for entry in stages["summary"]["priorities"]:
         if entry["problem_id"] not in first:
             errors.append(f"summary.priorities: 먼저 볼 문제의 후보가 아닌 문제 {entry['problem_id']}. 후보: {', '.join(first) or '없음'}")
@@ -316,12 +315,14 @@ def reading_order(at):
     return group(at), SEVERITIES.index(at["severity"]), not at["promise"], OCCURS.index(at["occurs"])
 
 
-def candidates(problems, verdicts):
-    """먼저 볼 문제로 고를 수 있는 문제의 id를 볼 순서로. 확인된 것이 없으면 확인하지 못한 것, 그것도 없으면 남은 것이다."""
-    left = {p["id"]: stand(p, verdicts.get(p["id"], {})) for p in problems}
-    left = {name: at for name, at in left.items() if at["verdict"] not in ENDED}
-    first = min(map(group, left.values()), default=0)
-    return sorted((name for name, at in left.items() if group(at) == first), key=lambda name: (*reading_order(left[name]), name))
+def candidates(problems, verdicts, left):
+    """먼저 볼 문제로 고를 수 있는 문제의 id를 볼 순서로. 확인된 것이 없으면 확인하지 못한 것, 그것도 없으면 남은 것이다.
+    지난 분석에서 남은 문제(left)는 이번에 다시 따지지 않았으면 지난 판정대로다."""
+    places = {name: stand(e, verdicts.get(name, last)) for name, (e, last) in left.items()}
+    places.update((e["id"], stand(e, verdicts.get(e["id"], {}))) for e in problems)
+    places = {name: at for name, at in places.items() if at["verdict"] not in ENDED}
+    first = min(map(group, places.values()), default=0)
+    return sorted((name for name, at in places.items() if group(at) == first), key=lambda name: (*reading_order(places[name]), name))
 
 
 def status_faults(stages, items, problems, verdicts, left):

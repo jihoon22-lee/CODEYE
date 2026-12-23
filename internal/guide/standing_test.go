@@ -20,12 +20,17 @@ type standingCases struct {
 		Verdict Entry
 		Want    Standing
 	} `json:"standing"`
-	Candidates []struct {
-		Name     string
-		Problems []Entry
-		Verdicts []Entry
-		Want     []string
-	} `json:"candidates"`
+	Candidates []choice `json:"candidates"`
+}
+
+type choice struct {
+	Name string
+	// Earlier are the problems an earlier analysis left, with the last verdict
+	// on them.
+	Earlier []struct{ Entry, Verdict Entry }
+	// Problems are the ones of this analysis, and Verdicts are on both.
+	Problems, Verdicts []Entry
+	Want               []string
 }
 
 func loadStanding(t *testing.T) standingCases {
@@ -80,9 +85,19 @@ func resultOf(problems, verdicts []Entry) *Result {
 	}}
 }
 
+func (c choice) result() *Result {
+	r := resultOf(c.Problems, c.Verdicts)
+	for _, e := range c.Earlier {
+		r.Earlier.Problems = append(r.Earlier.Problems, Carried{Entry: e.Entry, Verdict: e.Verdict})
+	}
+	return r
+}
+
 // TC-1906: the problems to see first are chosen from the confirmed ones that
 // are not folded, in the order to see them; where there are none, from what
 // is left. A problem that was wrong or lies outside the change is never one.
+// TC-1923: those an earlier analysis left are chosen from alike, but not one
+// that is fixed now or that a person put aside.
 func TestCandidatesToSeeFirst(t *testing.T) {
 	p := pack(t)
 	candidates := func(r *Result, outside func(Entry) bool) []string {
@@ -93,7 +108,7 @@ func TestCandidatesToSeeFirst(t *testing.T) {
 		return out
 	}
 	for _, c := range loadStanding(t).Candidates {
-		r := resultOf(c.Problems, c.Verdicts)
+		r := c.result()
 		if got := candidates(r, nil); !slices.Equal(got, c.Want) {
 			t.Errorf("%s: %v, want %v", c.Name, got, c.Want)
 		}
@@ -103,6 +118,12 @@ func TestCandidatesToSeeFirst(t *testing.T) {
 		away := func(e Entry) bool { return e.Str("id") == c.Want[0] }
 		if got := candidates(r, away); !slices.Equal(got, c.Want[1:]) {
 			t.Errorf("%s: %v without %s", c.Name, got, c.Want[0])
+		}
+		if old := r.carried(c.Want[0]); old != nil {
+			old.Hidden = true
+			if got := candidates(r, nil); !slices.Equal(got, c.Want[1:]) {
+				t.Errorf("%s: %v where a person put %s aside", c.Name, got, c.Want[0])
+			}
 		}
 	}
 }
@@ -114,8 +135,7 @@ func TestPriorityIsACandidate(t *testing.T) {
 		return raw(t, Entry{"order": 1.0, "problem_id": id, "reason": "먼저 고친다"})
 	}
 	record := func(c int, id string, world World) string {
-		x := loadStanding(t).Candidates[c]
-		h := p.NewBook(p.Stage("summary"), resultOf(x.Problems, x.Verdicts), world).Hand(nil)
+		h := p.NewBook(p.Stage("summary"), loadStanding(t).Candidates[c].result(), world).Hand(nil)
 		_, faults, err := h.Record("priorities", entry(id))
 		if err != nil {
 			t.Fatal(err)
@@ -145,6 +165,12 @@ func TestPriorityIsACandidate(t *testing.T) {
 		t.Errorf("a rare one with nothing else: %s", got)
 	}
 	if got, want := record(3, "low-wrong", World{}), "problem_id: 먼저 볼 문제로 고를 것이 없다. 비워 둔다"; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+	if got := record(4, "old-raised", World{}); got != "" {
+		t.Errorf("one of an earlier analysis: %s", got)
+	}
+	if got, want := record(4, "old-open", World{}), candidateFault("old-raised", "old-confirmed-now", "new-usual", "old-harmless", "old-silent", "old-lowered-now"); got != want {
 		t.Errorf("%q, want %q", got, want)
 	}
 	outside := World{Outside: func(e Entry) bool { return e.Str("id") == "critical-none" }}

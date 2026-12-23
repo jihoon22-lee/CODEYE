@@ -223,27 +223,3 @@ func TestCarriedProblemIsNotRecordedAgain(t *testing.T) {
 }
 
 func mustText(e Entry) string { return e.Str("id") + e.Str("checklist_id") }
-
-// TC-1923: the summary chooses among the problems of an earlier analysis too,
-// as this recheck left them or else the last one. One that is fixed now is
-// none to see first, nor one a person put aside.
-func TestCarriedProblemsAreCandidates(t *testing.T) {
-	p := pack(t)
-	r := resultOf([]Entry{{"id": "new-medium", "result_item": "error", "severity": "medium", "occurs": OccursUsual}}, []Entry{
-		argued(t, VerdictReproduced, Entry{"problem_id": "new-medium"}), argued(t, VerdictByCode, Entry{"problem_id": "old-open", "severity": "low"}),
-		{"problem_id": "old-fixed", "verdict": VerdictFixed, "occurs": OccursNone}, {"problem_id": "old-wrong", "verdict": VerdictWrong, "occurs": OccursNone}})
-	hidden := carry(t, "old-hidden", "error", "critical", nil, argued(t, VerdictReproduced, nil))
-	hidden.Hidden = true
-	r.Earlier.Problems = []Carried{hidden}
-	for id, verdict := range map[string]Entry{"old-high": argued(t, VerdictReproduced, Entry{"severity": "high"}), "old-open": argued(t, VerdictUnconfirmed, nil), "old-left-open": argued(t, VerdictUnconfirmed, nil),
-		"old-rare": argued(t, VerdictReproduced, Entry{"occurs": OccursRare}), "old-fixed": argued(t, VerdictReproduced, nil), "old-wrong": argued(t, VerdictReproduced, nil), "old-never-argued": nil} {
-		r.Earlier.Problems = append(r.Earlier.Problems, carry(t, id, "error", "medium", nil, verdict))
-	}
-	var got []string
-	for _, c := range p.Candidates(r, nil) {
-		got = append(got, c.Problem.Str("id")+" "+c.Severity)
-	}
-	if want := []string{"old-high high", "new-medium medium", "old-open low"}; !slices.Equal(got, want) {
-		t.Errorf("%v", got)
-	}
-}
