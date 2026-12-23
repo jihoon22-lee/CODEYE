@@ -431,3 +431,60 @@ func TestAgentDeathClosesWorkerJob(t *testing.T) {
 		}
 	}
 }
+
+// Reads the Job without a pause while a child and a grandchild outlive the
+// main process, and logs every reading that classifyJob calls empty.
+func TestLeftoverTreeReadings(t *testing.T) {
+	shapes, empties := map[string]int{}, map[string]int{}
+	runs, reads := 0, 0
+	for i := range 80 {
+		ws := newWorkspace(t)
+		cmd := exec.Command(helperExe(t), helperArg, "tree", "2", "exit")
+		cmd.Dir = ws
+		pp, fail := startContained(cmd)
+		if fail != nil {
+			t.Fatalf("start: %+v", fail)
+		}
+		p := pp.(*winProc)
+		<-p.exited()
+		runs++
+		begin := time.Now()
+		window := 400 * time.Millisecond
+		if i%4 == 3 {
+			window = 2500 * time.Millisecond
+		}
+		for n := 0; time.Since(begin) < window; n++ {
+			rd, err := p.readJob()
+			if err != nil {
+				t.Errorf("read: %v", err)
+				break
+			}
+			reads++
+			main := 0
+			for _, id := range rd.ids {
+				if int(id) == p.pid {
+					main++
+				}
+			}
+			v := classifyJob(rd, p.pid)
+			shape := fmt.Sprintf("%s active=%d assigned=%d listed=%d main_listed=%d more_data=%v", v, rd.active, rd.assigned, len(rd.ids), main, rd.moreData)
+			shapes[shape]++
+			if v == jobEmpty {
+				empties[fmt.Sprintf("run %d read %d at %s: %s", i, n, time.Since(begin).Round(time.Microsecond), shape)]++
+			}
+			if n > 200 {
+				time.Sleep(time.Millisecond)
+			}
+		}
+		_ = windows.TerminateJobObject(p.job, 1)
+		_ = cmd.Wait()
+		p.release()
+	}
+	t.Logf("runs=%d reads=%d", runs, reads)
+	for k, n := range shapes {
+		t.Logf("shape %6d  %s", n, k)
+	}
+	for k := range empties {
+		t.Logf("EMPTY %s", k)
+	}
+}
