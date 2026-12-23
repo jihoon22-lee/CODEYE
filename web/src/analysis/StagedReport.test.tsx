@@ -136,6 +136,31 @@ describe('the first page of a staged report', () => {
     expect(document.querySelector('.an-tool-results')).not.toBeNull();
   });
 
+  // TC-1901
+  it('says what a stage took from the last analysis and what is no longer in the way', () => {
+    const d = stagedReport(example) as any;
+    const at = (id: string) => d.analysis.stages.find((x: any) => x.id === id);
+    at('documents').condition = 'stage_documents_unchanged';
+    at('build').records.cleared = [
+      { id: 'mail-server', title: '메일 서버', result: 'works', reason: '가짜 메일 서버를 띄웠다', evidence: ['C1'] },
+      { id: 'old-python', title: 'Python 3.8', result: 'not_needed', reason: '3.12로 올렸다' },
+    ];
+    show(d);
+    const words = codeText('stage_documents_unchanged')!;
+    expect(words).toContain('지난 분석');
+    expect(within(stageRow('documents')).getByText(words)).toBeTruthy();
+    // A stage done by a conversation has nothing to explain, whatever the one before it said.
+    for (const id of ['environment', 'build', 'static_analysis']) expect(stageRow(id).querySelector('.an-why, .an-same-reason')).toBeNull();
+    fireEvent.click(stageRow('build').querySelector('button')!);
+    const row = document.getElementById('analysis-stage-documents')!.closest('li')!;
+    expect(within(row).getByText(words)).toBeTruthy();
+    const table = document.querySelector<HTMLElement>('[data-record="cleared"]')!;
+    expect(within(table).getByText(t.records.cleared!)).toBeTruthy();
+    expect([...table.querySelectorAll('th')].map(x => x.textContent)).toEqual([t.fields.title, t.fields.result, t.fields.reason, t.fields.evidence]);
+    expect([...table.querySelectorAll('tbody tr')].map(x => x.textContent)).toEqual([expect.stringContaining('메일 서버'), expect.stringContaining('Python 3.8')]);
+    expect([...table.querySelectorAll<HTMLElement>('[data-result]')].map(x => [x.dataset.result, x.textContent!.includes(t.values.result![x.dataset.result!]!)])).toEqual([['works', true], ['not_needed', true]]);
+  });
+
   it('gives the reason of the summary stage when there is no paragraph', () => {
     show(reportOfTools(example, { everyStage: true }));
     const lead = document.querySelector<HTMLElement>('.an-overview')!;

@@ -168,7 +168,7 @@
         "reason": {"$ref": "#/$defs/analysisText", "description": "done이 아닌 까닭."},
         "unblock": {"$ref": "#/$defs/analysisText", "description": "사용자가 하면 할 수 있게 되는 일."},
         "decided_by": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "상태를 정한 규칙의 코드(docs/EXECUTION.md#단계의-상태). stage_reported면 모델이 끝낸 상태를 그대로 받았고, 나머지는 플랫폼이 기록을 보고 정했다."},
-        "condition": {"type": "string", "minLength": 1, "description": "대화를 열지 못한 단계의 조건 코드(docs/EXECUTION.md#하지-못하는-조건)."},
+        "condition": {"type": "string", "minLength": 1, "description": "대화를 열지 않은 단계의 조건 코드(docs/EXECUTION.md#하지-못하는-조건). 지난 분석이 남긴 것을 그대로 써서 끝난 단계(docs/EXECUTION.md#지난-분석에서-이어받는-것)에도 있다."},
         "recorded": {"type": "boolean", "description": "단계의 기록이 있는지. 실행이 도중에 끝나 기록이 없는 단계는 false이고 상태는 not_done이다."},
         "started_at": {"type": "string", "format": "date-time"},
         "ended_at": {"type": "string", "format": "date-time"},
@@ -189,7 +189,7 @@
         },
         "records": {
           "type": "object",
-          "description": "단계의 기록 가운데 이 보고서의 다른 자리에 없는 목록. 이름과 항목의 모양은 schemas/analysis-result.schema.json의 그 단계다. problems는 findings에, 실행 방법은 recipes에, 약속과 그 결과는 promises에, 점검 항목과 test·code_review·app의 checks는 checklist에, verdicts는 발견의 problem에, texts와 priorities는 results와 priorities에 있다. 코드 미포함 내보내기에는 없다.",
+          "description": "단계의 기록 가운데 이 보고서의 다른 자리에 없는 목록. 이름과 항목의 모양은 schemas/analysis-result.schema.json의 그 단계다. problems는 findings에, 실행 방법은 recipes에, 약속과 그 결과는 promises에, 점검 항목과 test·code_review·app의 checks는 checklist에, verdicts는 발견의 problem에, texts와 priorities는 results와 priorities에 있다. build의 cleared에는 지난 분석이 그 막힌 곳에 적은 title을 더한다. 코드 미포함 내보내기에는 없다.",
           "additionalProperties": {"type": "array", "items": {"type": "object"}}
         }
       },

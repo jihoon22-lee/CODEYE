@@ -2,7 +2,6 @@ package reportsvc
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 
 	"github.com/jihoon22-lee/CODEYE/internal/checklist"
@@ -36,11 +35,7 @@ func checklistOf(pub postgres.Publication, r report.Report) *postgres.ChecklistR
 		out.Removed[text(e, "id")] = text(e, "reason")
 	}
 	for _, c := range r.Analysis.Checklist {
-		at := fmt.Sprintf("%s:%d", c.Location.Path, c.Location.StartLine)
-		if c.Location.EndLine > c.Location.StartLine {
-			at += fmt.Sprintf("-%d", c.Location.EndLine)
-		}
-		out.Items = append(out.Items, checklist.Item{ID: c.ID, Kind: c.Kind, Name: c.Name, HowToCheck: c.HowToCheck, Location: at})
+		out.Items = append(out.Items, checklist.Item{ID: c.ID, Kind: c.Kind, Name: c.Name, HowToCheck: c.HowToCheck, Location: c.Location.Ref()})
 	}
 	for _, x := range r.Analysis.Recipes {
 		out.Recipes = append(out.Recipes, checklist.Recipe{ComponentID: x.ComponentID, Install: x.Install, Build: x.Build, Test: x.Test, Start: x.Start, ReadyCheck: x.ReadyCheck, Stop: x.Stop,

@@ -644,6 +644,7 @@
     "stage_checklist_unchanged": "지난 분석 뒤 달라진 파일이 없어 저장된 점검 목록을 그대로 씀 (참고)",
     "stage_conversation_timeout": "단계의 대화가 정한 시간 안에 끝나지 않음 (시간 초과)",
     "stage_conversation_unfinished": "모델이 단계의 기록을 끝맺지 않고 멈춤 (실패)",
+    "stage_documents_unchanged": "지난 분석 뒤 다시 읽을 문서가 없어 그때의 문서 목록과 약속을 그대로 씀 (참고)",
     "stage_does_not_apply": "환경 파악에서 이 프로젝트에 해당하지 않는다고 본 단계 (제외)",
     "stage_held_without_commands": "명령을 실행하지 않고 코드를 읽어서만 한 단계 (참고)",
     "stage_held_without_pictures": "일부 화면은 글과 목록만 보고 확인한 단계. 겹침이나 색처럼 그림에만 보이는 것은 확인하지 못함 (참고)",

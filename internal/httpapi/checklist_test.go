@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -15,6 +16,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/checklist"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
+	"github.com/jihoon22-lee/CODEYE/internal/report"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
 
@@ -136,12 +138,17 @@ func TestChecklistOverHTTP(t *testing.T) {
 
 type storedReport struct {
 	Store
-	rec postgres.ReportRecord
-	err error
+	rec  postgres.ReportRecord
+	list *postgres.RunChecklist
+	err  error
 }
 
 func (s storedReport) GetReport(context.Context, string, string, int) (postgres.ReportRecord, error) {
 	return s.rec, s.err
+}
+
+func (s storedReport) AttemptChecklist(context.Context, string) (*postgres.RunChecklist, error) {
+	return s.list, s.err
 }
 
 // TC-1730: the results of the last analysis are read from its report. A
@@ -164,6 +171,110 @@ func TestChecklistLastAnalysis(t *testing.T) {
 	}
 	if _, err := at(postgres.ReportRecord{}, domain.ErrUnavailable); err == nil {
 		t.Fatal("an unavailable store answered")
+	}
+}
+
+// TC-1890: what the last analysis left is read from its report and goes with
+// the list, whether or not its source could be compared. A report that cannot
+// be read, or that is of a part of the project, leaves the list as it was.
+func TestTheLastAnalysisGoesWithTheChecklist(t *testing.T) {
+	stored, err := os.ReadFile("../../examples/report-stages.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(stored, &doc); err != nil {
+		t.Fatal(err)
+	}
+	saved := func(list postgres.RunChecklist) *checklist.Saved {
+		t.Helper()
+		list.Revision, list.Complete = 3, true
+		s := &Server{store: storedReport{list: &list}, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		out, err := s.savedChecklist(context.Background(), "a")
+		if err != nil || out == nil || out.Revision != 3 || !out.Complete || out.Changes == nil {
+			t.Fatalf("%+v %v", out, err)
+		}
+		return out
+	}
+	rec := func(body []byte) *postgres.ReportRecord {
+		return &postgres.ReportRecord{Body: body, BodySHA256: domain.Digest(body)}
+	}
+	for _, same := range []bool{true, false} {
+		out := saved(postgres.RunChecklist{SameSource: same, Report: rec(stored)})
+		if e := out.Earlier; out.Compared != same || e == nil || e.RunID != doc["run_id"] || e.FinishedAt == "" || e.Documents == nil || len(e.Documents.Promises) == 0 || len(e.NotTried) == 0 {
+			t.Errorf("the same source %v: %+v", same, out)
+		}
+	}
+	part := maps.Clone(doc)
+	part["coverage"] = map[string]any{"scope_mode": "paths"}
+	for name, r := range map[string]*postgres.ReportRecord{
+		"no report":             nil,
+		"a changed body":        {Body: stored, BodySHA256: domain.Digest(nil)},
+		"not a report":          rec([]byte("[]")),
+		"a part of the project": rec(canonicalJSON(t, part)),
+	} {
+		if out := saved(postgres.RunChecklist{SameSource: true, Report: r}); out.Earlier != nil || !out.Compared {
+			t.Errorf("%s: %+v", name, out.Earlier)
+		}
+	}
+}
+
+// TC-1891: beside the largest list there is room for what a large analysis
+// left: a hundred problems, the most promises and every check not tried.
+func TestTheLastOfALargeAnalysisFits(t *testing.T) {
+	stored, err := os.ReadFile("../../examples/report-stages.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r report.Report
+	if err := json.Unmarshal(stored, &r); err != nil {
+		t.Fatal(err)
+	}
+	name, long := strings.Repeat("가", 60), strings.Repeat("가", 300)
+	fill := func(n int, one func(i int)) {
+		for i := range n {
+			one(i)
+		}
+	}
+	f, p, c := r.Findings[0], r.Analysis.Promises[0], r.Analysis.Checklist[0]
+	r.Findings, r.Analysis.Promises, r.Analysis.Checklist = nil, nil, nil
+	fill(100, func(i int) { f.ID = fmt.Sprintf("f-%d", i); r.Findings = append(r.Findings, f) })
+	fill(60, func(i int) {
+		p.ID, p.Text, p.Result, p.Note = fmt.Sprintf("promise-%d", i), long, "not_tried", long
+		r.Analysis.Promises = append(r.Analysis.Promises, p)
+	})
+	fill(100, func(i int) {
+		c.ID, c.Name = fmt.Sprintf("item-%d", i), name
+		c.Test = report.AnalysisTestCheck{Result: "not_tried", Note: fmt.Sprint(i, long)}
+		r.Analysis.Checklist = append(r.Analysis.Checklist, c)
+	})
+	for i, st := range r.Analysis.Stages {
+		if st.ID == string(domain.StageBuild) {
+			blockers := []map[string]any{}
+			fill(20, func(n int) {
+				blockers = append(blockers, map[string]any{"id": fmt.Sprintf("blocker-%d", n), "title": "막힌 곳", "reason": long, "unblock": long})
+			})
+			r.Analysis.Stages[i].Records["blockers"] = blockers
+		}
+	}
+	body := canonicalJSON(t, r)
+	content := checklist.Content{Items: []checklist.Item{{ID: "a", Kind: "feature", Name: "a"}}}.Whole()
+	raw, err := content.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	content.Items[0].HowToCheck = strings.Repeat("a", checklist.MaxBytes-len(raw))
+	s := &Server{store: storedReport{list: &postgres.RunChecklist{Content: content, SameSource: true, Report: &postgres.ReportRecord{Body: body, BodySHA256: domain.Digest(body)}}}, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	out, err := s.savedChecklist(context.Background(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(out)
+	if err != nil || len(b) > checklist.MaxSavedBytes {
+		t.Fatalf("%d bytes, %v", len(b), err)
+	}
+	if e := out.Earlier; e == nil || e.LeftOut != 0 || len(e.Blockers) != 20 || len(e.Documents.Promises) != 60 || len(e.NotTried) < 100 {
+		t.Errorf("%d bytes, %d left out, %d blockers, %d reasons", len(b), e.LeftOut, len(e.Blockers), len(e.NotTried))
 	}
 }
 

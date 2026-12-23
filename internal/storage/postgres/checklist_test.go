@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -379,6 +380,70 @@ func TestAttemptChecklist(t *testing.T) {
 	e.fix(o, "other")
 	if h, err := e.s.AttemptChecklist(e.ctx, o.o.AttemptID); err != nil || h == nil || h.Revision != 1 || h.Complete || h.Before != nil || h.SameSource || itemIDs(Checklist{Content: h.Content}) != "sign-in " {
 		t.Fatalf("a person's list %+v %v", h, err)
+	}
+}
+
+// TC-1890: a run of the whole source also gets the newest report of the
+// analysis that last went through the list, also when there is no source to
+// compare yet. A run of some folders and one of a pull request get none.
+func TestAttemptChecklistReport(t *testing.T) {
+	e := newChecklistEnv(t)
+	report := func(r started) *ReportRecord {
+		t.Helper()
+		h, err := e.s.AttemptChecklist(e.ctx, r.o.AttemptID)
+		if err != nil || h == nil || h.Revision != 1 {
+			t.Fatalf("%+v %v", h, err)
+		}
+		return h.Report
+	}
+	first := e.analyse("one", result(true, "sign-in"))
+	whole := e.start(0, stagesRun)
+	for _, fixed := range []bool{false, true} {
+		if fixed {
+			e.fix(whole, "two")
+		}
+		if r := report(whole); r == nil || r.RunID != first.run || r.Revision != 1 || string(r.Body) != `{"run":"`+first.run+`"}` || domain.Digest(r.Body) != r.BodySHA256 {
+			t.Fatalf("source fixed %v: %+v", fixed, r)
+		}
+	}
+	e.end(whole, nil)
+	part := e.start(0, stagesNarrowRun)
+	e.fix(part, "one")
+	if r := report(part); r != nil {
+		t.Fatalf("a run of some folders: %+v", r)
+	}
+	e.end(part, nil)
+
+	prov, _, err := e.s.EnsureProvider(e.ctx, "github.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.project, err = e.s.RegisterProject(e.ctx, e.user, ProjectRegistration{Source: domain.Source{Kind: domain.SourceGit, ProviderID: prov.ID, RepositoryURL: "https://github.com/Acme/widget"}}); err != nil {
+		t.Fatal(err)
+	}
+	e.n = e.enroll("git")
+	ready := func() {
+		e.beat(e.n, hb(e.n.workers, "idle", append(capable(), nodeproto.GitSourceCapability("github.com"))))
+	}
+	fix := func(r started, sha string) {
+		digest := domain.Digest([]byte(sha))
+		mid := e.artifact(e.n, r.o, "source_manifest", digest)
+		e.mustEvent(e.n, r.o, nodeproto.EventSnapshotFixed, nodeproto.SnapshotFixedPayload{ManifestDigest: digest, Kind: "git", Consistency: "git_commit", SourceSHA: &sha, ManifestArtifactID: mid})
+	}
+	ready()
+	first = e.start(0, stagesRun)
+	fix(first, strings.Repeat("1", 40))
+	e.end(first, result(true, "sign-in"))
+	ready()
+	head := strings.Repeat("2", 40)
+	if _, err := e.s.EnqueuePullRequest(e.ctx, e.user, e.project.ID, "pr", json.RawMessage(prBody), testPullRequestPin(head, false)); err != nil {
+		t.Fatal(err)
+	}
+	c := e.claimOK(e.n, e.n.workers[0], domain.NewID())
+	pr := started{owner(e.n, c), c.Lease.RunID}
+	fix(pr, head)
+	if h, err := e.s.AttemptChecklist(e.ctx, pr.o.AttemptID); err != nil || h == nil || h.Before == nil || h.Report != nil {
+		t.Fatalf("a pull request: %+v %v", h, err)
 	}
 }
 

@@ -61,8 +61,10 @@ type attempt struct {
 	deadline time.Time
 	tools    *toolWork
 	places   *places
-	// kept is the saved checklist and the recipes the project keeps.
-	kept *kept
+	// kept is the saved checklist and the recipes the project keeps, earlier
+	// what its last analysis left.
+	kept    *kept
+	earlier *earlier
 	// change is the pull request the attempt analyzes, nil for none.
 	change *change
 	// before is the result of the stages that ended.
@@ -121,10 +123,10 @@ func newAttempt(h *Handler, job analysis.Job) *attempt {
 	if project.Revision == "" {
 		project.Revision = "unknown"
 	}
-	c := newChange(job, p)
-	return &attempt{h: h, change: c, guide: h.cfg.Guide, limits: h.cfg.Limits, job: job, deadline: time.Now().Add(h.cfg.Limits.Attempt), kept: newKept(job.Checklist, job.Scope, p),
+	c, e := newChange(job, p), newEarlier(job, p, h.cfg.Guide)
+	return &attempt{h: h, change: c, guide: h.cfg.Guide, limits: h.cfg.Limits, job: job, deadline: time.Now().Add(h.cfg.Limits.Attempt), kept: newKept(job.Checklist, job.Scope, p), earlier: e,
 		tools: &toolWork{job: job, change: c, results: map[string]analysis.TaskResult{}}, places: p, held: map[string]string{},
-		before: &guide.Result{Project: project, Stages: map[string]*guide.StageResult{}}, evidence: newEvidence(nil, "", p.original)}
+		before: &guide.Result{Project: project, Stages: map[string]*guide.StageResult{}, Earlier: e.result()}, evidence: newEvidence(nil, "", p.original)}
 }
 
 // prepare reads the secrets analysis before the first conversation: it
@@ -240,6 +242,7 @@ func (a *attempt) stage(ctx context.Context, order int, spec analysis.TaskSpec, 
 	} else {
 		a.kept.tell(domain.Stage(st.ID), &f)
 	}
+	a.earlier.tell(st.ID, &f, a.guide)
 	a.change.tell(st.ID, &f, a.before)
 	out := a.decide(ctx, st, f, runner)
 	a.before.Stages[st.ID] = &guide.StageResult{Status: out.Status, Reason: out.Reason, Unblock: out.Unblock, Lists: out.lists}
@@ -264,13 +267,13 @@ func (a *attempt) decide(ctx context.Context, st *guide.Stage, f facts, runner e
 	if why := a.change.nothing(st.ID, a.before); why != "" {
 		return a.without(st, f, condition{Code: ReasonOutsideChange, Reason: why, Status: domain.TaskSucceeded}, guide.StatusNotApplicable)
 	}
-	if domain.Stage(st.ID) == domain.StageChecklist {
-		switch {
-		case a.change == nil && a.kept.unchanged():
-			return a.asSaved(st, f, ReasonListUnchanged)
-		case a.change != nil && len(a.kept.start.Entries) > 0:
-			return a.fromChange(st, f)
-		}
+	switch id := domain.Stage(st.ID); {
+	case id == domain.StageDocuments && a.earlier.unchanged():
+		return a.asSaved(st, f, ReasonDocumentsUnchanged)
+	case id == domain.StageChecklist && a.change == nil && a.kept.unchanged():
+		return a.asSaved(st, f, ReasonListUnchanged)
+	case id == domain.StageChecklist && a.change != nil && len(a.kept.start.Entries) > 0:
+		return a.fromChange(st, f)
 	}
 	if code := a.stopped(); code != "" {
 		return a.without(st, f, conditionOf(code), guide.StatusNotDone)
@@ -428,6 +431,10 @@ func (a *attempt) without(st *guide.Stage, f facts, c condition, status string) 
 			_ = book.Put(name, e)
 		}
 	}
+	if status != guide.StatusNotApplicable {
+		a.earlier.open(st.ID, book)
+		a.carry(st, book)
+	}
 	out.lists = book.Lists()
 	return out
 }
@@ -442,7 +449,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		return a.without(st, f, conditionOf(ReasonWorkspace), guide.StatusNotDone)
 	}
 	book := a.guide.NewBook(st, a.before, a.world(f))
-	a.kept.open(st.ID, book)
+	a.open(st.ID, book)
 	book.OnRecord(func(l map[string][]guide.Entry) error { return replaceFile(filepath.Join(dir, "records.json"), l) })
 	var turns []guide.Turn
 	var failed, broken string
@@ -499,9 +506,10 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			gaps: func() []guide.Gap {
 				return append(a.guide.Missing(st, before, f.known(book.Lists()), share, f.Order), guide.UnfoundGap(book.Unfound())...)
 			},
-			unseen: func() []string { return a.guide.Unseen(st, before, book.Lists(), share) },
+			unseen:     func() []string { return a.guide.Unseen(st, before, book.Lists(), share) },
+			unanswered: func() []guide.Entry { return a.guide.Unanswered(st, before, book.Lists()) },
 			prompt: func(tools []string, minutes int) (string, error) {
-				in := promptInput{pack: a.guide, stage: st, before: before, facts: f, share: share, tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
+				in := promptInput{pack: a.guide, stage: st, before: before, facts: a.earlier.missed(st.ID, share, book.Lists(), f), share: share, tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
 				if (i > 0 || rest != nil) && st.Per != guide.PerProblem {
 					// Problems are argued again independently of each other.
 					in.earlier = book.Lists()
@@ -585,6 +593,9 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 	if !own {
 		// What the platform itself adds is no record of the stage.
 		a.fill(st, book, f, shares, over, turns, &records)
+	}
+	if out.Status != guide.StatusNotApplicable {
+		a.carry(st, book)
 	}
 	out.lists = book.Lists()
 	out.status = domain.TaskSucceeded
@@ -736,7 +747,7 @@ func (a *attempt) write(st *guide.Stage, order int, spec analysis.TaskSpec, f fa
 	d := stagedoc.Document{RunID: a.job.RunID, AttemptID: a.job.AttemptID, Snapshot: a.job.Snapshot.Digest, TaskKey: spec.Key, Stage: st.ID, Title: st.Title, Order: order + 1,
 		GuideSHA256: a.guide.SHA256, Project: stagedoc.Project(a.before.Project), Result: part, Why: out.Why, Condition: out.condition, Changes: out.Changes,
 		StartedAt: started, EndedAt: time.Now().UTC(), Conversations: out.talks, Commands: commands, ChangedFiles: slices.Clone(out.changed), Findings: f.Findings, Limitations: out.limitations, Saved: a.kept.record(st.ID),
-		Change: a.change.record(st.ID, a.before.Stages[st.ID])}
+		Earlier: a.earlier.record(st.ID), Change: a.change.record(st.ID, a.before.Stages[st.ID])}
 	if a.evidence.spaces != nil {
 		all := a.evidence.spaces.Connections()
 		for _, c := range all[min(a.asked, len(all)):] {

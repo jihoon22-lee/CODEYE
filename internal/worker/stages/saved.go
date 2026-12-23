@@ -147,10 +147,9 @@ func (k *kept) tellChecklist(f *facts) {
 	if !k.saved.Complete {
 		f.add("지난 분석은 목록을 끝까지 만들지 못했다", "빠진 항목을 처음 만들 때처럼 찾아 더한다.")
 	}
-	words := map[string]string{checklist.FileAdded: "새로 생김", checklist.FileChanged: "바뀜", checklist.FileRemoved: "없어짐"}
 	var lines []string
 	for _, c := range k.changes {
-		lines = append(lines, c.Path+" "+words[c.Kind])
+		lines = append(lines, c.Path+" "+changeWords[c.Kind])
 	}
 	switch {
 	case !k.saved.Compared:
@@ -196,13 +195,21 @@ func recipeLine(r checklist.Recipe) string {
 	return line
 }
 
-// asSaved settles the checklist stage without a conversation: the list is the
-// saved one, whole when nothing changed in the project (code
-// ReasonListUnchanged) or the part of it a pull request concerns.
+// open begins a stage's records with what the project keeps and with what the
+// last analysis left.
+func (a *attempt) open(stage string, book *guide.Book) {
+	a.kept.open(stage, book)
+	a.earlier.open(stage, book)
+}
+
+// asSaved settles a stage without a conversation with what it starts from: the
+// saved checklist, whole when nothing changed in the project (code
+// ReasonListUnchanged) or the part of it a pull request concerns, and the
+// documents of the last analysis (ReasonDocumentsUnchanged).
 func (a *attempt) asSaved(st *guide.Stage, f facts, code string) outcome {
 	out := a.without(st, f, condition{Code: code, Status: domain.TaskSucceeded}, guide.StatusDone)
 	book := a.guide.NewBook(st, a.before, a.world(f))
-	a.kept.open(st.ID, book)
+	a.open(st.ID, book)
 	out.lists = book.Lists()
 	return out
 }

@@ -3092,7 +3092,7 @@ components:
       type: object
       additionalProperties: false
       required: [revision, items, removed, recipes, complete, compared, changes, more_changes]
-      description: run이 시작한 판과, 이 목록을 마지막으로 훑은 분석의 소스에서 달라진 파일. 저장한 것이 없었으면 답에 없다.
+      description: run이 시작한 판, 이 목록을 마지막으로 훑은 분석의 소스에서 달라진 파일, 그 분석이 남긴 것. 저장한 것이 없었으면 답에 없다.
       properties:
         revision: {type: integer, minimum: 1}
         items: {type: array, maxItems: 200, items: {$ref: '#/components/schemas/ChecklistItem'}}
@@ -3111,6 +3111,80 @@ components:
               path: {type: string}
               kind: {enum: [added, changed, removed]}
         more_changes: {type: integer, minimum: 0, description: changes에 싣지 않은 파일 수}
+        earlier: {$ref: '#/components/schemas/EarlierAnalysis'}
+    EarlierAnalysis:
+      type: object
+      additionalProperties: false
+      required: [run_id, finished_at, blockers, not_tried, documents, left_out]
+      description: >-
+        점검 목록을 마지막으로 훑은 분석이 보고서에 남긴 것(docs/EXECUTION.md#지난-분석에서-이어받는-것). 전체 소스를 보는 run에만 있다.
+        그 보고서를 읽을 수 없으면 없다.
+      properties:
+        run_id: {type: string, format: uuid}
+        finished_at: {type: string, format: date-time}
+        blockers:
+          type: array
+          description: 빌드·실행 준비 단계가 막힌 곳
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, title, reason, unblock]
+            properties:
+              id: {type: string}
+              title: {type: string}
+              reason: {type: string}
+              unblock: {type: string}
+        not_tried:
+          type: array
+          description: 해 보지 못한 것. 단계와 이유가 같은 것을 묶는다
+          items:
+            type: object
+            additionalProperties: false
+            required: [stage, reason, checks]
+            properties:
+              stage: {$ref: '#/components/schemas/TaskStage'}
+              reason: {type: string}
+              checks:
+                type: array
+                description: 비어 있으면 단계 전체다
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [id, name]
+                  properties:
+                    id: {type: string, description: 점검 항목이나 약속의 id. 프로젝트의 테스트면 빈 값}
+                    name: {type: string}
+        documents:
+          description: 문서 읽기 단계가 적은 문서와 약속. 적은 것이 없으면 null
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [status, files, promises]
+              properties:
+                status: {enum: [done, partial, not_done, not_applicable]}
+                files:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [path, result, note]
+                    properties:
+                      path: {type: string}
+                      result: {type: string}
+                      note: {type: string}
+                promises:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [id, kind, text, location]
+                    properties:
+                      id: {type: string}
+                      kind: {type: string}
+                      text: {type: string}
+                      location: {type: string, description: path:line 또는 path:start-end}
+        left_out: {type: integer, minimum: 0, description: 한 메시지에 자리가 없어 싣지 않은 수}
     ProjectChecklistEdit:
       type: object
       additionalProperties: false

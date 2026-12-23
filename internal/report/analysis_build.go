@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -601,6 +602,9 @@ func (s *stagesRead) stage(i int, id string) AnalysisStage {
 		}
 		rest := []map[string]any{}
 		for _, e := range l {
+			if name == "cleared" {
+				e = s.cleared(e)
+			}
 			if name != "checks" || !s.placed(id, e) {
 				rest = append(rest, e)
 			}
@@ -614,6 +618,21 @@ func (s *stagesRead) stage(i int, id string) AnalysisStage {
 		out.Records[name] = rest
 	}
 	return out
+}
+
+// cleared is an entry of the build stage's cleared list with the title the
+// last analysis gave what was in the way: the stage names it by its id alone.
+func (s *stagesRead) cleared(e entry) entry {
+	e = maps.Clone(e)
+	e["title"] = e.str("id")
+	if rec := s.records[string(domain.StageEnvironment)]; rec != nil && rec.doc.Earlier != nil {
+		for _, b := range rec.doc.Earlier.Blockers {
+			if b.ID == e.str("id") {
+				e["title"] = cmp.Or(b.Title, b.ID)
+			}
+		}
+	}
+	return e
 }
 
 // placed reports a check the checklist or the promises show.

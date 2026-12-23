@@ -93,6 +93,7 @@
         }
       ],
       "blockers": [],
+      "cleared": [],
       "problems": []
     },
     "static_analysis": {

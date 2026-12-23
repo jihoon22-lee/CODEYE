@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jihoon22-lee/CODEYE/internal/checklist"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
@@ -86,6 +87,10 @@ type Document struct {
 	// Saved is the project's kept list the stage started from, nil when
 	// there was none or the stage keeps no list.
 	Saved *Saved `json:"saved,omitempty"`
+	// Earlier is what the last analysis of the project left. The environment
+	// stage's record has it for all the stages, which go on from the same one;
+	// nil when there was none to go on from.
+	Earlier *Earlier `json:"earlier,omitempty"`
 	// Change is the pull request's change the stage was handed, nil for a run
 	// of no pull request.
 	Change      *Change  `json:"change,omitempty"`
@@ -97,6 +102,14 @@ type Document struct {
 type Saved struct {
 	Revision int64    `json:"revision"`
 	Items    []string `json:"items"`
+}
+
+// Earlier is what the last analysis left, as this one's stages received it.
+type Earlier struct {
+	checklist.Earlier
+	// Compared: it is known of every file whether it changed since that
+	// analysis.
+	Compared bool `json:"compared"`
 }
 
 // Change is what the platform told a stage of the pull request's change, and
@@ -256,6 +269,12 @@ func Encode(d Document) ([]byte, error) {
 		list(&s.Items)
 		d.Saved = &s
 	}
+	if d.Earlier != nil {
+		e := *d.Earlier
+		list(&e.Blockers)
+		list(&e.NotTried)
+		d.Earlier = &e
+	}
 	if d.Change != nil {
 		c := *d.Change
 		list(&c.Limitations)
@@ -316,6 +335,9 @@ func (d Document) check() error {
 		if c.Number != i+1 {
 			return errors.New("the conversations are not numbered in order")
 		}
+	}
+	if d.Earlier != nil && (domain.Stage(d.Stage) != domain.StageEnvironment || d.Earlier.RunID == "") {
+		return errors.New("the last analysis is not where the environment stage leaves it")
 	}
 	if c := d.Change; c != nil && ((c.MergeBase == "") != (c.DiffSHA256 == "") || (c.MergeBase == "") == (c.Unavailable == "") || c.Told > c.Files || c.Told < 0 ||
 		c.BaseScan != nil && (c.MergeBase == "" || !c.BaseScan.Valid())) {

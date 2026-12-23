@@ -15,7 +15,7 @@
     {
       "id": "build", "title": "빌드·실행 준비", "file": "build.md", "per": "once", "commands": "required",
       "receives": ["environment.languages", "environment.components", "environment.entry_points", "environment.applicability", "documents.promises"],
-      "records": {"steps": ["command_id"], "recipes": ["component_id"], "blockers": ["id"], "problems": ["id"]}
+      "records": {"steps": ["command_id"], "recipes": ["component_id"], "blockers": ["id"], "cleared": ["id"], "problems": ["id"]}
     },
     {
       "id": "static_analysis", "title": "정적 분석", "file": "static_analysis.md", "per": "once", "commands": "optional",

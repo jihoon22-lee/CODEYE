@@ -16,7 +16,7 @@ import (
 var formWords = map[string]string{
 	StatusDone: "했음", StatusPartial: "일부만 함", StatusNotDone: "하지 못함", StatusNotApplicable: "해당 없음",
 	resultNotTried: "해 보지 못함", resultNotRun: "돌리지 못함", "no_test": "테스트 없음", "ran": "돌았음",
-	"met": "지켜짐", "different": "다름", "missing": "없음", "data_lost": "데이터를 잃음", "did_not_restart": "다시 뜨지 않음",
+	"met": "지켜짐", "different": "다름", "missing": "없음", "data_lost": "데이터를 잃음", "did_not_restart": "다시 뜨지 않음", "not_needed": "필요 없어짐",
 
 	VerdictReproduced: "재현됨", VerdictByCode: "코드로 확인함", VerdictUnconfirmed: "확인하지 못함", VerdictWrong: "틀림",
 	itemVulnerability: "취약점", itemDocGap: "문서와 구현 차이", ItemImprovement: "보강할 부분",
@@ -26,7 +26,7 @@ var formWords = map[string]string{
 	"risky_code": "위험한 코드", "input_boundary": "외부 입력을 받는 곳", "shared_state": "공유 상태", "data_storage": "저장하는 곳", "frequent_change": "자주 바뀌는 곳",
 
 	"stage": "단계", "stages": "단계", "static_analysis": "정적 분석", "code_review": "코드 검토", "conformance": "구현 확인", "recheck": "문제 재확인",
-	"applicability": "해당하는 단계", "entry_points": "실행이 시작되는 곳", "recipes": "실행 방법", "blockers": "막힌 곳", "judgements": "도구 결과의 판단",
+	"applicability": "해당하는 단계", "entry_points": "실행이 시작되는 곳", "recipes": "실행 방법", "blockers": "막힌 곳", "cleared": "풀린 막힌 곳", "judgements": "도구 결과의 판단",
 	"comparisons": "나란히 놓고 견준 곳", "checklist": "점검 목록", "suites": "있던 테스트", "measurements": "부하 측정",
 	"concurrent_checks": "함께 바꾼 뒤 값 확인", "restart_checks": "껐다 켠 뒤 확인", "verdicts": "다시 확인한 결과", "priorities": "먼저 볼 문제",
 

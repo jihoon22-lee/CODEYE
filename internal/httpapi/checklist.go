@@ -147,33 +147,49 @@ func (s *Server) lastChecked(ctx context.Context, user, run string) ([]checklist
 }
 
 // savedChecklist is the saved list a run starts from, for its worker, nil
-// when there is none. A file list that cannot be read leaves the comparison
-// out: the analysis then looks at the whole source again.
+// when there is none, with what the analysis that last went through it left.
+// A report or a file list that cannot be read is left out: the analysis then
+// starts from the list alone, or looks at the whole source again.
 func (s *Server) savedChecklist(ctx context.Context, attempt string) (*checklist.Saved, error) {
 	c, err := s.store.AttemptChecklist(ctx, attempt)
 	if err != nil || c == nil {
 		return nil, err
 	}
-	out := &checklist.Saved{Revision: c.Revision, Content: c.Content, Complete: c.Complete, Changes: []checklist.FileChange{}}
-	if c.SameSource {
-		out.Compared = true
-		return out, nil
-	}
-	if c.Before == nil || c.Now == nil {
-		return out, nil
-	}
-	before, err := s.sourceFiles(*c.Before)
-	if err == nil {
-		var now map[string]string
-		if now, err = s.sourceFiles(*c.Now); err == nil {
-			out.Compared = true
-			out.Changes, out.MoreChanges = checklist.Compare(before, now)
+	out := &checklist.Saved{Revision: c.Revision, Content: c.Content, Complete: c.Complete, Compared: c.SameSource, Changes: []checklist.FileChange{}}
+	if !c.SameSource && c.Before != nil && c.Now != nil {
+		before, err := s.sourceFiles(*c.Before)
+		if err == nil {
+			var now map[string]string
+			if now, err = s.sourceFiles(*c.Now); err == nil {
+				out.Compared = true
+				out.Changes, out.MoreChanges = checklist.Compare(before, now)
+			}
+		}
+		if err != nil {
+			s.log.Warn("the sources of two analyses were not compared", "attempt_id", attempt, "error", err)
 		}
 	}
-	if err != nil {
-		s.log.Warn("the sources of two analyses were not compared", "attempt_id", attempt, "error", err)
+	if e := s.earlierAnalysis(c.Report); e != nil {
+		out.Carry(*e)
 	}
 	return out, nil
+}
+
+// earlierAnalysis is what the analysis of a report left for the next one, nil
+// when that is nothing or the report cannot be read.
+func (s *Server) earlierAnalysis(rec *postgres.ReportRecord) *checklist.Earlier {
+	if rec == nil {
+		return nil
+	}
+	err := report.CheckStoredDigest(rec.Body, rec.BodySHA256)
+	if err == nil {
+		var e *checklist.Earlier
+		if e, err = report.EarlierAnalysis(rec.Body); err == nil {
+			return e
+		}
+	}
+	s.log.Error("stored report failed validation", "report_id", rec.ID, "reason", "earlier_analysis")
+	return nil
 }
 
 // sourceFiles are the files of a source manifest with the hashes of their

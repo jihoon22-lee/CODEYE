@@ -704,9 +704,10 @@ TERMINAL_RUN_STATUSES = ("completed", "partial", "failed", "cancelled", "skipped
 def check_checklist_contracts() -> None:
     """A project's checklist (docs/API.md#점검-목록): the example documents fit
     their OpenAPI schemas, the results are the report's, and the edit names
-    every item of the revision it was made from."""
+    every item of the revision it was made from. What a worker starts from is
+    of the analysis that last went through the list."""
     example = json_file(ROOT / "examples/project-checklist.json")
-    checklist, edit, fault = (api_validator(n) for n in ("ProjectChecklist", "ProjectChecklistEdit", "ChecklistFault"))
+    checklist, edit, fault, saved = (api_validator(n) for n in ("ProjectChecklist", "ProjectChecklistEdit", "ChecklistFault", "SavedChecklist"))
     schemas = yaml_file(ROOT / "api/openapi.yaml")["components"]["schemas"]
     checked = schemas["ProjectChecklist"]["properties"]["last_analysis"]["oneOf"][1]["properties"]["items"]["items"]["properties"]
     item = json_file(ROOT / "schemas/report.schema.json")["$defs"]["analysisChecklistItem"]["properties"]
@@ -727,6 +728,9 @@ def check_checklist_contracts() -> None:
         ensure(doc["edit"]["revision"] == now["revision"] and set(ids) <= named, "An edit names every item of the revision it was made from")
         for f in doc["refused"]["error"]["details"]["faults"]:
             fault.validate(f)
+        start = doc["saved"]
+        saved.validate(start)
+        ensure(start["revision"] == now["revision"] and start["earlier"]["run_id"] == now["last_analysis"]["run_id"], "A worker starts from the list and the analysis that last went through it")
 
     check(example)
     negatives = 0
@@ -739,6 +743,8 @@ def check_checklist_contracts() -> None:
         ("edit that sets the origin", lambda d: d["edit"]["items"][0].update(origin="user")),
         ("fault with a value", lambda d: d["refused"]["error"]["details"]["faults"][0].update(value="x")),
         ("kind outside the vocabulary", lambda d: d["edit"]["items"][2].update(kind="page")),
+        ("what another analysis left", lambda d: d["saved"]["earlier"].update(run_id=d["checklist"]["author"]["user_id"])),
+        ("a check not tried in no stage", lambda d: d["saved"]["earlier"]["not_tried"][0].update(stage="tests")),
     ):
         bad = copy.deepcopy(example)
         change(bad)

@@ -6,6 +6,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/jihoon22-lee/CODEYE/internal/checklist"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
 var analysisSectionIDs = []string{SectionAnalysis, SectionResults, SectionChecklist, SectionStages, SectionRecipes}
@@ -121,6 +124,49 @@ func TestExportOfUnknownRecords(t *testing.T) {
 	}
 	if sum := string(RenderMarkdownAt(r, "0", Korean, DetailSummary)); !strings.Contains(sum, "| 대여 한도 | 서로 다름 |") || strings.Contains(sum, "owners") {
 		t.Error("the summary shows the comparisons and leaves the other records to the full export")
+	}
+}
+
+// TC-1901: the build stage's part names what the last analysis could not get
+// past and this one could, and a stage that took what the last one left says
+// why it held no conversation.
+func TestExportsOfAnAnalysisThatWentOn(t *testing.T) {
+	s := newStagesRun(t)
+	s.earlier = &stagedoc.Earlier{Compared: true, Earlier: checklist.Earlier{RunID: "0195f3a0-0000-7000-8000-00000000aaaa", FinishedAt: "2026-12-21T03:00:00Z",
+		Blockers: []checklist.Blocker{{ID: "mail-server", Title: "메일 서버", Reason: "주소가 없다", Unblock: "주소를 준다"}}}}
+	s.set("build", "cleared", []any{map[string]any{"id": "mail-server", "result": "works", "reason": "가짜 메일 서버를 띄웠다", "evidence": []any{"C1"}},
+		map[string]any{"id": "old-python", "result": "not_needed", "reason": "3.12로 올렸다"}})
+	s.condition = map[string]string{"documents": "stage_documents_unchanged", "checklist": "stage_checklist_unchanged"}
+	r := s.build(t)
+	if l := r.Analysis.Stages[2].Records["cleared"]; len(l) != 2 || l[0]["title"] != "메일 서버" || l[1]["title"] != "old-python" {
+		t.Fatalf("%v", l)
+	}
+	if s.set("build", "cleared", []any{}); len(s.build(t).Analysis.Stages[2].Records["cleared"]) != 0 {
+		t.Error("nothing was cleared")
+	}
+	for _, detail := range []string{DetailSummary, DetailFull} {
+		page, err := RenderHTMLAt(r, "0", Korean, detail)
+		if err != nil {
+			t.Fatal(err)
+		}
+		html, md := string(page), string(RenderMarkdownAt(r, "0", Korean, detail))
+		for _, code := range s.condition {
+			why, _ := Korean.CodeLabel(code)
+			if !strings.Contains(md, "| "+mdText(why)+" |") || !strings.Contains(html, why) || strings.Contains(md+html, code) {
+				t.Errorf("%s: %s is not told in words", detail, code)
+			}
+		}
+		if detail == DetailSummary {
+			continue
+		}
+		for _, want := range []string{"빌드·실행 준비 · 지난 분석 뒤 풀린 것 2", "| 메일 서버 | 동작함 |", "| old\\-python | 필요 없어짐 |"} {
+			if !strings.Contains(md, want) {
+				t.Errorf("the Markdown does not hold %q", want)
+			}
+		}
+		if !strings.Contains(html, "지난 분석 뒤 풀린 것 2") || !strings.Contains(html, "필요 없어짐") {
+			t.Error("the page does not show what was cleared")
+		}
 	}
 }
 

@@ -220,7 +220,7 @@ export const analysisKo = {
   // The lists a stage leaves (schemas/analysis-result.schema.json) and their fields.
   records: {
     languages: '언어', components: '구성 요소', entry_points: '실행이 시작되는 곳', applicability: '해당하는 단계',
-    files: '찾은 문서', steps: '해 본 명령', blockers: '막힌 곳', tools: '읽은 도구 결과', judgements: '도구 결과의 판단',
+    files: '찾은 문서', steps: '해 본 명령', blockers: '막힌 곳', cleared: '지난 분석 뒤 풀린 곳', tools: '읽은 도구 결과', judgements: '도구 결과의 판단',
     modules: '모듈', flows: '주요 데이터 흐름', comparisons: '나란히 놓고 견준 곳', risks: '위험한 곳', removed: '이전 목록에서 뺀 항목',
     suites: '있던 테스트', measurements: '부하 측정', concurrent_checks: '함께 바꾼 뒤 값 확인', restart_checks: '껐다 켠 뒤 확인',
   } as Record<string, string>,
@@ -242,7 +242,7 @@ export const analysisKo = {
     result: {
       read: '읽음', skipped: '읽지 않음', pass: '됨', fail: '실패', could_not_run: '돌지 못함', ran: '돌았음', failed: '실패', missing: '없음',
       consistent: '서로 맞음', conflict: '어긋남', correct: '맞음', broken: '틀어짐', not_tried: '못 해 봄',
-      recovered: '그대로 있음', data_lost: '잃음', did_not_restart: '다시 뜨지 않음',
+      recovered: '그대로 있음', data_lost: '잃음', did_not_restart: '다시 뜨지 않음', works: '됨', not_needed: '필요 없어짐',
     },
   } as Record<string, Record<string, string>>,
   comparison: {

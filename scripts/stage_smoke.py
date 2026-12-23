@@ -1,4 +1,4 @@
-"""모의 단계 모델로 열세 단계를 끝까지 돌리는 시험(TC-1717, TC-1739, TC-1825, TC-1829).
+"""모의 단계 모델로 열세 단계를 끝까지 돌리는 시험(TC-1717, TC-1739, TC-1825, TC-1829, TC-1902).
 
 scripts/test_postgres.py --stages 가 임시 PostgreSQL 안에서 실행한다. `codeye start`로 띄운 서비스가 프로필
 `stages`로 작은 프로젝트를 분석한다. OpenCode는 실제 2.x이고, 모델은 정해 둔 도구 호출을 차례로 내는 가짜
@@ -13,7 +13,9 @@ upstream(`fake_model_upstream.py`, `fake_stage_model.py`)이다. 모델 키도 �
    그 ID로 읽을 수 있고, 내보낸 Markdown과 HTML이 결과 항목으로 시작하며, 코드를 뺀 보고서에는 단계의 글이 없다.
 4. 프로젝트의 원본 폴더는 그대로고, 모델 키는 상태 폴더 어디에도 없다.
 5. 저장된 점검 목록으로 두 번 더 분석한다(TC-1739, `check_saved_list`). 같은 소스는 목록을 만들려고 모델을 부르지
-   않고, 바뀐 소스는 새 항목만 더한다. 사람이 고치고 뺀 것은 그대로고, 화면 밖 문제의 남음과 고쳐짐을 센다.
+   않고, 바뀐 소스는 새 항목만 더한다. 사람이 고치고 뺀 것은 그대로고, 화면 밖 문제의 남음과 고쳐짐을 센다. 두 분석은
+   바로 앞 분석의 보고서에서 막힌 곳과 문서를 이어받는다(TC-1902, `check_went_on`). 문서가 그대로여서 문서 읽기는
+   모델을 부르지 않고, 말없이 끝내려던 준비 단계는 한 번 돌아와 막힌 곳을 다시 적거나 풀렸다고 적는다.
 6. 앱 단계는 화면을 아홉 번 저장한다(TC-1829). 가짜 모델 서버가 요청 하나에 그림을 여덟 개까지 받으면 대화 하나로 끝나고,
    두 개까지만 받으면 끊긴 대화가 남긴 것을 그림 없는 새 대화가 끝낸다. 화면은 모두 저장되고, 그림 없이 한 분석만
    그 사실을 단계 기록과 보고서의 한계에 적는다(TC-1825).
@@ -43,6 +45,8 @@ MEDIA_STAGE = "application/vnd.codeye.analysis-stage+json"
 NEEDS_COMMANDS = ("build", "test", "app", "load")
 # What the mock leaves undone; every other stage ends done.
 PARTIAL = ("build", "conformance", "app")
+# The stages that may hold no conversation where the last analysis left all they need, with the condition they name.
+AS_SAVED = {"documents": "stage_documents_unchanged", "checklist": "stage_checklist_unchanged"}
 
 
 def tree(directory):
@@ -85,8 +89,8 @@ def check_pictures(records, report, conversations):
     return True
 
 
-def check_records(root, records, stored, as_saved=False):
-    """Whether commands could run here. as_saved: the checklist stage took the saved list as it is, without the model."""
+def check_records(root, records, stored, as_saved=()):
+    """Whether commands could run here. as_saved: the stages that took what the last analysis left, without the model."""
     from jsonschema import Draft202012Validator
     assert list(sorted(records, key=lambda s: records[s]["order"])) == [f.__name__ for f in mock.STAGES], sorted(records)
     schema = json.loads((root / "schemas/analysis-result.schema.json").read_text())
@@ -100,8 +104,8 @@ def check_records(root, records, stored, as_saved=False):
         if name in NEEDS_COMMANDS and not ran:
             assert result["status"] == "not_done" and result["reason"] and result["unblock"] and not record["conversations"], (name, result)
             continue
-        if as_saved and name == "checklist":
-            assert record["condition"] == "stage_checklist_unchanged" and not record["conversations"] and result["status"] == "done", record
+        if name in as_saved:
+            assert record["condition"] == AS_SAVED[name] and not record["conversations"] and result["status"] == "done", record
             continue
         assert not record.get("condition") and record["conversations"], (name, record.get("condition"))
         if ran:
@@ -175,23 +179,48 @@ def check_progress(session, project_id, run_id, view, records):
     return len(told)
 
 
+def check_went_on(last, report, records, ran, cleared):
+    """TC-1902: the stages go on from the report of the last analysis. Its documents are taken as they were, and what stopped
+    its build is recorded again or cleared, after the model tried to end without a word of it."""
+    before = {s["id"]: s for s in last["analysis"]["stages"]}
+    earlier = records["environment"]["earlier"]
+    assert earlier["run_id"] == last["run_id"] and earlier["compared"] and not earlier["left_out"], earlier
+    assert all("earlier" not in r for name, r in records.items() if name != "environment")
+    documents = records["documents"]["result"]
+    assert documents["files"] == before["documents"]["records"]["files"], documents["files"]
+    promises = [(p["id"], p["text"], f"{p['location']['path']}:{p['location']['start_line']}") for p in last["analysis"]["promises"]]
+    assert promises and [(p["id"], p["text"], p["location"]) for p in documents["promises"]] == promises, documents["promises"]
+    if not ran:
+        return
+    stopped = [b["id"] for b in before["build"]["records"]["blockers"]]
+    assert stopped == ["count-not-built"] == [b["id"] for b in earlier["blockers"]], (stopped, earlier["blockers"])
+    build = records["build"]
+    assert build["conversations"][0]["tools"]["finish"]["refused"] == 1, build["conversations"]
+    now = {name: [e["id"] for e in build["result"][name]] for name in ("blockers", "cleared")}
+    assert now == {"blockers": [] if cleared else stopped, "cleared": stopped if cleared else []}, now
+    shown = next(s for s in report["analysis"]["stages"] if s["id"] == "build")["records"].get("cleared", [])
+    assert [(e["id"], e["title"]) for e in shown] == ([("count-not-built", "모의: 세는 명령을 빌드하지 않았다")] if cleared else []), shown
+
+
 def check_saved_list(root, session, state, project, first, source, ran, most_pictures):
     """TC-1739: the list the first run saved, a person's change to it, a run of the same source and one of a changed source."""
     where = f"projects/{project}/checklist"
     ids = lambda items: sorted(x["id"] for x in items)
 
-    def analyse(as_saved):
+    def analyse(last, as_saved, cleared):
         run_id = session.enqueue(project)
         view = session.finished(run_id, timeout=900)
         assert view["status"] in ("completed", "partial") and view["report"], view
         report = session.request("GET", f"runs/{run_id}/report?include_code=true")
         records, stored = stage_records(state, report)
         assert check_records(root, records, stored, as_saved) == ran
-        # A checklist stage that held no conversation tells how it went all the same.
+        # A stage that held no conversation tells how it went all the same.
         check_progress(session, project, run_id, view, records)
+        check_went_on(last, report, records, ran, cleared)
         return run_id, report, records
 
     # The whole analysis saved its list, and what built and started the app.
+    first_report = session.request("GET", f"runs/{first}/report?include_code=true")
     saved = session.request("GET", where)
     assert saved["revision"] == 1 and saved["author"]["run_id"] == first and saved["last_analysis"]["run_id"] == first, saved
     everything = ["add-note", "count-command", "list-notes", "notes-page", "title-into-page"]
@@ -209,7 +238,7 @@ def check_saved_list(root, session, state, project, first, source, ran, most_pic
     # The same source: the checklist stage asks the model nothing and hands the person's list on.
     # The model's server takes fewer pictures by now.
     most_pictures.write_text("2")
-    second, before, records = analyse(as_saved=True)
+    second, before, records = analyse(first_report, ("documents", "checklist"), cleared=False)
     pictured = ran and check_pictures(records, before, 2)
     left = [i for i in everything if i != "count-command"]
     assert records["checklist"]["saved"] == {"revision": 2, "items": [x["id"] for x in kept]}, records["checklist"]["saved"]
@@ -223,7 +252,7 @@ def check_saved_list(root, session, state, project, first, source, ran, most_pic
 
     # The changed source: the model adds what is new and gets past neither of the person's words.
     mock.write_project(source, mock.CHANGED)
-    third, after, records = analyse(as_saved=False)
+    third, after, records = analyse(before, ("documents",), cleared=True)
     # The page has its form now, so the app stage does without the browser and has nothing to say of pictures.
     assert all("browser" not in t["tools"] for t in records["app"]["conversations"]), records["app"]["conversations"]
     assert WITHOUT_PICTURES not in records["app"]["limitations"] + after["limitations"], after["limitations"]
@@ -251,7 +280,7 @@ def run(base, root, env, probe_env):
     directory = base / "stages"
     directory.mkdir(mode=0o700)
     if opencode is None or opencode_major(opencode, directory) != 2:
-        print("SKIP: 단계 분석 smoke(TC-1717, TC-1739): OpenCode 2.x가 없습니다(CODEYE_TEST_OPENCODE_BIN)")
+        print("SKIP: 단계 분석 smoke(TC-1717, TC-1739, TC-1902): OpenCode 2.x가 없습니다(CODEYE_TEST_OPENCODE_BIN)")
         return False
     binary = base / "codeye"
     subprocess.run(["psql", "-X", "-w", "-v", "ON_ERROR_STOP=1", "-c", "CREATE DATABASE stage_smoke"], env=probe_env, capture_output=True, check=True, timeout=10)
@@ -315,6 +344,7 @@ def run(base, root, env, probe_env):
         cli("stop", "--config", config)
         print("PASS: 모의 단계 모델로 열세 단계(TC-1717)" + ("" if ran else f". 명령을 실행하지 않음: {records['build']['condition']}"))
         print("PASS: 저장된 점검 목록으로 두 번 더 분석(TC-1739)" + again)
+        print("PASS: 두 분석이 앞 분석의 막힌 곳과 문서를 이어받음(TC-1902)" + ("" if ran else ". 명령을 실행하지 않아 막힌 곳은 보지 않음"))
         print("PASS: 그림을 여덟 개, 두 개까지 받는 모델 서버(TC-1825, TC-1829)" if pictured and refused else "SKIP: 그림을 적게 받는 모델 서버(TC-1825, TC-1829): 격리 공간이나 브라우저가 없습니다")
         return True
     finally:

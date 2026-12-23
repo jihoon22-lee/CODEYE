@@ -74,7 +74,7 @@ func TestEveryWordOfTheFormIsDecidedOn(t *testing.T) {
 		location locations modules name new note order origin other overview pass passed path problem problems project promises purpose
 		read reason recovered removed requests result revision risks role schema_version scope screen screenshot searched security
 		services setting settings setup skip skipped start status steps stop stored structure subject summary target test text texts
-		title tools version worker`)
+		title tools version worker works`)
 	form := map[string]bool{}
 	var collect func(n *node)
 	collect = func(n *node) {

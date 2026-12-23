@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/checklist"
 )
 
 func sample() Document {
@@ -81,6 +83,40 @@ func TestStageRecordRoundTrip(t *testing.T) {
 	} {
 		d := sample()
 		change(&d)
+		if _, err := Encode(d); err == nil {
+			t.Errorf("%s is accepted", name)
+		}
+	}
+}
+
+// TC-1892: the environment stage's record holds what the last analysis left,
+// every list of it present; no other stage's does, and one that names no
+// analysis is refused.
+func TestStageRecordOfTheLastAnalysis(t *testing.T) {
+	environment := func(e *Earlier) Document {
+		d := sample()
+		d.TaskKey, d.Stage, d.Earlier = "stage.environment", "environment", e
+		return d
+	}
+	want := Expect{RunID: "r", AttemptID: "a", Snapshot: "d", TaskKey: "stage.environment"}
+	left := checklist.Earlier{RunID: "run_last", FinishedAt: "2026-12-22T03:00:00Z", Blockers: []checklist.Blocker{{ID: "mail-server", Title: "메일", Reason: "이미지가 없다", Unblock: "준비한다"}}}
+	b, err := Encode(environment(&Earlier{Earlier: left, Compared: true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"earlier":{"run_id":"run_last","finished_at":"2026-12-22T03:00:00Z","blockers":[{"id":"mail-server"`) || !strings.Contains(string(b), `"not_tried":[],"documents":null,"left_out":0,"compared":true}`) {
+		t.Errorf("%s", b)
+	}
+	d, err := Decode(b, want)
+	if err != nil || d.Earlier == nil || d.Earlier.RunID != "run_last" || !d.Earlier.Compared || len(d.Earlier.Blockers) != 1 {
+		t.Errorf("%v %+v", err, d.Earlier)
+	}
+	if b, err := Encode(environment(nil)); err != nil || strings.Contains(string(b), `"earlier"`) {
+		t.Errorf("without one: %v %s", err, b)
+	}
+	other := sample()
+	other.Earlier = &Earlier{Earlier: left}
+	for name, d := range map[string]Document{"another stage": other, "no analysis named": environment(&Earlier{Compared: true})} {
 		if _, err := Encode(d); err == nil {
 			t.Errorf("%s is accepted", name)
 		}
