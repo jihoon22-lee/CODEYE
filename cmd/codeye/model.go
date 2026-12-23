@@ -419,10 +419,10 @@ func modelCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 	if line := retired.text(); line != "" {
 		fmt.Fprintln(stderr, "model probe:", line)
 	}
-	explicit := cfg.Executable != "" || cfg.Model != "" || cfg.CredentialFile != "" || cfg.ConfigFile != ""
+	explicit := cfg.Executable != "" || cfg.Model != "" || cfg.CredentialFile != "" || cfg.ConfigFile != "" || cfg.Login != "" || cfg.DataDir != ""
 	switch {
 	case explicit && (cfg.Executable == "" || cfg.Model == "" || configPath != ""):
-		fmt.Fprintln(stderr, "model probe needs both --executable and --model (or neither, to probe the service configuration)")
+		fmt.Fprintln(stderr, "model probe needs both --executable and --model for a connection given by options, without --config; with no such option it probes the service configuration")
 		return 2
 	case !explicit:
 		pcfg, layout, ok := loadInstanceConfig("model probe", configArgs(configPath), stderr, nil)

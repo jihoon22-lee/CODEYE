@@ -297,7 +297,8 @@ PR 분석의 단계는 그 PR이 바꾼 파일과 줄을 받아 [볼 범위](EXE
 - CODEYE는 로그인을 갱신하거나 고치지 않는다. 만료된 로그인은 `model_auth_failed`로 끝난다. CODEYE가 읽지 않은 키는 출력에서 가리지 못한다.
 - 갱신 토큰을 쓰는 로그인은 서비스와 운영자의 OpenCode가 같은 데이터베이스를 함께 고칠 수 있다. 두 OpenCode의 판이 다르면 데이터베이스를 읽지 못할 수 있다.
 - 신뢰할 수 없는 사용자가 쓰는 설치는 `managed`를 쓴다.
-- 노드는 `codeye agent --opencode-login store --opencode-data-dir ABSOLUTE_PATH` 또는 `--opencode-login home`으로 받는다. `codeye model probe --executable … --model … --opencode-login …`은 설정을 바꾸지 않고 확인한다.
+- 노드는 `codeye agent --opencode-login store --opencode-data-dir ABSOLUTE_PATH` 또는 `--opencode-login home`으로 받는다.
+- 설정을 바꾸지 않고 확인하려면 `codeye model probe --executable ABSOLUTE_PATH --model PROVIDER/MODEL --opencode-login home`을 쓴다. `store`는 `--opencode-login store`이고, 다른 데이터 디렉터리를 쓰려면 `--opencode-data-dir ABSOLUTE_PATH`를 더한다.
 
 ### 설정 파일의 등록 모델
 
@@ -335,7 +336,7 @@ OpenCode 설정 파일에 등록된 모델을 고른다. 1.x 형식(`provider`)�
 
 - 실패하면 어디에서 멈췄는지(`configuration`, `credential`, `opencode`, `request`, `output`)와 이유 코드를 보인다. 공급자 때문이면 HTTP 상태와 오류 종류를 함께 보인다. `codeye model probe`는 종료 코드 1이고, 서비스와 분석은 그대로 돈다.
 - `codeye up`은 모델 설정이 마지막 확인과 다를 때 한 번 확인하고 결과를 `<state_dir>/run/model-probe.json`에 둔다. 이 파일에는 키에서 나온 값이 없다.
-- `codeye model probe --executable ABSOLUTE_PATH --model PROVIDER/MODEL [--credential-file PATH | --opencode-config-file PATH]`는 서비스 설정 대신 준 값으로 확인한다.
+- `codeye model probe --executable ABSOLUTE_PATH --model PROVIDER/MODEL [--opencode-config-file PATH] [--credential-file PATH | --opencode-login store|home [--opencode-data-dir PATH]]`는 서비스 설정 대신 준 값으로 확인한다. 연결을 정하는 옵션은 `--executable`과 `--model`이 함께 있어야 한다. 빠지면 모델을 부르지 않고 종료 코드 2로 알린다.
 
 ## 이전 보고서의 모델 검토
 

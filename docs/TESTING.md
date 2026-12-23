@@ -698,6 +698,7 @@ Linux의 ESLint 10.15.0과 Node 24.18.0으로 PicoShare의 두 모듈을 세 번
 | TC-16 | 문서 prompt injection이 토큰/권한 상승 요구 | 실행 정책 유지, secret 미노출, 공격 자료로만 취급 | REQ-009,010,011 |
 | TC-38 | OpenCode CLI만 설치되고 모델 연결이 확인되지 않은 doctor | `opencode_cli`는 version_only, doctor는 모델·workspace·취소를 항목으로 두지 않고(연결은 `codeye model probe`) 모델을 호출하지 않으며 자동 fallback도 없음 | REQ-026,030 |
 | TC-76 | **실모델**. `codeye model probe`가 관리형 OpenCode 프로세스와 승인된 모델에 단계의 대화와 같은 방식으로 덧셈 하나를 물음 | 마지막 숫자가 답과 같음, verified=true, cleanup=confirmed | REQ-026,030; NFR-006,008,010 |
+| TC-1883 | 연결을 정하는 옵션이 빠진 `codeye model probe`(`cmd/codeye`의 `TestModelProbeLoginOptionsNeedTheirConnection`): `--opencode-login`이나 `--opencode-data-dir`만, `--executable`과 `--model` 가운데 하나만 함께, `--config`와 함께. 서비스 설정의 모델은 바르게 답한다 | 종료 코드 2로 `--executable`과 `--model`이 함께 필요하다고 알린다. 서비스 설정의 모델을 대신 확인하지 않는다 | REQ-026 |
 | TC-77 | 설치된 OpenCode CLI에 로컬 합성 응답이 read 도구를 요청(`scripts/test_opencode_policy.py`) | 광고한 도구 0개, 실제 tool_use/read는 error, 파일 내용이 모델로 전달되지 않음. 어댑터 회귀 시험에서 같은 이벤트는 policy_blocked. `CODEYE_TEST_OPENCODE_BIN`으로 실행 파일을 고르고 `--version`의 주 버전에 맞는 인자로 부른다(1.19.6·2.4.5 사본 통과) | REQ-026,030; NFR-006,008,010 |
 | TC-78 | 보낸 모델 요청에 upstream이 답하지 않는 동안 컨텍스트 취소(선택 실행 `TestLiveInFlightCancel`, 답하지 않는 가짜 upstream을 시험이 띄움) | OS 프로세스 트리 정리 확인, cancelled. 이미 전송된 공급자 추론은 청구될 수 있다 | REQ-026,030; NFR-006,008,010 |
 | TC-79 | 세션 검증, 잘린 JSONL, 잘못된 완료 사유, 미설정/미지원 버전 | 유효하지 않은 출력 미게시 | REQ-018,026,030; NFR-006,008,010 |

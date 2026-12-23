@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 )
 
@@ -111,6 +112,50 @@ func TestModelProbeAsksInAConversation(t *testing.T) {
 	}
 	if code, text, r := probe("1.20.0", "5"); code != 1 || r.Verified || r.Stage != probeStageOpenCode || r.Reason != opencode.ReasonSessionUnsupported || !strings.Contains(text, "OpenCode 1.20.0 (not a tested release: ") || !strings.Contains(text, "2.x") {
 		t.Fatalf("1.x: %d %+v\n%s", code, r, text)
+	}
+}
+
+// TC-1883: a login option names a connection as --credential-file does, so
+// without --executable and --model it is refused. The service's own model,
+// which answers here, is not probed in its place.
+func TestModelProbeLoginOptionsNeedTheirConnection(t *testing.T) {
+	skipWithSystemConfig(t)
+	dir := t.TempDir()
+	exe := answeringOpenCode(t, dir, testedOpenCode, "5")
+	cred, config := filepath.Join(dir, "model.json"), filepath.Join(dir, "codeye", "config.json")
+	service, err := json.Marshal(map[string]any{"schema_version": "0.1", "state_dir": filepath.Join(dir, "state"),
+		"agent": map[string]any{"model": map[string]any{"opencode": exe, "credential_file": cred, "name": "openai/gpt-6.2-sol"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(config), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for path, content := range map[string]string{cred: `{"schema_version":"0.1","provider":"openai","api_key":"sk-probe-key"}`, config: string(service)} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	previousEnv := instanceModelEnv
+	instanceModelEnv = func() instance.ModelEnv { return instance.ModelEnv{Home: dir} }
+	t.Cleanup(func() { instanceModelEnv = previousEnv })
+	probe := func(args ...string) (int, string) {
+		var out, errb bytes.Buffer
+		code := modelCommand(context.Background(), append([]string{"probe", "--timeout", "30s"}, args...), &out, &errb)
+		return code, out.String() + errb.String()
+	}
+	if code, text := probe(); code != 0 || !strings.Contains(text, "model probe: OK") {
+		t.Fatalf("the service configuration: %d\n%s", code, text)
+	}
+	for _, args := range [][]string{
+		{"--opencode-login", "home"}, {"--opencode-login", "store"}, {"--opencode-data-dir", dir}, {"--opencode-login", "store", "--opencode-data-dir", dir},
+		{"--opencode-login", "home", "--executable", exe}, {"--opencode-login", "home", "--model", "openai/gpt-6.2-sol"},
+		{"--opencode-login", "home", "--config", config},
+	} {
+		if code, text := probe(args...); code != 2 || !strings.Contains(text, "needs both --executable and --model") || strings.Contains(text, "model probe: OK") {
+			t.Errorf("%v: %d\n%s", args, code, text)
+		}
 	}
 }
 
