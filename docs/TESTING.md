@@ -428,7 +428,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1893 | 지난 막힌 곳 둘을 받은 준비 단계. 둘 다 다시 적음, 둘 다 풀렸다고 적음, 하나를 말하지 않고 `done`이나 `partial`로 끝냄, `not_done`으로 끝냄, 남은 시간이 5분 아래임 | 말하지 않은 것은 이름과 지난 이유로 한 번 돌려보낸다. 그래도 남으면 `partial`이고 플랫폼이 다시 해 보지 않았다는 말과 함께 `blockers`에 옮긴다. 둘 다 풀렸으면 `done`이다. 뒤의 둘은 돌려보내지 않는다 | REQ-055,056; [A262](DECISIONS.md#분석-단계) |
 | TC-1894 | `cleared` 기록. 지난 막힌 곳이 아닌 `id`, 명령이 없거나 실패한 명령만 있는 `works`, 이유만 있는 `not_needed`. 같은 `id`를 `blockers`에도 적음. 이 목록이 없는 이전 단계 기록 | 앞의 둘은 고칠 것과 함께 거절한다. `not_needed`는 받는다. 두 목록 가운데 나중에 적은 쪽에만 있다. 이전 기록은 그대로 열린다 | REQ-056; [A262](DECISIONS.md#분석-단계) |
 | TC-1895 | 지난 막힌 곳이 있는데 준비 단계를 하지 못함: 실행 허가가 없음, 모델이 없음, 대화가 끊김. 프로젝트에 해당하지 않게 된 단계 | 셋은 막힌 곳이 그대로 남고, 몇 번을 지나도 다시 해 보지 않았다는 말이 한 번만 붙는다. 넷째에는 막힌 곳이 없다 | REQ-055,056; [A262](DECISIONS.md#분석-단계) |
-| TC-1896 | 바뀐 것이 없는 소스, 코드와 빌드 파일만 바뀐 소스, 넘긴 문서만 바뀐 소스, 약속이 없던 문서가 없어진 소스. 모델이 없는 분석 | 문서 읽기가 대화 없이 `done`이고 문서와 약속이 지난번과 같다. 구현 확인은 그 약속을 나눠 맡는다 | REQ-055,058; [A263](DECISIONS.md#분석-단계) |
+| TC-1896 | 바뀐 것이 없는 소스, 코드와 빌드 파일만 바뀐 소스, 넘긴 문서만 바뀐 소스, 약속이 없던 문서가 없어진 소스. 모델이 없는 분석 | 문서 읽기가 대화 없이 `done`이고 문서와 약속이 지난번과 같다. 구현 확인은 그 약속을 나눠 맡는다. 예약 실행의 생략은 이 단계를 대화로 끝낸 것과 같이 본다 | REQ-055,058; [A263](DECISIONS.md#분석-단계) |
 | TC-1897 | 문서 하나가 바뀌고 하나가 새로 생김. 바뀐 문서의 약속 둘 가운데 하나는 그대로고 하나는 사라짐. 새 문서를 읽지 않고 끝냄 | 나머지 문서와 약속은 적힌 채 시작한다. 읽지 않은 문서와 다시 적지 않은 약속을 한 번 알린다. 사라진 약속은 상태를 낮추지 않는다. 바뀐 문서를 끝까지 읽지 않으면 `partial`이고 그 약속은 지금 줄로 남는다 | REQ-055,058; [A263](DECISIONS.md#분석-단계) |
 | TC-1898 | 약속이 있던 문서가 없어짐, 다른 문서로 옮김, 그 대화가 끊김. 폴더로 적은 문서 가운데 하나가 바뀜, 약속의 줄이 문서의 끝을 넘음 | 모든 기록의 위치가 지금 소스에 있다. 옮긴 약속은 같은 `id`다. 폴더는 다시 읽는다. 넘은 줄은 마지막 줄이다 | REQ-055,058; [A263](DECISIONS.md#분석-단계) |
 | TC-1899 | 견줄 소스가 없음, 달라진 파일이 1,000개를 넘음, 지난 문서 읽기가 `partial`, `.codeye.yml`이 바뀜, 지금 양식에 없는 종류의 약속. 지난 약속이 60개 | 문서가 하나도 적히지 않은 채 까닭과 지난 약속의 이름을 받고 시작한다. 열어 보지 않은 문서의 약속은 남는다. 약속은 60개를 넘지 않는다 | REQ-055,058; [A263](DECISIONS.md#분석-단계) |
@@ -446,7 +446,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestFinishIsNotHeldBackForTheLastAnalysisWithoutTime` | TC-1893, TC-1897 | 없음 |
 | `TestEarlierBlockerIsClearedWithACommand`, `TestStageWithoutTheListOfClearedBlockers`, [`check_result.py`](../prompts/guide/check_result.py)의 `--self-test` | TC-1894 | 없음 |
 | `TestBlockersStayWithoutAConversation` | TC-1895 | 없음 |
-| `TestUnchangedDocumentsAreTakenAsTheyWere` | TC-1896 | 없음 |
+| `TestUnchangedDocumentsAreTakenAsTheyWere`, `TestReportOfStages`(`skipbasis`) | TC-1896 | 없음 |
 | `TestOnlyChangedDocumentsAreReadAgain`, `TestChangedDocumentsAreReadAgain` | TC-1897 | 없음 |
 | `TestPromisesOfADocumentThatIsGone` | TC-1898 | 없음 |
 | `TestDocumentsAreAllReadWhenTheChangesAreNotKnown` | TC-1899 | 없음 |
