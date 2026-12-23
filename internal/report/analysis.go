@@ -1,6 +1,7 @@
 package report
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
@@ -220,6 +221,14 @@ type AnalysisPlace struct {
 	Path      string `json:"path"`
 	StartLine int    `json:"start_line"`
 	EndLine   int    `json:"end_line"`
+}
+
+// Ref is the place as a stage records it.
+func (p AnalysisPlace) Ref() string {
+	if p.EndLine > p.StartLine {
+		return fmt.Sprintf("%s:%d-%d", p.Path, p.StartLine, p.EndLine)
+	}
+	return fmt.Sprintf("%s:%d", p.Path, p.StartLine)
 }
 
 // AnalysisChecked is a checklist item with what the stages made of it.

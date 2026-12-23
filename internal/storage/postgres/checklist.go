@@ -238,9 +238,9 @@ func saveAnalysisChecklist(ctx context.Context, tx pgx.Tx, run Run, res Checklis
 	return err
 }
 
-// RunChecklist is the revision a run starts from, for its worker, and the
+// RunChecklist is the revision a run starts from, for its worker, with the
 // file lists that show what changed since the analysis that last went through
-// it.
+// it, and the report of that analysis.
 type RunChecklist struct {
 	Revision int64
 	Content  checklist.Content
@@ -251,6 +251,10 @@ type RunChecklist struct {
 	// Before and Now are the source manifests to compare, nil when one is
 	// not there.
 	Before, Now *ArtifactRecord
+	// Report is the newest report of that analysis, nil when it is not there
+	// and for a run of some folders or of a pull request, which does not go
+	// on from an analysis of the whole.
+	Report *ReportRecord
 }
 
 // AttemptChecklist answers nil when the attempt's run started without a
@@ -271,6 +275,13 @@ func (s *Store) AttemptChecklist(ctx context.Context, attempt string) (*RunCheck
 		out := &RunChecklist{Revision: row.revision, Content: row.content, Complete: row.checkedComplete}
 		if row.checkedRun == nil {
 			return out, nil
+		}
+		last, err := readReport(tx.QueryRow(ctx, "SELECT "+reportColumns+` FROM reports WHERE run_id=$1
+			AND EXISTS(SELECT 1 FROM runs WHERE id=$2 AND pull_request IS NULL AND request->'scope'->>'kind'='full') ORDER BY revision DESC LIMIT 1`, *row.checkedRun, run))
+		if err == nil {
+			out.Report = &last
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
 		}
 		if out.Now, err = sourceManifest(ctx, tx, run); err != nil || out.Now == nil {
 			return out, err

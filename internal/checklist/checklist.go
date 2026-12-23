@@ -208,4 +208,8 @@ type Saved struct {
 	Changes  []FileChange `json:"changes"`
 	// MoreChanges is how many more there are.
 	MoreChanges int `json:"more_changes"`
+	// Earlier is what that analysis left open and read: nil without one whose
+	// report can be read, and for a run of a part of the project or of a pull
+	// request.
+	Earlier *Earlier `json:"earlier,omitempty"`
 }

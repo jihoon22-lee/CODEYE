@@ -26,6 +26,33 @@
       ]
     }
   },
+  "saved": {
+    "revision": 4,
+    "items": [
+      {"id": "sign-in", "kind": "feature", "name": "로그인", "how_to_check": "맞는 비밀번호와 틀린 비밀번호로 들어가 본다", "location": "src/auth/login.ts:42-88", "origin": "analysis", "edited": true, "missing": ""}
+    ],
+    "removed": [],
+    "recipes": [],
+    "complete": true,
+    "compared": true,
+    "changes": [{"path": "src/auth/login.ts", "kind": "changed"}],
+    "more_changes": 0,
+    "earlier": {
+      "run_id": "0198d2a4-6b1e-7c55-8a10-2f7f3f7f1b02",
+      "finished_at": "2026-12-22T08:40:00Z",
+      "blockers": [{"id": "mail-server", "title": "메일 서버", "reason": "보낼 서버의 주소가 없다", "unblock": "시험용 메일 서버의 주소를 준다"}],
+      "not_tried": [
+        {"stage": "test", "reason": "메일 서버가 없다", "checks": [{"id": "", "name": "알림 메일 테스트"}]},
+        {"stage": "app", "reason": "로그인할 계정이 없다", "checks": [{"id": "sign-in", "name": "다른 사람의 주문을 연다"}]}
+      ],
+      "documents": {
+        "status": "done",
+        "files": [{"path": "README.md", "result": "read", "note": "설치와 기능"}, {"path": "CHANGELOG.md", "result": "skipped", "note": "변경 이력이다"}],
+        "promises": [{"id": "order-export", "kind": "feature", "text": "주문을 CSV로 내보낸다", "location": "README.md:18-20"}]
+      },
+      "left_out": 0
+    }
+  },
   "edit": {
     "revision": 4,
     "items": [
