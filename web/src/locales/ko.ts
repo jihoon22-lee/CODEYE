@@ -140,7 +140,7 @@ export const ko = {
     sendSource: '소스를 모델에 보냄',
     sendSourceHelp: '설정한 검토 모델이 이 프로젝트의 소스를 읽습니다. 끄면 정적 분석만 합니다.',
     runBuildScripts: '저장소의 빌드 스크립트 실행',
-    runBuildScriptsHelp: '저장소의 코드를 작업 사본에서 실행합니다. 빌드, 테스트, 앱 실행, 부하 테스트에 필요합니다. 실행을 준비하면서 프로젝트에 필요한 패키지, 브라우저, GitHub 릴리스 파일을 받습니다.',
+    runBuildScriptsHelp: '저장소의 코드를 작업 사본에서 실행합니다. 빌드, 테스트, 앱 실행, 부하 테스트에 필요합니다. 실행을 준비하면서 프로젝트에 필요한 패키지, 브라우저, GitHub 릴리스 파일을 받습니다. 실행되는 코드가 받는 곳으로 소스를 보낼 수도 있으니 믿는 저장소에서만 켭니다.',
     fetchDependencies: '의존성 받기',
     fetchDependenciesHelp: 'go.mod 같은 모듈 파일과 lockfile에 적힌 외부 라이브러리를 공개 패키지 저장소(Go 모듈 proxy 등)에서 받아, 분석기가 import한 코드까지 확인하게 합니다. 빌드 스크립트는 실행하지 않습니다.',
     existing: '이미 있는 프로젝트를 열었습니다.',
