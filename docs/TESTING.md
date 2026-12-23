@@ -527,8 +527,8 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestContinuedStagesExample`, `TestCarriedProblemsAreChecked`, `TestCarriedProblemsWithoutCode`, [`scripts/validate_bundle.py`](../scripts/validate_bundle.py) | TC-1928 | 없음 |
 | `TestSourceExcerptsOfCarriedProblems` | TC-1929 | 없음 |
 | `TestProblemsThatWentOn`(`history`) | TC-1930 | 없음 |
-| `TestTrendCountsTheProblemsThatWentOn`(`history`), `TestTheTrendTellsTheProblemsThatWentOn`(`httpapi`) | TC-1931 | `httpapi`의 시험은 `CODEYE_TEST_DATABASE_URL`이 있을 때만 |
-| `TestExportsTellTheProblemsThatWentOn`, `TestWhatBecameOfAProblem`, `TestProblemsThatWentOnInTheOtherExports`, `TestStoredReportsReadAsBefore`(`report`), `TestNoNewIssueOfAFixedProblem`, `TestChecklistLastAnalysis`(`httpapi`) | TC-1932 | `httpapi`의 시험은 `CODEYE_TEST_DATABASE_URL`이 있을 때만 |
+| `TestTrendCountsTheProblemsThatWentOn`(`history`), `TestTheTrendTellsTheProblemsThatWentOn`(`httpapi`) | TC-1931 | 없음 |
+| `TestExportsTellTheProblemsThatWentOn`, `TestWhatBecameOfAProblem`, `TestProblemsThatWentOnInTheOtherExports`, `TestStoredReportsReadAsBefore`(`report`), `TestNoNewIssueOfAFixedProblem`, `TestChecklistLastAnalysis`(`httpapi`) | TC-1932 | 없음 |
 | [`StagedReport.test.tsx`](../web/src/analysis/StagedReport.test.tsx)의 "the report of an analysis that went on from the last one", [`parseAnalysis.test.ts`](../web/src/analysis/parseAnalysis.test.ts)의 "reads what became of the problems of the last analysis", [`HistoryView.test.tsx`](../web/src/HistoryView.test.tsx)의 "gives each problem of one function the entry that names it", [`ProjectTrend.test.tsx`](../web/src/ProjectTrend.test.tsx)의 "says from which run on the problems of earlier analyses are counted too" | TC-1933 | 없음 |
 | [`staged.spec.ts`](../web/e2e/staged.spec.ts)의 이어진 보고서 시험 | TC-1934 | 없음 |
 | [`scripts/stage_smoke.py`](../scripts/stage_smoke.py)의 `check_problems_went_on` | TC-1924의 두 분석, TC-1925와 TC-1930의 실제 실행 | 실제 OpenCode 2.x가 있을 때만. CI에는 없다 |
