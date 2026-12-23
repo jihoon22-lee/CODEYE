@@ -96,9 +96,9 @@ describe('repository settings in the report', () => {
 });
 
 // TC-775: a manager switches the repository settings off and on for the
-// project; the whole choice set is sent with the switch.
+// project; the switch alone is sent.
 describe('the ignore switch', () => {
-  it('sends the choices with ignore_repository_settings', async () => {
+  it('sends ignore_repository_settings', async () => {
     const analysis = { send_source_to_model: true, run_build_scripts: false, fetch_dependencies: true };
     const m = mockFetch(call => json(200, { ...PROJECT, analysis: { ...analysis, ...(call.body as object) } }));
     const api = createApi({ fetch: m.fetch });
@@ -109,9 +109,9 @@ describe('the ignore switch', () => {
     fireEvent.click(screen.getByRole('button', { name: ko.projectManage.repositorySettingsIgnore }));
     await screen.findByRole('button', { name: ko.projectManage.repositorySettingsIgnore });
     await new Promise(r => setTimeout(r, 0));
-    const put = m.calls.find(c => c.method === 'PUT')!;
-    expect(put.url).toContain('/analysis');
-    expect(put.body).toEqual({ ...analysis, ignore_repository_settings: true });
+    const change = m.calls.find(c => c.method === 'PATCH')!;
+    expect(change.url).toContain('/analysis');
+    expect(change.body).toEqual({ ignore_repository_settings: true });
     expect(changed!.analysis?.ignore_repository_settings).toBe(true);
   });
 });

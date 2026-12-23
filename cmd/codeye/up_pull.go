@@ -68,9 +68,7 @@ func queuePullRequest(ctx context.Context, up *running, platform github.Platform
 	}
 	remembered := p.Analysis.CommentOnPullRequest
 	if o.comment.set && !o.dryRunComment && o.comment.value != remembered {
-		next := p.Analysis
-		next.CommentOnPullRequest = o.comment.value
-		if _, err := up.store.SetProjectAnalysis(ctx, up.user, projectID, next); err != nil {
+		if _, err := up.store.PatchProjectAnalysis(ctx, up.user, projectID, domain.AnalysisChoicesPatch{CommentOnPullRequest: &o.comment.value}); err != nil {
 			return "", fmt.Errorf("cannot remember the comment choice: %w", err)
 		}
 		remembered = o.comment.value

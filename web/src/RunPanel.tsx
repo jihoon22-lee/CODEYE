@@ -515,11 +515,10 @@ function ImproveHints({ api, project, hints, runId, canRun, operator, onRetried 
   const [error, setError] = useState<ErrorText | null>(null);
   if (hints.length === 0) return null;
   async function turnOn(key: keyof AnalysisChoices) {
-    if (!project.analysis) return;
     setSending(true);
     setError(null);
     try {
-      await api.setProjectAnalysis(project.id, { ...project.analysis, [key]: true });
+      await api.setProjectAnalysis(project.id, { [key]: true });
       onRetried(await api.retryRun(runId));
     } catch (e) {
       setError(describeError(e));

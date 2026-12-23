@@ -149,6 +149,57 @@ func RegistrationNeedsStoredChoices(kind SourceKind) bool {
 // values 422).
 var ErrAnalysisMalformed = errors.New("analysis is not an object of the analysis fields")
 
+// AnalysisChoicesPatch changes the choices it names and keeps the others, so
+// two people who change different choices of a project at the same time both
+// keep their change.
+type AnalysisChoicesPatch struct {
+	SendSourceToModel        *bool `json:"send_source_to_model"`
+	RunBuildScripts          *bool `json:"run_build_scripts"`
+	FetchDependencies        *bool `json:"fetch_dependencies"`
+	CommentOnPullRequest     *bool `json:"comment_on_pull_request"`
+	OmitCommentReportLink    *bool `json:"omit_comment_report_link"`
+	InlineCommentLimit       *int  `json:"inline_comment_limit"`
+	IgnoreRepositorySettings *bool `json:"ignore_repository_settings"`
+}
+
+// Apply returns c with the choices p names.
+func (p AnalysisChoicesPatch) Apply(c AnalysisChoices) AnalysisChoices {
+	for _, f := range []struct{ to, from *bool }{{&c.SendSourceToModel, p.SendSourceToModel}, {&c.RunBuildScripts, p.RunBuildScripts}, {&c.FetchDependencies, p.FetchDependencies},
+		{&c.CommentOnPullRequest, p.CommentOnPullRequest}, {&c.OmitCommentReportLink, p.OmitCommentReportLink}, {&c.IgnoreRepositorySettings, p.IgnoreRepositorySettings}} {
+		if f.from != nil {
+			*f.to = *f.from
+		}
+	}
+	if p.InlineCommentLimit != nil {
+		c.InlineCommentLimit = inlineLimitOf(p.InlineCommentLimit)
+	}
+	return c
+}
+
+// ParseAnalysisChoicesPatch strictly decodes a change of the choices: an
+// object of the analysis fields with at least one of them. An input that is
+// not such an object is ErrAnalysisMalformed as well as ErrInvalid; one with an
+// out-of-range value is only ErrInvalid.
+func ParseAnalysisChoicesPatch(raw []byte) (AnalysisChoicesPatch, error) {
+	p, err := decodeAnalysis(raw)
+	if err == nil && p == (AnalysisChoicesPatch{}) {
+		err = fmt.Errorf("%w: %w", ErrAnalysisMalformed, invalidf("no choice to change"))
+	}
+	return p, err
+}
+
+// decodeAnalysis reads the fields an "analysis" object holds, null as absent.
+func decodeAnalysis(raw []byte) (AnalysisChoicesPatch, error) {
+	var in AnalysisChoicesPatch
+	if err := DecodeStrict(raw, &in); err != nil {
+		return AnalysisChoicesPatch{}, fmt.Errorf("%w: %w", ErrAnalysisMalformed, err)
+	}
+	if n := in.InlineCommentLimit; n != nil && (*n < 0 || *n > MaxInlineCommentLimit) {
+		return AnalysisChoicesPatch{}, invalidf("analysis.inline_comment_limit must be between 0 and 50")
+	}
+	return in, nil
+}
+
 // ParseAnalysisChoices strictly decodes an "analysis" object;
 // send_source_to_model and run_build_scripts are required,
 // fetch_dependencies is optional (absent = on), comment_on_pull_request is
@@ -159,27 +210,14 @@ var ErrAnalysisMalformed = errors.New("analysis is not an object of the analysis
 // ErrAnalysisMalformed as well as ErrInvalid; a well-formed object with a
 // missing or out-of-range value is only ErrInvalid.
 func ParseAnalysisChoices(raw []byte) (AnalysisChoices, error) {
-	var in struct {
-		SendSourceToModel     *bool `json:"send_source_to_model"`
-		RunBuildScripts       *bool `json:"run_build_scripts"`
-		FetchDependencies     *bool `json:"fetch_dependencies"`
-		CommentOnPullRequest  *bool `json:"comment_on_pull_request"`
-		OmitCommentReportLink bool  `json:"omit_comment_report_link"`
-		InlineCommentLimit    *int  `json:"inline_comment_limit"`
-		IgnoreRepoSettings    bool  `json:"ignore_repository_settings"`
-	}
-	if err := DecodeStrict(raw, &in); err != nil {
-		return AnalysisChoices{}, fmt.Errorf("%w: %w", ErrAnalysisMalformed, err)
+	in, err := decodeAnalysis(raw)
+	if err != nil {
+		return AnalysisChoices{}, err
 	}
 	if in.SendSourceToModel == nil || in.RunBuildScripts == nil {
 		return AnalysisChoices{}, invalidf("analysis needs send_source_to_model and run_build_scripts")
 	}
-	if n := in.InlineCommentLimit; n != nil && (*n < 0 || *n > MaxInlineCommentLimit) {
-		return AnalysisChoices{}, invalidf("analysis.inline_comment_limit must be between 0 and 50")
-	}
-	return AnalysisChoices{SendSourceToModel: *in.SendSourceToModel, RunBuildScripts: *in.RunBuildScripts, FetchDependencies: in.FetchDependencies == nil || *in.FetchDependencies,
-		OmitCommentReportLink: in.OmitCommentReportLink, CommentOnPullRequest: in.CommentOnPullRequest != nil && *in.CommentOnPullRequest,
-		InlineCommentLimit: inlineLimitOf(in.InlineCommentLimit), IgnoreRepositorySettings: in.IgnoreRepoSettings}, nil
+	return in.Apply(AnalysisChoices{FetchDependencies: true}), nil
 }
 
 // AnalysisChoicesOf reads the stored "analysis" object of a project

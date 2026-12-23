@@ -125,6 +125,7 @@ type Store interface {
 	GetRunView(ctx context.Context, actor, id string) (postgres.RunView, error)
 	CancelRun(ctx context.Context, actor, id string) (postgres.Run, bool, error)
 	SetProjectAnalysis(ctx context.Context, actor, id string, c domain.AnalysisChoices) (int64, error)
+	PatchProjectAnalysis(ctx context.Context, actor, id string, p domain.AnalysisChoicesPatch) (int64, error)
 	ProjectChecklist(ctx context.Context, actor, project string) (postgres.Checklist, error)
 	SaveProjectChecklist(ctx context.Context, actor, project string, read int64, edit checklist.Edit) (postgres.Checklist, []checklist.Fault, error)
 	AttemptChecklist(ctx context.Context, attempt string) (*postgres.RunChecklist, error)

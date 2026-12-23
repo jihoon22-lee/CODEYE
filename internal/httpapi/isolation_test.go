@@ -232,6 +232,9 @@ func isoCases() map[string]isoCase {
 		"projects.analysis.put": {need: managerRole, ok: 200, ids: isoProject, body: func(*isoWorld) any {
 			return map[string]bool{"send_source_to_model": true, "run_build_scripts": true}
 		}},
+		"projects.analysis.update": {need: managerRole, ok: 200, ids: isoProject, body: func(*isoWorld) any {
+			return map[string]bool{"run_build_scripts": true}
+		}},
 		"projects.checklist": {need: viewerRole, ok: 200, ids: isoProject},
 		// The whole list as it is, with one item more.
 		"projects.checklist.put": {need: managerRole, ok: 200, ids: isoProject, body: func(w *isoWorld) any {

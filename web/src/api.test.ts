@@ -182,10 +182,11 @@ describe('response validation', () => {
     expect(m.calls[0]!.body).toEqual({ local_path: '/opt/x', open_existing: true });
   });
 
-  it('sends the dependency choice with the other analysis choices', async () => {
+  it('sends the analysis choices that changed and no other', async () => {
     const m = mockFetch(() => json(200, PROJECT));
-    await createApi({ fetch: m.fetch }).setProjectAnalysis('p1', { send_source_to_model: true, run_build_scripts: false, fetch_dependencies: false });
-    expect(m.calls[0]).toMatchObject({ method: 'PUT', url: '/api/v1/projects/p1/analysis', body: { send_source_to_model: true, run_build_scripts: false, fetch_dependencies: false } });
+    await createApi({ fetch: m.fetch }).setProjectAnalysis('p1', { run_build_scripts: false });
+    expect(m.calls[0]).toMatchObject({ method: 'PATCH', url: '/api/v1/projects/p1/analysis' });
+    expect(m.calls[0]!.body).toEqual({ run_build_scripts: false });
   });
 
   it('keeps an unrecognised run status as an opaque string and null progress as null', async () => {
