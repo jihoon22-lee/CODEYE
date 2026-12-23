@@ -3,7 +3,8 @@ import example from '../../../examples/report-stages.json';
 import pullExample from '../../../examples/report-stages-pull-request.json';
 import earlier from '../../../examples/report.json';
 import { parseAnalysisReport } from '../analysisReport';
-import { STAGE_IDS, nothingLookedAt, problemPlace } from './model';
+import { storedReport } from '../test-utils';
+import { PROBLEM_ITEMS, STAGE_IDS, nothingLookedAt, problemPlace } from './model';
 import { reportOfTools, reportWithoutProblems, stagedReport } from './testReports';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -61,6 +62,29 @@ describe('report.analysis of a staged run', () => {
     const unknown = stagedReport(pullExample);
     unknown.analysis.results.error.outside_finding_ids = ['problem_nowhere'];
     expect(() => parse(unknown)).toThrow();
+  });
+
+  // TC-1912
+  it('reads how often a problem happens and how many of an item are folded', () => {
+    const r = parse(stagedReport(example));
+    const { error, improvement } = r.analysis!.results;
+    expect([improvement.count, improvement.unconfirmed, improvement.folded]).toEqual([3, 0, 2]);
+    expect([error.count, error.unconfirmed, error.folded]).toEqual([5, 1, 0]);
+    expect(improvement.findings.map(id => r.findings.find(f => f.id === id)!.problem!.occurs)).toEqual(['sometimes', 'rare', 'none']);
+    // The unconfirmed and the folded ones are different problems.
+    const over = stagedReport(example);
+    over.analysis.results.error.folded = 5;
+    expect(() => parse(over)).toThrow(TypeError);
+  });
+
+  // TC-1912
+  it('reads a report from before a problem said how often it happens', () => {
+    for (const name of ['report-stages', 'report-stages-pull-request']) {
+      const r = parse({ ...storedReport(`builder43/${name}`), demo: false });
+      expect(PROBLEM_ITEMS.map(item => r.analysis!.results[item].folded)).toEqual([0, 0, 0, 0]);
+      expect(r.findings.filter(f => f.problem)).not.toHaveLength(0);
+      expect(r.findings.filter(f => f.problem && 'occurs' in f.problem)).toHaveLength(0);
+    }
   });
 
   it('refuses an analysis whose item names a finding the report does not hold, or that misses a stage', () => {

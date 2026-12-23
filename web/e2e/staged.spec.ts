@@ -45,6 +45,30 @@ for (const width of [390, 1440]) {
       await expect(tools.locator('.an-tool-results')).toBeVisible();
     });
 
+    test('the problems that are rare or do not happen now wait in a fold that an address opens', async ({ page }) => {
+      const article = await report(page, 'run-staged');
+      const card = article.locator('.an-card[data-item="improvement"]');
+      await expect(card).toContainText('3건');
+      await expect(card).toContainText('드물거나 지금은 생기지 않음 2');
+      await card.getByRole('button').press('Enter');
+      const fold = article.locator('details[data-problems="folded"]');
+      const first = fold.locator('[data-finding-id="problem_review-list-books-page-over-end"]');
+      await expect(fold.locator(':scope > summary')).toHaveText('드물거나 지금은 생기지 않는 문제 2개');
+      await expect(first).toBeHidden();
+      await fold.locator(':scope > summary').press('Enter');
+      await expect(first.locator(':scope > summary')).toContainText('드물게 생김');
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+
+      await page.goto('about:blank');
+      const named = await report(page, 'run-staged/findings/problem_test-import-books-untested');
+      await expect(named.getByRole('tab', { name: '보강할 부분', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(named.locator('details[data-problems="folded"]')).toHaveAttribute('open', '');
+      const problem = named.locator('details[data-finding-id="problem_test-import-books-untested"]');
+      await expect(problem).toHaveAttribute('open', '');
+      await expect(problem.locator('.finding-body')).toBeInViewport();
+      await expect(problem.locator(':scope > summary')).toContainText('지금은 생기지 않음');
+    });
+
     test('a problem, its command and the whole output open with the keyboard alone', async ({ page }) => {
       const article = await report(page, 'run-staged');
       await article.getByRole('tab', { name: '요약', exact: true }).focus();
