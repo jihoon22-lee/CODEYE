@@ -121,7 +121,8 @@ type Occurrence struct {
 
 // Entry is one fingerprint across both revisions. A fingerprint may cover
 // several findings on a side (ambiguous); then the occurrences are not
-// paired one to one.
+// paired one to one. A problem the current analysis went on with has an entry
+// of its own beside those of its fingerprint: it is known by its name.
 type Entry struct {
 	Fingerprint    string       `json:"fingerprint"`
 	State          string       `json:"state"`
@@ -142,6 +143,9 @@ type Entry struct {
 	// stage recorded the problem the entry stands for; "" for any other
 	// finding.
 	stage string
+	// problem is the finding ID of the problem that went on, "" for an entry
+	// of a fingerprint.
+	problem string
 }
 
 // StagePair is one analysis stage's status on both sides; nil on a side
@@ -213,7 +217,9 @@ func Compare(cur, base Side) Comparison {
 	c.Comparable = true
 	// Each side's settings are compiled once and match each path once.
 	cur.settings, base.settings = settingsApplied(cur), settingsApplied(base)
-	byFP := map[string]*Entry{}
+	went := wentOn(cur.Report, base.Report)
+	handed := cur.Report.Analysis != nil && cur.Report.Analysis.Earlier != nil
+	byFP := map[string]*Entry{} // by entryKey
 	var order []string
 	var add func(f report.Finding, current bool)
 	add = func(f report.Finding, current bool) {
@@ -236,16 +242,27 @@ func Compare(cur, base Side) Comparison {
 			}
 			return
 		}
-		e := byFP[f.Fingerprint]
+		if x := f.Problem; x != nil && (x.Verdict == report.VerdictFixed || x.Verdict == report.VerdictWrong && !current && handed) {
+			// A fixed problem is none of that side's source. One the baseline
+			// found wrong is none this analysis lost: it was handed those that
+			// stood.
+			return
+		}
+		problem := ""
+		if went[f.ID] == f.Fingerprint {
+			problem = f.ID
+		}
+		key := entryKey(f.Fingerprint, problem)
+		e := byFP[key]
 		if e == nil {
 			b := *f.FingerprintBasis
 			e = &Entry{Fingerprint: f.Fingerprint, Producer: b.Producer, Analyzer: b.Analyzer, Rule: b.Rule, Paths: append([]string{}, b.Paths...),
-				Current: []Occurrence{}, Baseline: []Occurrence{}, Changes: []string{}, MoveCandidates: []string{}, basis: b, moveKey: b.MoveKey}
+				Current: []Occurrence{}, Baseline: []Occurrence{}, Changes: []string{}, MoveCandidates: []string{}, basis: b, moveKey: b.MoveKey, problem: problem}
 			if f.Problem != nil {
 				e.stage = f.Problem.Stage
 			}
-			byFP[f.Fingerprint] = e
-			order = append(order, f.Fingerprint)
+			byFP[key] = e
+			order = append(order, key)
 		}
 		o := occurrence(f)
 		if current {
@@ -262,20 +279,23 @@ func Compare(cur, base Side) Comparison {
 	}
 	slices.Sort(order)
 	var activeObservations map[string]bool
-	for _, fp := range order {
-		e := byFP[fp]
+	for _, key := range order {
+		e := byFP[key]
 		e.Ambiguous = len(e.Current) > 1 || len(e.Baseline) > 1
 		switch {
 		case len(e.Baseline) == 0:
 			e.State = StateNew
-			if r := unverified(fp, e, base, cur, false, nil); r != "" {
+			if r := unverified(e.Fingerprint, e, base, cur, false, nil); r != "" {
 				e.Reason = ptr(r)
 			}
+		case len(e.Current) == 0 && e.problem != "":
+			// The recheck found it fixed: both sides list it.
+			e.State = StateResolvedObserved
 		case len(e.Current) == 0:
 			if activeObservations == nil && e.Producer == report.ProducerTool {
 				activeObservations = activeObservationFingerprints(cur.Report)
 			}
-			if r := unverified(fp, e, cur, base, true, activeObservations); r != "" {
+			if r := unverified(e.Fingerprint, e, cur, base, true, activeObservations); r != "" {
 				e.State, e.Reason = StateAbsentUnverified, ptr(r)
 			} else {
 				e.State = StateResolvedObserved
@@ -301,27 +321,48 @@ func Compare(cur, base Side) Comparison {
 	}
 	// A new entry and a vanished one with the same move key and other paths
 	// may be one finding that moved; they are linked, never merged.
-	for _, fp := range order {
-		e := byFP[fp]
+	for _, key := range order {
+		e := byFP[key]
 		if e.moveKey == "" || (e.State != StateNew && e.State != StateAbsentUnverified && e.State != StateResolvedObserved) {
 			continue
 		}
 		for _, other := range order {
 			o := byFP[other]
-			if other == fp || o.moveKey != e.moveKey || slices.Equal(o.Paths, e.Paths) || (e.State == StateNew) == (o.State == StateNew) ||
-				(o.State != StateNew && o.State != StateAbsentUnverified && o.State != StateResolvedObserved) {
+			if other == key || o.moveKey != e.moveKey || slices.Equal(o.Paths, e.Paths) || (e.State == StateNew) == (o.State == StateNew) ||
+				(o.State != StateNew && o.State != StateAbsentUnverified && o.State != StateResolvedObserved) || slices.Contains(e.MoveCandidates, o.Fingerprint) {
 				continue
 			}
-			e.MoveCandidates = append(e.MoveCandidates, other)
+			e.MoveCandidates = append(e.MoveCandidates, o.Fingerprint)
 		}
 	}
-	for _, fp := range order {
-		e := byFP[fp]
+	for _, key := range order {
+		e := byFP[key]
 		c.Counts[e.State]++
 		c.Entries = append(c.Entries, *e)
 	}
 	return c
 }
+
+// wentOn are the problems the current analysis goes on with that the baseline
+// lists too, by finding ID with their fingerprint. Problems of one declaration
+// share a fingerprint; these keep their names as well.
+func wentOn(cur, base report.Report) map[string]string {
+	listed, out := map[string]string{}, map[string]string{}
+	for _, f := range base.Findings {
+		if f.Problem != nil {
+			listed[f.ID] = f.Fingerprint
+		}
+	}
+	for _, f := range cur.Findings {
+		if f.Problem != nil && f.Problem.Earlier != nil && listed[f.ID] == f.Fingerprint {
+			out[f.ID] = f.Fingerprint
+		}
+	}
+	return out
+}
+
+// entryKey names the entry of a fingerprint, or of a problem that went on.
+func entryKey(fingerprint, problem string) string { return fingerprint + problem }
 
 // mergedOccurrence is the finding a folded one stands for: the finding that
 // shows it (its ID, validation, category and disposition, which folding

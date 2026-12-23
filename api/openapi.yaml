@@ -1170,7 +1170,9 @@ paths:
         문맥(rule pack·선택·저장소 설정·소스 안 억제 처리, builder 4 rule_context; go vet은 합성)이 양쪽 모두 알려져 있고 같으며 이번 run이
         그 진단을 억제됨으로 보고하지 않았을 때만이다(docs/ANALYZERS.md#규칙-문맥과-소스-안-억제).
         모델 후보가 다시 나오지 않은 것은 해결 관찰이 아니다(absent_unverified, model_absence_not_observation). 저장된 점검 항목에서 나온 코드
-        위치 없는 문제는 이번 run이 같은 모델과 지침으로 그 항목의 같은 확인을 다시 해 통과했을 때 resolved_observed다. fingerprint 체계가 다르면
+        위치 없는 문제는 이번 run이 같은 모델과 지침으로 그 항목의 같은 확인을 다시 해 통과했을 때 resolved_observed다. 지난 분석에서 이어진
+        문제(findings[].problem.earlier)는 이름(finding_id)으로 기준의 같은 문제와 짝짓는다. 이번에 고쳐진 것으로 정한 문제(verdict fixed)는
+        resolved_observed, 나머지는 persisting이나 changed다(docs/REPORT.md#carried-problems). fingerprint 체계가 다르면
         comparable=false이고 entries는 비어 있다. findings는 현재 revision의 각 발견에 대해 게시 시점 disposition(보고서에 고정)과 현재
         disposition(만료·경로 범위·모호한 일치 반영)을 따로 준다. 제목·도구 원문은 싣지 않는다(보고서 본문과 finding_id로 연결).
       parameters:
@@ -4919,7 +4921,7 @@ components:
       additionalProperties: false
       required: [fingerprint, state, reason, ambiguous, producer, analyzer, rule, paths, current, baseline, changes, move_candidates, review]
       properties:
-        fingerprint: {type: string, pattern: '^fp2:[0-9a-f]{64}$'}
+        fingerprint: {type: string, pattern: '^fp2:[0-9a-f]{64}$', description: 지난 분석에서 이어진 문제는 식별이 같은 다른 발견과 섞지 않고 저마다 entry를 갖는다. 그래서 같은 fingerprint의 entry가 여럿일 수 있고 current와 baseline의 finding_id로 구분한다.}
         state: {$ref: '#/components/schemas/ComparisonState'}
         reason:
           description: >-
@@ -4984,7 +4986,7 @@ components:
             - type: 'null'
             - type: object
               additionalProperties: false
-              required: [revision, status, quality_verdict, published_at, ai_review, summary, merged_findings]
+              required: [revision, status, quality_verdict, published_at, ai_review, summary, merged_findings, carried_findings]
               properties:
                 revision: {type: integer, minimum: 1}
                 status: {enum: [completed, partial, failed, cancelled]}
@@ -4995,6 +4997,10 @@ components:
                   type: integer
                   minimum: 0
                   description: 이 revision이 같은 결함으로 다른 발견에 합친 AI 검토 발견의 수(builder 32부터, 그 전은 0). 합친 결함은 조치 항목에 한 번만 세므로, 합치기 전 builder의 보고서보다 조치 항목이 줄어든 것이 해결을 뜻하지 않을 수 있다. 새로 생긴 것·해결된 것은 합친 발견도 비교하므로 영향이 없다(docs/REPORT.md#같은-결함의-검토-결과-합치기).
+                carried_findings:
+                  type: integer
+                  minimum: 0
+                  description: summary.actionable_findings 가운데 지난 분석에서 이어진 문제(findings[].problem.earlier, builder 44부터, 그 전은 0)의 수. 이 수가 처음 0보다 큰 run부터 조치 항목에 아직 남은 지난 문제가 함께 들어 있다(docs/REPORT.md#carried-problems).
                 summary:
                   description: 게시 시점 집계(비교 응답의 summary.at_publication과 같다). failed·cancelled 보고서는 null.
                   oneOf:

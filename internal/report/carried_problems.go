@@ -179,6 +179,13 @@ func (a *Analysis) countEarlier(findings map[string]Finding) AnalysisEarlier {
 	return out
 }
 
+// CarriedCount is how many of a report's action items an earlier analysis
+// found (Summary.ActionableFindings counts them all).
+func CarriedCount(r Report) int {
+	carried := slices.DeleteFunc(slices.Clone(r.Findings), func(f Finding) bool { return f.Problem == nil || f.Problem.Earlier == nil })
+	return ComputeSummaryAt(r.Builder.Version, carried, nil).ActionableFindings
+}
+
 // shownEarlier reports a problem that keeps the verdict of an earlier analysis,
 // whose commands this report does not have.
 func shownEarlier(f Finding) bool {

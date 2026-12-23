@@ -205,12 +205,12 @@
   },
   "examples/report-stages-continued.json": {
     "baseline-of-review": "7f4a697c8bd257a781b302ad73ebb3f168ecc60cde10eafb55cd93af5ebe80ea",
-    "baseline-of-stages": "7645189e7bcb92c8be11004f45102d2ae95ef039474c940247f1a131000a4579",
+    "baseline-of-stages": "91b35339f5f9234e4578a5904d75e1520c88f7ce1412dc698af8f5094ba24409",
     "change-from-review": "3408494ab9ac65ae0086904c5dc18b300406deaa1ac4cddf75658dc52f5d5dea",
-    "change-from-stages": "986688803aa367215193dabf5ef2ae10a3b2a8683831a9a00ac2b228bd77c49f",
-    "compared-with-itself": "8152bae10f10856985592be37f0b57f6ac64a471ed3b2a4220ae9974bce87c0b",
+    "change-from-stages": "cd57c51688227d75b086f0ce2e6eb3827679beae29402da63f004eacb7abf59d",
+    "compared-with-itself": "f8f42a68527137c0747478d06bc1d8393c382aae539122c49962e6a6ebcb248f",
     "compared-with-review": "dab111713fdad6ded2a46880d0e7ff22f3032c2f44cd2e9c39dd24cf8db405c9",
-    "compared-with-stages": "6e5fa43fd6d47d39b6facd3423235a848dbb6abc11f5d710e33136d070cdd38f",
+    "compared-with-stages": "227a7049de04759a2c6e822697d9b7cd2e939b7dfe7dd7453e47609d9b83b831",
     "content-policy": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
     "finding-texts-code": "03c884e75b0d9ddced70e6618cf663cdde129ff4d24882e9bc61c445a5a34ed1",
     "finding-texts-code-free": "e19795435b1b91367d22ceeed76b673b70aeb4a11c4832049b95545319982bfd",
@@ -221,7 +221,7 @@
     "json-code": "e9c465b7df957a64233a01642c853a9c549ba822ec9983079095439c47aea376",
     "json-code-free": "156d40b9ea7cf82ec35480b213ee96801cef91bc8c89c25ea7eaff91ad4f3cb5",
     "judged-against-review": "b0e244aa1402c1c64de2c7bc1fe721b2705c2224ef250ff150e91d90b3c4623a",
-    "judged-against-stages": "f75855f100d39f65dc4407569edb3aca5144192235c1890dc832adb4ad7e7593",
+    "judged-against-stages": "0059a1f2abec93a6e6aa4319da9f27178bc9f1931ff790499989a7eea7a430b0",
     "lists": "aa5c5e33661bb868c810d05d1d33977efc939ffa14b3a66c6623b5831ab26866",
     "markdown-full-code": "dffb03aafded16f1ddd5614fcd986ae844834a12049e86e6681773ed5a682a1f",
     "markdown-full-code-free": "c2d528387a8ccc4542c45e7f7c0d12622286d37cb5149a18e31188b622ee1fbb",
@@ -230,7 +230,7 @@
     "pull-request-comment": "50fd189391d7e4d041f43a7ccdba8173f774b2e6ab69f575ac05ee6adc945de1",
     "sarif-code": "9882804698f32a93c389bb30d9d10cbc26167aac1f998d97d8666c7be7012c26",
     "sarif-code-free": "ef40560db452c8ef0b28fe7848abe2c2b7bc7bc1e040d85456d5663572ead602",
-    "trend": "b31f97025994566f9b081d2b5ee4a2d420a2bf544d834830bafcc056bb977489"
+    "trend": "6b76903cd173398efe99bb913fd7c5992ad3d2d1b510e808ea30ebea24b15cdd"
   },
   "examples/report-stages-pull-request.json": {
     "baseline-of-review": "88cbfcf59bf3e407c5f5d69512e680e11b0d009dba26c92ff992ad62e50de2c9",

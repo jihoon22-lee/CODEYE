@@ -123,6 +123,10 @@ type trendReport struct {
 	// into others (builder 32 on): its action items count each such defect
 	// once, where an earlier builder listed it once per review scope.
 	MergedFindings int `json:"merged_findings"`
+	// CarriedFindings is the number of its action items an earlier analysis
+	// found: from the first analysis that goes on with the problems of the
+	// last one, the action items are those still standing too.
+	CarriedFindings int `json:"carried_findings"`
 }
 
 type trendBaseline struct {
@@ -337,7 +341,7 @@ func (s *Server) trendPoints(ctx context.Context, actor, project string, runs []
 			continue
 		}
 		if cur != nil {
-			p.Report = &trendReport{Revision: run.Report.Revision, Status: run.Report.Status, QualityVerdict: run.Report.QualityVerdict, PublishedAt: run.Report.CreatedAt, AIReview: cur.AIReview, MergedFindings: cur.MergedFindings}
+			p.Report = &trendReport{Revision: run.Report.Revision, Status: run.Report.Status, QualityVerdict: run.Report.QualityVerdict, PublishedAt: run.Report.CreatedAt, AIReview: cur.AIReview, MergedFindings: cur.MergedFindings, CarriedFindings: cur.CarriedFindings}
 			if run.Report.Status == "completed" || run.Report.Status == "partial" {
 				counts := cur.Summary
 				p.Report.Summary = &counts

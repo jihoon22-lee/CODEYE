@@ -10,10 +10,17 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/report"
 )
 
-// stagesSide is examples/report-stages.json as one side of a comparison.
-func stagesSide(t *testing.T, run string) Side {
+// stagesSide is examples/report-stages.json as one side of a comparison,
+// continuedSide the analysis that went on from it.
+func stagesSide(t *testing.T, run string) Side { return exampleSide(t, "report-stages", run) }
+
+func continuedSide(t *testing.T, run string) Side {
+	return exampleSide(t, "report-stages-continued", run)
+}
+
+func exampleSide(t *testing.T, name, run string) Side {
 	t.Helper()
-	raw, err := os.ReadFile("../../examples/report-stages.json")
+	raw, err := os.ReadFile("../../examples/" + name + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,6 +34,29 @@ func stagesSide(t *testing.T, run string) Side {
 
 func (s *Side) drop(id string) {
 	s.Report.Findings = slices.DeleteFunc(slices.Clone(s.Report.Findings), func(f report.Finding) bool { return f.ID == id })
+}
+
+// give puts a problem of another side among the findings of this one.
+func (s *Side) give(other Side, id string) {
+	i := slices.IndexFunc(other.Report.Findings, func(f report.Finding) bool { return f.ID == id })
+	s.Report.Findings = append(slices.Clone(s.Report.Findings), other.Report.Findings[i])
+}
+
+// next is the analysis after s that changed nothing: it kept what stood.
+func (s Side) next(run string) Side {
+	last := s.RunID
+	s.RunID, s.Report.RunID, s.Report.Findings = run, run, slices.Clone(s.Report.Findings)
+	s.Report.Findings = slices.DeleteFunc(s.Report.Findings, func(f report.Finding) bool {
+		return f.Problem != nil && (f.Problem.Verdict == report.VerdictWrong || f.Problem.Verdict == report.VerdictFixed)
+	})
+	for i, f := range s.Report.Findings {
+		if f.Problem != nil {
+			x := *f.Problem
+			x.Earlier = &report.ProblemEarlier{State: report.EarlierKept, FoundRunID: last, EvidenceRunID: last, Commands: []string{"C1"}}
+			s.Report.Findings[i].Problem = &x
+		}
+	}
+	return s
 }
 
 func (s *Side) status(stage, status string) {
@@ -167,6 +197,102 @@ func TestProblemsOfTheSavedChecklist(t *testing.T) {
 		if e := entryOf(t, Compare(other, base), id); e.State != StateAbsentUnverified {
 			t.Errorf("%s with another model: %+v", stage, e)
 		}
+	}
+}
+
+// TC-1930: the analysis after goes on with the problems of the one before it.
+// One that is still there persists, or changes when the recheck came to
+// another verdict; one the recheck found fixed is resolved, whatever else
+// differs between the two; one the last analysis itself found wrong is none
+// this one lost.
+func TestProblemsThatWentOn(t *testing.T) {
+	const kept, moved, argued, unseen = "problem_review-delete-book-any-member", "problem_review-create-loan-double-lend", "problem_review-import-books-partial-save", "problem_test-create-loan-limit"
+	const fixed, fresh, wrong = "problem_static-return-loan-undefined-name", "problem_review-return-loan-fee-one-day-short", "problem_static-book-sort-query-injection"
+	cur, base := continuedSide(t, "cur"), stagesSide(t, "base")
+	c := Compare(cur, base)
+	for id, want := range map[string]struct {
+		state   string
+		changes []string
+	}{kept: {StatePersisting, []string{}}, unseen: {StatePersisting, []string{}}, moved: {StatePersisting, []string{"lines"}}, argued: {StateChanged, []string{"validation"}},
+		fixed: {StateResolvedObserved, []string{}}, fresh: {StateNew, []string{}}} {
+		if e := entryOf(t, c, id); e.State != want.state || e.Reason != nil || !slices.Equal(e.Changes, want.changes) {
+			t.Errorf("%s: %+v, want %s %v", id, e, want.state, want.changes)
+		}
+	}
+	if e := entryOf(t, c, fixed); len(e.Current) != 0 || len(e.Baseline) != 1 {
+		t.Errorf("a fixed problem is still one of this source: %+v", e)
+	}
+	entries := func(c Comparison, id string) (n int) {
+		for _, e := range c.Entries {
+			if slices.ContainsFunc(slices.Concat(e.Current, e.Baseline), func(o Occurrence) bool { return o.FindingID == id }) {
+				n++
+			}
+		}
+		return n
+	}
+	if n := entries(c, wrong); n != 0 || c.Counts[StateNew] != 1 || c.Counts[StateResolvedObserved] != 1 {
+		t.Errorf("%d entries of the wrong problem, counts %v", n, c.Counts)
+	}
+	for _, e := range c.Entries {
+		if e.State == StateAbsentUnverified && e.Producer == report.ProducerModel {
+			t.Errorf("a problem is gone without a word: %+v", e)
+		}
+	}
+	o := ApplyReviews(&c, cur, nil, cur.CreatedAt)
+	for id, want := range map[string]string{fixed: StateResolvedObserved, fresh: StateNew, kept: StatePersisting, argued: StateChanged} {
+		i := slices.IndexFunc(o.Findings, func(f FindingView) bool { return f.FindingID == id })
+		if s := o.Findings[i].State; s == nil || *s != want {
+			t.Errorf("the finding of %s says %v, want %s", id, s, want)
+		}
+	}
+
+	// Another branch, model or guide does not undo what the recheck saw.
+	other := continuedSide(t, "cur")
+	other.Source = []byte(`{"kind":"git","branch":"other"}`)
+	if e := entryOf(t, Compare(other, base), fixed); e.State != StateResolvedObserved || e.Reason != nil {
+		t.Errorf("fixed on another branch: %+v", e)
+	}
+	// The analysis after that knows nothing of the fixed one, and finds it anew when it is back.
+	after := cur.next("after")
+	if c := Compare(after, cur); entries(c, fixed) != 0 || entries(c, argued) != 0 || c.Counts[StatePersisting] != len(c.Entries) {
+		t.Errorf("nothing changed: %v", c.Counts)
+	}
+	after.give(base, fixed)
+	if e := entryOf(t, Compare(after, cur), fixed); e.State != StateNew || e.Reason != nil {
+		t.Errorf("back again: %+v", e)
+	}
+	// Beside an analysis that did not have it, a fixed problem is none that is gone.
+	early := stagesSide(t, "base")
+	early.drop(fixed)
+	c = Compare(cur, early)
+	o = ApplyReviews(&c, cur, nil, cur.CreatedAt)
+	i := slices.IndexFunc(o.Findings, func(f FindingView) bool { return f.FindingID == fixed })
+	if n := entries(c, fixed); n != 0 || o.Findings[i].State != nil {
+		t.Errorf("found and fixed after the baseline: %d entries, the finding says %v", n, o.Findings[i].State)
+	}
+	// Another problem of the same identity that nobody found fixed is only absent.
+	early.give(base, fixed)
+	early.Report.Findings[len(early.Report.Findings)-1].ID = "problem_another-name"
+	if e := entryOf(t, Compare(cur, early), "problem_another-name"); e.State != StateChanged && e.State != StateAbsentUnverified {
+		t.Errorf("another problem of the function: %+v", e)
+	}
+	// Found wrong before and found again: it is new, as the report says of it.
+	again := continuedSide(t, "cur")
+	again.give(base, wrong)
+	again.Report.Findings[len(again.Report.Findings)-1].Validation = report.ValidationReproduced
+	if e := entryOf(t, Compare(again, base), wrong); e.State != StateNew || e.Reason != nil {
+		t.Errorf("found wrong, then seen: %+v", e)
+	}
+	// An analysis that went on from none does not have it, without a word.
+	alone := stagesSide(t, "cur")
+	alone.drop(wrong)
+	if e := entryOf(t, Compare(alone, base), wrong); e.State != StateAbsentUnverified {
+		t.Errorf("an analysis that went on from none: %+v", e)
+	}
+	// Against a report of the earlier form no problem is compared, a fixed one neither.
+	base.Profile, base.Report.Inputs.Profile, base.Report.Analysis = domain.ProfileDeepReview, domain.ProfileDeepReview, nil
+	if n := entries(Compare(cur, base), fixed); n != 0 {
+		t.Errorf("%d entries of a problem beside a report of the earlier form", n)
 	}
 }
 

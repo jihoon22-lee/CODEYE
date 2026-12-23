@@ -375,14 +375,20 @@ def check_comparison_contracts(published: dict) -> None:
         ensure(doc["compared"] == "all_results" or all(e["producer"] == "tool" for e in doc["entries"]), "A model finding in a comparison of tool results")
         states = [e["state"] for e in doc["entries"]]
         ensure(doc["counts"] == {s: states.count(s) for s in api["ComparisonState"]["enum"]}, "Counts are not recomputed from entries")
-        ensure(len({e["fingerprint"] for e in doc["entries"]}) == len(doc["entries"]), "Duplicate comparison entry")
-        by_fp = {e["fingerprint"]: e for e in doc["entries"]}
+        # A problem that went on from the last analysis has an entry of its own beside those of its fingerprint.
+        listed = [(e["fingerprint"], side, i) for e in doc["entries"] for side in ("current", "baseline") for i in {o["finding_id"] for o in e[side]}]
+        ensure(len(set(listed)) == len(listed), "A finding in two comparison entries of its fingerprint")
+        by_fp = {e["fingerprint"] for e in doc["entries"]}
+        found_fixed = {(f["fingerprint"], f["finding_id"]) for f in doc["findings"] if f["state"] == "resolved_observed"}
         # Rule-context equality is checked at the affected path in history.
         # Analyzer-level differences do not expose that coverage.
         for e in doc["entries"]:
-            # Besides a tool, only the check of a saved checklist item that was made again and passed observes that a problem is gone (A224).
-            seen = e["producer"] == "tool" or (e["producer"] == "model" and e["analyzer"] == "stages" and e["rule"] in ("check:test.fail", "check:app.fail", "check:load.broken") and e["paths"] == [])
-            ensure(e["state"] != "resolved_observed" or (seen and e["current"] == [] and e["baseline"] and e["reason"] is None), "Resolved entry not observed by a tool or a check made again")
+            # Besides a tool, two things observe that a problem is gone: the check of a saved checklist item that was made again and passed (A224),
+            # and the recheck that found the problem fixed, which is then a finding of the current report too.
+            seen = e["producer"] == "tool" or (e["analyzer"] == "stages" and (
+                e["rule"] in ("check:test.fail", "check:app.fail", "check:load.broken") and e["paths"] == [] or
+                [(e["fingerprint"], o["finding_id"]) for o in e["baseline"] if (e["fingerprint"], o["finding_id"]) in found_fixed] != []))
+            ensure(e["state"] != "resolved_observed" or (seen and e["current"] == [] and e["baseline"] and e["reason"] is None), "Resolved entry not observed by a tool, a check made again or the recheck")
             ensure(e["state"] != "absent_unverified" or (e["current"] == [] and e["baseline"] and e["reason"] is not None), "Absent entry without a reason")
             ensure(e["reason"] != "active_observation_remains" or (e["state"] == "absent_unverified" and e["producer"] == "tool"), "Active observation outside a vanished tool finding")
             ensure(e["state"] != "new" or (e["baseline"] == [] and e["current"]), "New entry with a baseline occurrence")
@@ -444,6 +450,16 @@ def check_comparison_contracts(published: dict) -> None:
     check_comparison(bad)
     bad["entries"][resolved]["rule"] = "candidate:correctness"
     reject("problem with a place resolved without a tool", check_comparison, bad)
+    # The recheck found it fixed: the current report lists it, and its entry stands beside that of another problem of its fingerprint.
+    gone = bad["entries"][resolved]["baseline"][0]
+    bad["findings"].append({**next(f for f in bad["findings"] if f["review_match"] == "none"), "finding_id": gone["finding_id"], "fingerprint": bad["entries"][resolved]["fingerprint"], "state": "resolved_observed"})
+    for key in ("at_publication", "current"):
+        bad["summary"][key]["total_findings"] += 1
+    bad["entries"].append({**bad["entries"][resolved], "state": "new", "baseline": [], "current": [{**gone, "finding_id": "problem_another-name"}]})
+    bad["counts"]["new"] += 1
+    check_comparison(bad)
+    bad["entries"][-1]["baseline"] = [gone]
+    reject("one finding in two entries", check_comparison, bad)
     bad = copy.deepcopy(comparison)
     bad["entries"][resolved]["state"] = "absent_unverified"
     reject("absent without reason", check_comparison, bad)
@@ -930,6 +946,7 @@ def check_trend_contracts() -> None:
             ensure(p["baseline"] is None or report is not None, "A baseline without a report: " + p["run_id"])
             if report is not None:
                 ensure((report["summary"] is None) == (report["status"] in ("failed", "cancelled")), "A failed or cancelled report shows no counts; others do: " + p["run_id"])
+                ensure(report["summary"] is None or report["carried_findings"] <= report["summary"]["actionable_findings"], "More problems went on than there are action items: " + p["run_id"])
             if p["comparable"]:
                 ensure(report["status"] in ("completed", "partial") and p["baseline"] is not None, "Only a completed or partial run with a baseline is compared: " + p["run_id"])
                 change, counts = p["change"], p["change"]["counts"]
@@ -971,6 +988,7 @@ def check_trend_contracts() -> None:
         ("failed run compared", lambda d: d["points"][5].update(comparable=True, not_comparable_reason=None, change={"counts": {"new": 0, "persisting": 0, "changed": 0, "absent_unverified": 0, "resolved_observed": 0}, "new": 0, "new_left_out": 0})),
         ("reason outside the list", lambda d: d["points"][2].update(not_comparable_reason="looks_better")),
         ("no report but a reason other than no_report", lambda d: d["points"][0].update(not_comparable_reason="report_failed")),
+        ("more problems that went on than action items", lambda d: d["points"][1]["report"].update(carried_findings=5)),
         ("counted new that disagrees with the comparison", lambda d: d["points"][1]["change"].update(new=2)),
         ("baseline that is a later run", lambda d: d["points"][2].update(baseline={"run_id": d["points"][1]["run_id"], "revision": 1, "status": "completed"})),
         ("duration that disagrees with the times", lambda d: d["points"][1].update(duration_seconds=1)),

@@ -186,7 +186,7 @@ func ApplyReviews(c *Comparison, cur Side, reviews map[string]Review, now time.T
 	state := map[string]string{}
 	for i := range c.Entries {
 		e := &c.Entries[i]
-		state[e.Fingerprint] = e.State
+		state[entryKey(e.Fingerprint, e.problem)] = e.State
 		if r, ok := reviews[e.Fingerprint]; ok {
 			e.Review = viewOf(r, now)
 		}
@@ -200,7 +200,11 @@ func ApplyReviews(c *Comparison, cur Side, reviews map[string]Review, now time.T
 		if f.FingerprintBasis != nil && report.ValidFingerprint(f.Fingerprint) {
 			fp := f.Fingerprint
 			v.Fingerprint = &fp
-			if s, ok := state[fp]; ok {
+			s, ok := state[entryKey(fp, f.ID)]
+			if !ok && (f.Problem == nil || f.Problem.Verdict != report.VerdictFixed) {
+				s, ok = state[fp]
+			}
+			if ok {
 				st := s
 				v.State = &st
 			}
