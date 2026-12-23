@@ -72,3 +72,34 @@ func TestPlanShowsNothingElseOfTheNode(t *testing.T) {
 		t.Errorf("not shown: %v", own)
 	}
 }
+
+// Commands are told to fetch what their gateway opens. A browser is left out
+// of a package's own install everywhere: without it that would fail as a
+// whole (TC-1857).
+func TestEnvironmentFollowsWhatMayBeFetched(t *testing.T) {
+	names := []string{"CYPRESS_INSTALL_BINARY", "ELECTRON_GET_USE_PROXY", "ELECTRON_SKIP_BINARY_DOWNLOAD", "NODE_USE_ENV_PROXY", "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD",
+		"PUPPETEER_SKIP_DOWNLOAD", "SENTRYCLI_SKIP_DOWNLOAD", "UV_PYTHON_DOWNLOADS", "UV_PYTHON_INSTALL_MIRROR"}
+	for name, c := range map[string]struct {
+		registries Registries
+		packages   bool
+		want       []string
+	}{
+		"the public hosts": {Registries{}, true, []string{"ELECTRON_GET_USE_PROXY=1", "NODE_USE_ENV_PROXY=1",
+			"UV_PYTHON_INSTALL_MIRROR=https://github.com/astral-sh/python-build-standalone/releases/download"}},
+		"an offline node's own registry": {Registries{Offline: true, NpmRegistry: "https://npm.corp.example/"}, true,
+			[]string{"ELECTRON_GET_USE_PROXY=1", "ELECTRON_SKIP_BINARY_DOWNLOAD=1", "NODE_USE_ENV_PROXY=1", "UV_PYTHON_DOWNLOADS=never"}},
+		"no way out": {Registries{}, false, []string{"ELECTRON_SKIP_BINARY_DOWNLOAD=1", "UV_PYTHON_DOWNLOADS=never"}},
+	} {
+		env := (&Attempt{cfg: Config{Registries: c.registries}}).environment(toolView{}, "", c.packages)
+		var got []string
+		for _, n := range names {
+			if v, ok := env[n]; ok {
+				got = append(got, n+"="+v)
+			}
+		}
+		want := append(c.want, "CYPRESS_INSTALL_BINARY=0", "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1", "PUPPETEER_SKIP_DOWNLOAD=1", "SENTRYCLI_SKIP_DOWNLOAD=1")
+		if slices.Sort(want); !slices.Equal(got, want) {
+			t.Errorf("%s:\n got %v\nwant %v", name, got, want)
+		}
+	}
+}

@@ -226,6 +226,10 @@ type Connection struct {
 	// Reason is why it was not opened.
 	Reason   string `json:"reason,omitempty"`
 	Requests int    `json:"requests"`
+	// SentBytes left the space for the address and ReceivedBytes came from
+	// it. A record written before they were counted has neither.
+	SentBytes     int64 `json:"sent_bytes"`
+	ReceivedBytes int64 `json:"received_bytes"`
 }
 
 // Finding is the tool result behind an id a stage saw.

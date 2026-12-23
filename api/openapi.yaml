@@ -3142,7 +3142,8 @@ components:
       required: [send_source_to_model, run_build_scripts]
       description: >-
         프로젝트의 분석 선택. send_source_to_model은 설정된 모델이 이 프로젝트의 소스를 읽어도 되는지,
-        run_build_scripts는 저장소 코드를 실행하는 분석기(build script, cargo check 등)를 돌려도 되는지다.
+        run_build_scripts는 저장소 코드를 실행해도 되는지다(빌드, 테스트, 앱 실행, 부하 테스트 단계와 build script, cargo check 같은 분석기).
+        true이면 빌드·실행 준비 단계가 패키지, Playwright의 브라우저, GitHub 릴리스 파일을 받을 수 있다(docs/EXECUTION.md#패키지-통로).
         선택 없이 등록하면 send_source_to_model과 run_build_scripts 모두 true다(Git 저장소는 그 값을 설정에 저장한다).
         설정에 기록이 없는 기존 프로젝트는 send_source_to_model은 true, run_build_scripts는 로컬 폴더에서 true이고 Git 저장소에서 false로 읽는다
         (이미 등록한 프로젝트의 run은 바뀌지 않는다). 프로젝트 선택을 따르는 노드(codeye up이 띄운 노드)가 서비스 스위치와 함께 따른다.

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -289,6 +290,9 @@ func TestCommandsGetTheirOwnEnvironment(t *testing.T) {
 		c.Registries = Registries{NpmRegistry: "https://npm.corp.example/", PipIndexURL: "https://pip.corp.example/simple", GoProxy: "https://go.corp.example", MavenRepositoryURL: "https://maven.corp.example/a?b&c"}
 	})
 	s := b.open(Stage{Packages: true})
+	if o := s.Offers(); !o.Packages || !o.Public {
+		t.Errorf("offers %+v", o)
+	}
 	env := sh(t, s, "env")
 	for _, want := range []string{"HTTPS_PROXY=http://127.0.0.1:61808\n", "npm_config_registry=https://npm.corp.example/\n", "PIP_INDEX_URL=https://pip.corp.example/simple\n", "UV_DEFAULT_INDEX=https://pip.corp.example/simple\n", "GOPROXY=https://go.corp.example\n", "HOME=/home/user\n"} {
 		if !strings.Contains(env, want) {
@@ -305,6 +309,31 @@ func TestCommandsGetTheirOwnEnvironment(t *testing.T) {
 	s = b.open(Stage{})
 	if env := sh(t, s, "env; cat ~/.m2/settings.xml"); strings.Contains(env, "61808") || !strings.Contains(env, "npm_config_offline=true\n") || !strings.Contains(env, "GOPROXY=off\n") || !strings.Contains(env, "<offline>true") {
 		t.Errorf("without packages:\n%s", env)
+	}
+}
+
+// Programs tell computers apart by /etc/machine-id. An analysis has one of its
+// own, the same in all its stages (TC-1858).
+func TestTheMachineIDIsTheAnalysisOwn(t *testing.T) {
+	t.Parallel()
+	b := newBench(t, nil)
+	read := func(b bench, stage string) string {
+		s := b.open(Stage{ID: stage})
+		defer s.Close()
+		return sh(t, s, "cat /etc/machine-id")
+	}
+	id := read(b, "build")
+	if !regexp.MustCompile("^[0-9a-f]{32}\n$").MatchString(id) {
+		t.Errorf("%q", id)
+	}
+	if got := read(b, "test"); got != id {
+		t.Errorf("the next stage has %q, not %q", got, id)
+	}
+	if got := read(newBench(t, nil), "build"); got == id {
+		t.Errorf("another analysis has the same: %q", got)
+	}
+	if node, _ := os.ReadFile("/etc/machine-id"); string(node) == id {
+		t.Error("it is the node's")
 	}
 }
 
@@ -673,8 +702,8 @@ func TestPackagesComeThroughTheGateway(t *testing.T) {
 		t.Skip("no curl")
 	}
 	s := b.open(Stage{ID: "build", Packages: true})
-	if !s.Offers().Packages {
-		t.Fatal("no gateway")
+	if o := s.Offers(); !o.Packages || o.Public {
+		t.Fatalf("offers %+v", o)
 	}
 	if got := sh(t, s, "curl --noproxy '' -sS "+up.url+"/pkg"); got != "package /pkg" {
 		t.Errorf("%q", got)
@@ -682,10 +711,19 @@ func TestPackagesComeThroughTheGateway(t *testing.T) {
 	if code, out := run(t, s, "curl -sS https://pypi.org/simple/"); code == 0 || !strings.Contains(out, "403") {
 		t.Errorf("pypi offline: %d %s", code, out)
 	}
+	sh(t, s, "mkdir -p ~/.cache/browser && printf '#!/bin/sh\necho \"%s\"\n' \"$(curl --noproxy '' -sS "+up.url+"/chrome)\" > ~/.cache/browser/run && chmod +x ~/.cache/browser/run")
+	const upload = 300_000
+	sh(t, s, fmt.Sprintf("head -c %d /dev/zero | curl --noproxy '' -sS --data-binary @- %s/upload", upload, up.url))
+	// This one is still open when the stage ends.
+	sh(t, s, fmt.Sprintf("curl --noproxy '' -sSN %s/hold > held 2>/dev/null & until [ $(stat -c %%s held) -ge %d ]; do sleep 0.1; done", up.url, heldBytes))
 	s.Close()
 	s = b.open(Stage{ID: "test"})
-	if s.Offers().Packages {
-		t.Error("the next stage has a gateway")
+	// What was downloaded runs without the way out (TC-1856).
+	if got := sh(t, s, "~/.cache/browser/run"); got != "package /chrome\n" {
+		t.Errorf("%q", got)
+	}
+	if o := s.Offers(); o.Packages || o.Public {
+		t.Errorf("the next stage offers %+v", o)
 	}
 	if code, _ := run(t, s, "curl --noproxy '' -sS -m 5 "+up.url+"/pkg"); code == 0 {
 		t.Error("the registry answers without the gateway")
@@ -693,11 +731,17 @@ func TestPackagesComeThroughTheGateway(t *testing.T) {
 	if code, _ := run(t, s, "curl -sS -m 5 -x http://127.0.0.1:61808 "+up.url+"/pkg"); code == 0 {
 		t.Error("the gateway's port answers in the next stage")
 	}
-	got := map[string]bool{}
+	got := map[string]Connection{}
 	for _, c := range b.Connections() {
-		got[c.Host] = c.Allowed
+		got[c.Host] = c
 	}
-	if allowed, seen := got["127.0.0.1"]; len(got) != 2 || !allowed || !seen || got["pypi.org"] {
+	registry, refused := got["127.0.0.1"], got["pypi.org"]
+	if len(got) != 2 || !registry.Allowed || registry.Count != 4 || refused.Allowed || refused.Count != 1 {
+		t.Errorf("connections %+v", b.Connections())
+	}
+	// The record has how much crossed, with the little TLS adds (TC-1859).
+	const added = 64 << 10
+	if registry.SentBytes < upload || registry.SentBytes > upload+added || registry.ReceivedBytes < heldBytes || registry.ReceivedBytes > heldBytes+added || refused.SentBytes != 0 || refused.ReceivedBytes != 0 {
 		t.Errorf("connections %+v", b.Connections())
 	}
 	// Offline without a registry of the operator's own there is no gateway.

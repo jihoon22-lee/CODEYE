@@ -243,7 +243,7 @@ Go 작업이 0이 아닌 종료 코드로 끝나고 정리와 출력이 확인�
 | `why`, `condition`, `changes` | 상태를 정한 규칙, 대화를 열지 못한 조건, 모델의 제안과 달라진 곳 |
 | `conversations` | 대화마다 맡은 id, 메시지·호출·기록 수, 도구별 호출과 거절 수, 끝낸 말, 끊긴 이유, 토큰. `usage`의 `input`에는 공급자가 캐시에서 읽거나 캐시에 쓴 입력이 들지 않고, 그 수는 `cache_read`와 `cache_write`다. 0이면 없다 |
 | `commands` | 명령마다 번호, 목적, 줄, 상태, 종료 코드, 시각, 저장한 출력과 화면의 SHA-256 |
-| `connections` | 패키지 통로로 요청한 주소와 거절한 이유 |
+| `connections` | 패키지 통로로 요청한 주소, 거절한 이유, 주소마다 보낸 양과 받은 양(`sent_bytes`, `received_bytes`) |
 | `changed_files` | 단계가 바꿔 되돌린 원래 파일 |
 | `findings` | 단계가 받은 `F` 번호마다 분석기 작업과 진단 ID |
 | `symbols` | 문제의 위치마다 그 줄을 둘러싼 선언의 이름. 플랫폼이 스냅샷에서 읽으며, 찾지 못한 위치는 없다. 보고서가 [발견의 식별](REPORT.md#발견-식별-fp2)에 쓴다 |
@@ -480,28 +480,33 @@ records := a.Commands()                                                 // 모�
 
 - **여는 법.** 워커가 실행기로 `codeye space-init`(도움말에 없는 하위 명령)을 한 번 실행한다. 이 프로세스가 새 사용자·마운트·네트워크·PID·IPC·UTS namespace를 만들고, 루트를 새로 꾸며 `pivot_root`로 바꾸고, namespace에 대한 권한을 모두 버린 뒤 공간의 첫 프로세스로 남는다. 명령은 이 프로세스가 워커의 요청을 받아 띄운다. 도구가 더 필요하지 않다(util-linux, Docker 없음).
 - **닫는 법.** 공간 하나가 실행기의 실행 하나다. 단계의 끝, 단계 제한시간(기본 6시간), 취소, 워커의 종료가 모두 첫 프로세스를 끝낸다. 남은 앱과 자식에는 종료를 요청하고 2초 뒤 강제로 끝낸다. PID namespace의 모든 프로세스가 끝난 것은 커널이 확인해 주고, 확인하지 못하면 결과가 `recovery_required`다([결과 상태](#결과-상태)).
-- **단계가 이어 쓰는 것.** 작업 사본(`/work`), 임시 홈(`/home/user`), 명령 번호와 기록, 출력 파일. `/tmp`와 프로세스, 앱과 DB는 그 단계의 것이다. 한 단계가 대화를 여럿 열면 대화마다 공간을 새로 연다. 뒤 대화는 앱과 서버를 다시 띄운다.
+- **단계가 이어 쓰는 것.** 작업 사본(`/work`), 임시 홈(`/home/user`), 분석마다 새로 만든 `/etc/machine-id`, 명령 번호와 기록, 출력 파일. 준비 단계가 홈에 받은 브라우저와 도구는 뒤 단계에서 그대로 실행된다. `/tmp`와 프로세스, 앱과 DB는 그 단계의 것이다. 한 단계가 대화를 여럿 열면 대화마다 공간을 새로 연다. 뒤 대화는 앱과 서버를 다시 띄운다.
 - **앱 실행·QA의 DB.** 이 단계만 PostgreSQL의 자료를 대화 사이에 이어 쓴다(`Stage.KeepDatabase`). 자료는 홈이 아니라 `/opt/codeye/database`에 있고 다른 단계에는 보이지 않는다. 다음 단계의 공간을 열 때 지우고, 남아도 임시 홈과 함께 지워진다. 남은 자료로 뜨지 못하면 이유를 답하고 다음 시작은 빈 DB다.
 - **단계 사이의 작업 사본.** 단계가 끝나면 `WorkspaceGuard.RestoreListed`가 스냅샷에 있던 파일만 원래 내용으로 되돌리고 바뀐 파일을 알려 준다. 빌드 결과와 새 테스트 파일은 남는다. 사본 전체는 마지막 단계 뒤에 `Restore`가 되돌린다.
 - **환경변수.** 워커의 환경은 가지 않는다. 공간이 정한 `HOME`, `PATH`, 도구별 설정만 있다. 통로가 없는 단계에는 도구의 오프라인 설정(`npm_config_offline`, `PIP_NO_INDEX`, `GOPROXY=off` 등)을 넣어, 없는 패키지를 네트워크 시도 없이 바로 알린다.
 
 ### 패키지 통로
 
-단계가 요청할 때(`Stage.Packages`)만 있다. 빌드·실행 준비 단계가 쓴다. 공간 안에서는 `127.0.0.1:61808`의 HTTP 프록시로 보이고, 받는 쪽은 공간 밖의 워커다. `HTTPS_PROXY` 계열과 npm·pip·Go·Cargo·uv·Maven·Gradle의 설정이 이 주소를 가리킨다.
+단계가 요청할 때(`Stage.Packages`)만 있다. 빌드·실행 준비 단계가 쓴다. 공간 안에서는 `127.0.0.1:61808`의 HTTP 프록시로 보이고, 받는 쪽은 공간 밖의 워커다. `HTTPS_PROXY` 계열과 npm·pip·Go·Cargo·uv·Maven·Gradle·Node·Electron의 설정이 이 주소를 가리킨다. 이 단계의 통로는 저장소 코드 실행 허가를 따른다. "의존성 받기"는 [분석 전에 받는 작업](ARCHITECTURE.md#의존성-준비)만 켜고 끈다.
 
 - 아래 주소의 443에만 `CONNECT`를 연다. 노드가 오프라인 모드면 이 목록은 비고 운영자가 정한 registry만 남는다. 그것도 없으면 통로가 없다.
 
-| 언어 | 기본으로 여는 주소 |
+| 대상 | 기본으로 여는 주소 |
 |---|---|
 | Python | `pypi.org`, `files.pythonhosted.org` |
 | JS/TS | `registry.npmjs.org`, `registry.yarnpkg.com`, `repo.yarnpkg.com`, `nodejs.org` |
 | Go | `proxy.golang.org`, `sum.golang.org`, `storage.googleapis.com`(proxy가 큰 모듈을 여기서 준다) |
 | Rust | `crates.io`, `index.crates.io`, `static.crates.io` |
 | Java | `repo.maven.apache.org`, `repo1.maven.org`, `services.gradle.org`, `downloads.gradle.org`, `plugins.gradle.org`, `plugins-artifacts.gradle.org` |
+| Playwright의 브라우저 | `cdn.playwright.dev`, `playwright.azureedge.net`(1.49까지), 두 곳이 넘겨 보내는 `playwright.download.prss.microsoft.com`과 `storage.googleapis.com` |
+| GitHub | `github.com`, 릴리스 파일을 주는 `release-assets.githubusercontent.com`, 소스 묶음을 주는 `codeload.github.com`, 릴리스를 찾는 `api.github.com`, 설치 스크립트를 주는 `raw.githubusercontent.com` |
 
+- 통로는 요청에 인증정보를 더하지 않는다. 비공개 저장소의 의존성과 인증이 필요한 registry의 패키지는 받지 못한다.
 - 운영자가 [의존성 받기](OPERATIONS.md#agentdependencies)에 적은 registry를 더한다. `http://` registry는 `GET`과 `HEAD`만 넘긴다. 사설망 주소로 풀리는 이름은 운영자가 적은 registry일 때만 연다.
-- 요청한 주소마다 열었는지, 거절한 이유(`host_not_listed`, `private_address`, `method_not_allowed`, `unreachable`), 횟수, 처음과 마지막 시각을 기록한다(`Attempt.Connections`).
-- GitHub 같은 소스 호스트는 목록에 없다. Gradle Wrapper의 배포본처럼 `github.com`으로 넘겨 주는 내려받기와 Git 주소로 적은 의존성은 받지 못한다. 노드의 Gradle을 쓰거나 운영자 registry를 정한다.
+- 요청한 주소마다 열었는지, 거절한 이유(`host_not_listed`, `private_address`, `method_not_allowed`, `unreachable`), 횟수, 처음과 마지막 시각, 보낸 바이트와 받은 바이트를 기록한다(`Attempt.Connections`). 바이트는 암호화와 헤더까지 세고, 단계가 끝날 때까지 열려 있던 연결의 것도 든다.
+- **설치하다가 받는 큰 파일.** 패키지 설치 하나가 큰 파일을 받지 못해 통째로 실패하지 않게 환경변수로 정한다([A253](DECISIONS.md#분석-단계)).
+  - Playwright, Puppeteer, Cypress, Sentry CLI는 패키지를 설치할 때 브라우저나 실행 파일을 받지 않는다. `npx playwright install chromium`처럼 브라우저를 설치하는 명령은 받는다.
+  - Electron의 실행 파일과 uv의 Python은 GitHub에서 온다. 통로가 GitHub를 열면 받고, 그 밖에는 `ELECTRON_SKIP_BINARY_DOWNLOAD`와 `UV_PYTHON_DOWNLOADS=never`로 받지 않는다.
 - 노드 자신의 loopback에 있는 registry는 공간 안의 `NO_PROXY`(`localhost`, `127.0.0.1`)에 걸려 닿지 않는다. 머신 이름이나 LAN 주소로 적는다.
 
 ### 못 여는 이유

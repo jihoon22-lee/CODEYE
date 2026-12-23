@@ -174,7 +174,7 @@ func (a *Attempt) Open(ctx context.Context, runner executor.Runner, stage Stage)
 	for _, k := range slices.Sorted(maps.Keys(plan.env)) {
 		s.env = append(s.env, k+"="+plan.env[k])
 	}
-	s.offers = Offers{Browser: s.find.any(), Database: a.postgresDir() != "", Packages: s.gate != nil}
+	s.offers = Offers{Browser: s.find.any(), Database: a.postgresDir() != "", Packages: s.gate != nil, Public: s.gate != nil && !a.cfg.Registries.Offline}
 
 	d, err := os.Open(dir)
 	if err != nil {

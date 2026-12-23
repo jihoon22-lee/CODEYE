@@ -57,8 +57,11 @@ func (c *commandSet) Definitions() []Definition {
 	offers := c.space.Offers()
 	id := str("The command's number, for example C3.")
 	packages := "There is no way to the internet in this step: a command that downloads something fails."
-	if offers.Packages {
-		packages = "In this step package managers reach the package registries through the proxy set in the environment; nothing else of the internet is there."
+	switch {
+	case offers.Public:
+		packages = "In this step commands reach the package registries, Playwright's browser downloads and GitHub through the proxy set in the environment; nothing else of the internet is there."
+	case offers.Packages:
+		packages = "In this step package managers reach this node's own package registries through the proxy set in the environment; nothing else is there."
 	}
 	defs := []Definition{
 		{Name: ToolRun, Description: "Run one shell command in the working copy of the project (/work) and return its number, exit code and output. " +
