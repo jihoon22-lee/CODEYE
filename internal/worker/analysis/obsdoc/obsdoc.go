@@ -315,7 +315,7 @@ const (
 	UnitScopeTestFiles = "test_files"
 	// UnitScopeImport is an import of a repository file that did not
 	// resolve: Unit is the specifier, Path the importing file (the JS/TS
-	// analyzers, docs/ANALYZERS.md#의존성-공백).
+	// analyzers, docs/analyzers/javascript.md#의존성-공백).
 	UnitScopeImport = "import"
 )
 

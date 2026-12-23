@@ -20,7 +20,7 @@ import (
 // needs a compile DB (a translation unit is compiled by the clang frontend
 // with the entry's flags), and it carries the Clang Static Analyzer as its
 // clang-analyzer-* checks; `clang --analyze` is the same engine and is never
-// run (docs/ANALYZERS.md#cc-엔진-중복).
+// run (docs/analyzers/c-cpp.md#cc-엔진-중복).
 const (
 	ClangTidyID             = "cpp.clang_tidy"
 	ClangTidyName           = "clang-tidy"
@@ -44,7 +44,7 @@ const (
 // function, bugprone checks about naming, style or conversions that fire on
 // most C code without a defect, and checks that only repeat what the baseline
 // cppcheck or another selected check reports on the same lines
-// (TestRealEngineOverlap, docs/ANALYZERS.md#cc-엔진-중복). Aliases (cert-*,
+// (TestRealEngineOverlap, docs/analyzers/c-cpp.md#cc-엔진-중복). Aliases (cert-*,
 // hicpp-*, cppcoreguidelines-*) are not selected: clang-tidy would report the
 // same diagnostic under two names.
 var ClangTidyChecks = []string{
@@ -533,7 +533,7 @@ func assembleClangTidy(doc obsdoc.Document, in ctInput) obsdoc.Document {
 				continue
 			}
 			if strings.HasPrefix(rule, "clang-diagnostic-") {
-				// Compiler warnings are not selected (docs/ANALYZERS.md#cppcheck); one that
+				// Compiler warnings are not selected (docs/analyzers/c-cpp.md#cppcheck); one that
 				// still appears (a #pragma) is not a finding.
 				doc.Limitations = append(doc.Limitations, "compiler_warnings_ignored")
 				continue

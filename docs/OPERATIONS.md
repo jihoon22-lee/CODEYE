@@ -30,7 +30,7 @@ Linux 한 머신에서는 `codeye up`으로 웹 서버, 에이전트, 관리형 
 | Ubuntu 24.04 CI | Go 시험·vet, 웹 시험·빌드, 관리형 PostgreSQL을 쓰는 `codeye up` smoke |
 | Linux ARM64(QEMU 에뮬레이션) | 배포 실행 파일 시작, PostgreSQL migration과 웹 서비스 실행 |
 | PostgreSQL 번들(amd64): UBI 8.10(glibc 2.28)과 Ubuntu 24.04 컨테이너, 네트워크 없음, 일반 사용자, 설치된 PostgreSQL 없음 | 번들의 `initdb`(scram, C 로케일, UTF8), 소켓 전용 기동, `pg_isready`, `psql`, `pg_dump -Fc`, `pg_restore`, 정지(TC-1044). 번들을 담은 팩의 설치와 `up`(TC-1045) |
-| Red Hat UBI 8.10 사용자 공간, WSL2 커널, PostgreSQL 17 | 일반 계정으로 오프라인 시작, 읽기 전용 폴더와 격리된 테스트 NFSv4.1 분석, 로그인·웹·HTML 보고서. [소스 확보 시험](TESTING.md#소스-확보) |
+| Red Hat UBI 8.10 사용자 공간, WSL2 커널, PostgreSQL 17 | 일반 계정으로 오프라인 시작, 읽기 전용 폴더와 격리된 테스트 NFSv4.1 분석, 로그인·웹·HTML 보고서. [소스 확보 시험](testing/execution.md#소스-확보) |
 | Windows Server 2025 CI | Go 단위 시험·vet·빌드. Windows의 `doctor`는 동작하고 Linux용 서비스 명령은 미지원 오류를 반환한다 |
 
 Linux 프로세스 관리는 `flock`·`setsid`와 `pidfd_open`(Linux 5.3 이상 또는 배포판의 백포트)을 사용한다. 기존 프로세스를 확인할 수 없는 커널에서는 `stop`이 신호를 보내지 않고 `not_signalled_unsupported`와 `recovery_required`를 반환한다.
@@ -218,7 +218,7 @@ cppcheck     missing -         not found - `micromamba install -p ~/.local/share
 toolchain path /usr/bin:/bin: cmake, make, cc, c++, ar found; ninja missing
 ```
 
-표 아래 줄은 `agent.toolchain_path`에서 찾은 시스템 build 도구다(`tools.json`의 `toolchain_path`). 실행하지 않고 있는지만 본다. C/C++ [compile DB 생성](ANALYZERS.md#compile-db-생성)에는 cmake, make 또는 ninja, C/C++ 컴파일러가 이 경로에 있어야 하고, 없으면 줄 끝에 필요한 것을 적는다. C 코드를 빌드하는 Rust build script도 이 경로의 `cc`·`ar`를 쓴다.
+표 아래 줄은 `agent.toolchain_path`에서 찾은 시스템 build 도구다(`tools.json`의 `toolchain_path`). 실행하지 않고 있는지만 본다. C/C++ [compile DB 생성](analyzers/c-cpp.md#compile-db-생성)에는 cmake, make 또는 ninja, C/C++ 컴파일러가 이 경로에 있어야 하고, 없으면 줄 끝에 필요한 것을 적는다. C 코드를 빌드하는 Rust build script도 이 경로의 `cc`·`ar`를 쓴다.
 
 관리자는 **관리 > 언어 도구 경로**에서 로컬 분석에 사용할 Python, JDK, Go, Cargo, Node.js를 변경할 수 있다. 시작 시 기록한 자동 탐색 경로가 각 입력란 아래 표시된다. 서비스 계정으로 실행할 수 있는 도구를 지정한다. [지원 경로와 설정 파일 키](GUIDE.md#언어-도구-경로)
 
@@ -257,7 +257,7 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 - `analyzers`는 기준 분석기(go vet, cppcheck, ruff, ESLint, cargo check) 중 하나라도 쓸 수 있으면 `available`이다. 하나도 없으면 분석이 모든 도구를 실행하지 않음으로 기록하므로 `unavailable`(`no_baseline_analyzer`)이다. `configured_tools`는 설정 파일에 적은 도구 경로가 모두 쓸 수 있는지 본다.
 - 모델 연결과 프로세스 제어는 doctor의 검사 항목이 아니다.
 - **종료 코드.** 0은 이 모드에서 중요한 항목이 모두 정상, 1은 중요한 항목이 실패, 2는 사용법·출력 오류다. 이 값은 분석 run 상태와 무관하다.
-  - 중요한 항목은 보고서의 `checks[].blocking`이 `true`인 것이다. 텍스트 출력은 이 항목을 맨 앞에 `<- blocks`를 붙여 적고, 웹의 [환경 진단 파일 보기](GUIDE.md#환경-진단-파일-보기)는 표의 맨 위에 **먼저 고칠 항목**으로 보인다.
+  - 중요한 항목은 보고서의 `checks[].blocking`이 `true`인 것이다. 텍스트 출력은 이 항목을 맨 먼저 적고 줄 끝에 `<- blocks`를 붙이며, 웹의 [환경 진단 파일 보기](GUIDE.md#환경-진단-파일-보기)는 표의 맨 위에 **먼저 고칠 항목**으로 보인다.
   - 작업 디스크를 쓸 수 없음, `CODEYE_DATABASE_URL`을 주었는데 질의가 실패함, 쓸 수 있는 기준 분석기가 하나도 없음, 설정에 적은 도구를 쓸 수 없음이 여기에 든다.
   - `--config`의 `database.mode`가 `external`인데 DB 설정이 없는 것도 포함한다.
   - 찾지 못한 선택 도구(git, rust, psql 등)와 DB를 설정하지 않은 상태는 상태만 표시하고 종료 코드를 바꾸지 않는다.
@@ -332,14 +332,14 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 | `agent.max_workers` | min(4, 논리 CPU 수/2), 최소 1 | 1~16. 에이전트는 `--autoscale --max-workers N`으로 시작하고, `up`·`start`가 `default` 풀의 최대 워커 수를 같은 값으로 둔다 |
 | `agent.analyzer_slots` | 에이전트가 쓸 수 있는 CPU 수(`GOMAXPROCS`, 컨테이너 CPU 할당량을 따름) ÷ `agent.max_workers`, 1~4 | 1~64. attempt 하나가 함께 실행하는 읽기 전용 분석기의 슬롯 수이고 에이전트의 `--analyzer-slots`로 간다. 1이면 모든 작업을 하나씩 실행한다. 한 머신의 합은 많아야 `max_workers` × 이 값이므로 메모리가 작은 머신은 낮춘다. 보고서 내용은 값과 관계없이 같다([분석기 동시 실행](EXECUTION.md#분석기-동시-실행)) |
 | `agent.toolchain_path` | `/usr/bin:/bin`(Linux) | 절대 경로 목록. 워커 `PATH`이며, 저장소 코드 실행 허가를 받은 작업(Rust build script, C/C++ compile DB 생성)이 cmake·make·ninja·`cc`·`ar` 같은 시스템 build 도구를 여기서 찾는다 |
-| `agent.java_classpath_catalog` | 비어 있음 | SpotBugs가 사용할 로컬 JAR 카탈로그의 절대 경로. [형식과 사용법](ANALYZERS.md#java-로컬-클래스패스) |
+| `agent.java_classpath_catalog` | 비어 있음 | SpotBugs가 사용할 로컬 JAR 카탈로그의 절대 경로. [형식과 사용법](analyzers/java.md#java-로컬-클래스패스) |
 | `agent.go`, `agent.go_mod_cache` | 빈 값 | 절대 경로. 비우면 [탐색](ANALYZERS.md#도구-찾기)이 찾은 go와 그 모듈 캐시를 쓴다 |
 | `agent.tools` | 빈 값 | 이 빌드의 분석기·toolchain 플래그 이름(`staticcheck`, `node`, `ruff` 등)이나 `browser`([앱 화면 시험의 브라우저](#앱-화면-시험의-브라우저))를 키로, 실행 파일의 절대 경로를 값으로. 모르는 이름은 거부한다. 적지 않은 도구는 탐색이 찾은 것을 쓰고, 적은 값은 항상 우선한다 |
 | `agent.python_both_type_checkers` | false | mypy·pyright를 모두 실행. 탐색은 둘 다 찾으면 켠다 |
 | `agent.go_build_cache` | 없음(켜짐, 상한 10 GiB) | `enabled`, `max_bytes`. 프로젝트별 Go 빌드 캐시를 켜고 상한을 정한다. [표 아래](#agentgo_build_cache) |
 | `agent.dependencies` | 없음(의존성 받기 켜짐) | 의존성 받기를 켜고 받을 곳·캐시·제한을 정한다. [표 아래](#agentdependencies) |
 | `agent.auto_detect` | true | `false`이면 도구를 탐색하지 않고 위 명시 설정만 쓴다 |
-| `agent.model` | 탐색한 실행 파일과 서비스 계정의 설정 | 모델 실행 파일·설정·키 파일·로그인·effort를 정한다. [표 아래](#agentmodel) |
+| `agent.model` | 탐색한 실행 파일과 서비스 계정의 설정 | 모델 실행 파일·설정·키 파일·로그인·추론 강도를 정한다. [표 아래](#agentmodel) |
 | `quota.*_bytes` | 0(상한 없음) | `snapshot`·`workspace`·`cache`·`logs`·`artifacts`, 음수 거부 |
 | `retention.mode`, `retention.every_hours`, `retention.older_than_days` | `report`, 24, 30 | 주기적 [보존 정리](#보존-정리). mode는 `off`(정리를 돌리지 않는다)·`report`(대상을 세어 결과만 남기고 아무것도 지우지 않는다)·`apply`(기본값이 아니다. 기준보다 오래된 원시 도구 출력의 내용과 파일, 노드의 snapshot·작업 사본, 은퇴한 에이전트 디렉터리를 지운다), 주기 1~720시간, 기준 1~36500일(0이나 빈 값은 기본값, 범위 밖은 설정 오류). controller와 `up`·`start`가 띄운 에이전트가 같은 값을 쓴다. 기본값이면 명령줄에 아무것도 더하지 않는다 |
 | `backup_dir` | 빈 값(백업은 `<state_dir>-backups`에 만든다) | 절대 경로. `state_dir` 안이거나 `state_dir`를 포함하면 거부 |
@@ -355,11 +355,11 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 - 실제 상한은 이 값과 `quota.cache_bytes`의 4분의 1 가운데 작은 값이다. quota가 없으면 캐시와 남은 디스크 공간을 합한 것의 4분의 1을 쓴다.
 - 캐시는 `<state_dir>/agent/cache/go-build`에 있고 `cache` 영역에서 가장 낮은 순위다.
 - 에이전트가 정상 종료하지 않았거나 호스트가 다시 부팅되면 시작할 때 모든 프로젝트 캐시를 지운다.
-- 결과는 켜고 꺼도 같다([Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시), A105).
+- 결과는 켜고 꺼도 같다([Go 빌드 캐시](analyzers/go.md#go-빌드-캐시), A105).
 
 ### agent.dependencies
 
-프로젝트별로 끄는 것은 "고급"의 "의존성 받기"다([의존성 준비](ARCHITECTURE.md#의존성-준비)). 빌드·실행 준비 단계의 [패키지 통로](EXECUTION.md#패키지-통로)도 여기 적은 registry를 연다. `enabled`가 false면 통로는 적은 registry를 쓰지 않는다. 통로 자체는 이 설정으로 닫히지 않는다.
+프로젝트별로 끄는 것은 "고급"의 "의존성 받기"다([의존성 준비](ARCHITECTURE.md#의존성-준비)). 빌드·실행 준비 단계의 [패키지 통로](EXECUTION.md#패키지-통로)도 여기 적은 registry를 연다. `enabled`가 false면 통로는 적은 registry를 쓰지 않는다. 통로를 여닫는 것은 이 설정이 아니라 프로젝트의 "저장소의 빌드 스크립트 실행"이다.
 
 | 키 | 기본값과 규칙 |
 |---|---|
@@ -384,7 +384,7 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 - **추론 강도.** `effort`(`minimal`·`low`·`medium`·`high`·`xhigh`·`max`)는 모든 대화의 추론 effort다. 에이전트의 `--model-effort`로 간다. [추론 강도](GUIDE.md#추론-강도)
 - **제한시간.** `timeout_seconds`(1~1800, 기본 600)는 연결 확인의 제한시간이다. 단계의 대화는 [단계의 상한](EXECUTION.md#단계의-상한)을 따르고, 모델이 한 단계를 5분 안에 끝내지 못하면 끊는 [단계 제한](REVIEW.md#세션-호출)은 운영자 설정이 아니다.
 - **비용.** 단계의 대화는 모델 요청을 여러 번 쓴다. 대화의 수는 점검 목록과 문제의 수에 따라 달라진다. 비용을 낮추려면 effort를 낮추거나 볼 범위를 좁힌다.
-- **더 쓰지 않는 이름.** `review_*`, `roles`, `explore`, `relay_file` 등은 한 릴리스 동안 읽고 무시한다. 시작 출력과 `codeye doctor`가 남아 있는 이름을 한 줄로 알린다. [전체 이름](REVIEW.md#모델-설정)
+- **더 쓰지 않는 이름.** `review_*`, `roles`, `explore`, `relay_file` 등은 읽고 무시한다. 시작 출력과 `codeye doctor`가 남아 있는 이름을 한 줄로 알린다. [전체 이름](REVIEW.md#모델-설정)
 
 ### 설정 파일의 규칙
 
@@ -400,7 +400,7 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
   - 모델 이름 안에는 한 칸 공백을 쓸 수 있다(예 `local/Local LLM`). `name`을 비우면 파일의 `model`을 쓴다.
   - 서비스 설정을 바꾸지 않고 확인하려면 `codeye model probe --executable 절대경로 --opencode-config-file 절대경로 --model 공급자/모델`을 쓴다(파일에 키가 없으면 `--credential-file`을 더한다).
   - `GET /admin/opencode`는 같은 파일의 등록 모델을 이름만 싣는다. 파일을 정하지 않았으면 서비스 계정의 `~/.config/opencode/opencode.json`에서 읽고, 없으면 `.jsonc`에서 읽는다. 먼저 있는 하나만 읽고 합치지 않는다.
-  - `GET /admin/opencode/detected`는 서비스 계정이 가진 것을 찾아 보인다. 아무것도 적용하지 않는다([A134](DECISIONS.md)).
+  - `GET /admin/opencode/detected`는 서비스 계정이 가진 것을 찾아 보인다. 아무것도 적용하지 않는다([A134](decisions/models.md#모델-연결과-호출)).
     - 설치 프로그램의 위치와 서비스 프로세스 PATH에서 `opencode` 실행 파일을 찾는다. 고정된 목록이고 재귀 탐색은 없다. 앞의 64개 디렉터리만 보고 최대 8개를 찾는다.
     - 찾은 파일은 `--version`으로 읽는다. OpenCode 복사본을 만들 때와 같은 방식이다. 빈 임시 홈과 XDG 디렉터리, 자동 갱신 끔, 제한시간 10초, 끝난 뒤 프로세스 그룹 정리다.
     - 기본 설정 파일과 그 등록 모델, OpenCode 데이터 디렉터리가 있는지를 알린다.
@@ -731,7 +731,7 @@ codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] 
     - `credential_in_tool_note`(도구 메모가 자격증명 검사에 걸림)
     - `credential_in_excerpt`(보이는 발췌가 발췌의 자격증명 검사에 걸림)
     - `credential_path`(발췌 경로가 자격증명 파일 이름이거나 자격증명 모양을 담음)
-  - 이것은 정보일 뿐이다. 그 리비전은 게시될 때의 정책을 통과했고 지금도 열리며([A107](DECISIONS.md#보고서)), 기본 종료 코드는 바뀌지 않는다.
+  - 이것은 정보일 뿐이다. 그 리비전은 게시될 때의 정책을 통과했고 지금도 열리며([A107](decisions/reports.md#보고서)), 기본 종료 코드는 바뀌지 않는다.
   - `--strict-policy`를 주면 그런 리비전이 하나라도 있을 때 종료 코드가 1이다.
 - **정책에 걸린 리비전을 어떻게 하나.** 그 리비전은 계속 그 프로젝트의 구성원에게 열린다.
   - 코드 포함 보기·내보내기는 프로젝트 읽기 권한자에게만 열리고, 코드 미포함 내보내기는 모델 문장·발췌·도구 원문을 싣지 않는다([코드 미포함 내보내기](REPORT.md#코드-미포함-내보내기)).
@@ -760,7 +760,7 @@ codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] 
 
 ## 관리형 PostgreSQL
 
-`database.mode`가 `managed`(기본)이면 CODEYE가 상태 디렉터리에 전용 PostgreSQL cluster를 만들고 띄운다. 코드는 [internal/instance/pgcluster.go](../internal/instance/pgcluster.go)다. PostgreSQL 서버 프로그램은 배포팩의 `postgres/`에 들어 있다. 설치 때 내려받지 않고, 설치된 PostgreSQL을 쓸 수도 있다([A130](DECISIONS.md)).
+`database.mode`가 `managed`(기본)이면 CODEYE가 상태 디렉터리에 전용 PostgreSQL cluster를 만들고 띄운다. 코드는 [internal/instance/pgcluster.go](../internal/instance/pgcluster.go)다. PostgreSQL 서버 프로그램은 배포팩의 `postgres/`에 들어 있다. 설치 때 내려받지 않고, 설치된 PostgreSQL을 쓸 수도 있다([A130](decisions/operations.md#한-머신의-서비스-운영)).
 
 **프로그램 찾기.** PostgreSQL 14 이상의 `initdb`·`pg_ctl`·`postgres`·`pg_dump`·`pg_restore`가 같은 디렉터리에 있어야 한다. 설치된 PostgreSQL을 쓰려면 그 프로그램이 있는 디렉터리를 지정한다. Ubuntu에서는 `sudo apt install postgresql`로 설치한다. 지정은 `up --postgres-bin-dir`, `database.postgres_bin_dir`, 환경변수 `CODEYE_POSTGRES_BIN_DIR` 순으로 본다. 지정한 위치에 필요한 프로그램이 없으면 오류에 이유를 표시하고 다른 곳을 찾지 않는다. 지정이 없으면 이 순서로 찾는다.
 
@@ -843,6 +843,7 @@ cd /절대/경로/배포판들/codeye-VERSION-linux-amd64
 
 | 판 | migration | 이 판에서 올릴 때 |
 |---|---|---|
+| v0.3.0 | 29 | [v0.3.0에서 올릴 때](#v030에서-올릴-때) |
 | v0.2.11 | 28 | [v0.2.11에서 올릴 때](#v0211에서-올릴-때) |
 | v0.2.10 | 26 | [v0.2.10에서 올릴 때](#v0210에서-올릴-때) |
 | v0.2.9 | 26 | [v0.2.9에서 올릴 때](#v029에서-올릴-때) |
@@ -875,7 +876,7 @@ cd /절대/경로/배포판들/codeye-VERSION-linux-amd64
 codeye upgrade [--config PATH] [--name codeye] [--dry-run | --accept-checks] [--format text|json]
 ```
 
-새 배포판의 실행 파일로 실행한다. Linux에서만 동작한다. 결정은 [A137](DECISIONS.md)에 있다.
+새 배포판의 실행 파일로 실행한다. Linux에서만 동작한다. 결정은 [A137](decisions/operations.md#한-머신의-서비스-운영)에 있다.
 
 - **찾는 서비스.**
   - `--name`(기본 `codeye`)의 사용자 unit `~/.config/systemd/user/<name>.service`가 CODEYE가 쓴 것이면 그 unit의 실행 파일·`--config`·PATH를 읽는다.
@@ -1012,22 +1013,32 @@ codeye upgrade [--config PATH] [--name codeye] [--dry-run | --accept-checks] [--
 
 복구가 필요하면 새 서비스를 정지하고 준비해 둔 배포판·설정 사본과 백업 세트를 사용한다. 변경 전 상태로 복구할 때는 백업 당시의 바이너리로 새 `state_dir`에 세트를 복원한다. 외부 PostgreSQL은 빈 전용 DB도 준비한다. 새 schema를 적용한 DB에서는 이전 바이너리가 시작하지 않는다(schema `newer`). 자동 migration 전의 dump는 DB만 담으므로 DB와 보고서 산출물을 함께 복원할 때는 `codeye backup`으로 만든 전체 세트를 쓴다. [백업과 복원](#백업과-복원)
 
+### v0.3.0에서 올릴 때
+
+v0.3.1에서 바뀐 것이다. 더 이전 판에서 올려도 해당한다.
+
+- **migration이 없다.** 저장된 실행과 보고서는 바뀌지 않는다.
+- **다음 분석이 지난 보고서의 문제를 이어받는다.** v0.3.0의 보고서에는 문제가 얼마나 자주 생기는지가 없어 첫 분석이 문제를 모두 한 번씩 다시 확인한다. 문제 하나에 2분쯤 걸리므로 그만큼 길어진다. 그다음부터는 코드가 바뀐 곳의 문제만 확인한다. [지난 분석에서 이어받는 것](EXECUTION.md#지난-분석에서-이어받는-것)
+- **문제의 수가 달라진다.** 이어진 문제를 새로 찾은 것과 함께 센다. 드물거나 지금은 생기지 않는 문제도 접힌 채로 센다. [얼마나 자주 생기는지와 접은 문제](REPORT.md#folded-problems)
+- **빌드·실행 준비가 여는 주소가 늘었다.** 나가는 연결을 주소로 막는 노드에서는 Playwright와 GitHub의 주소를 더 연다. 열지 않으면 브라우저 테스트처럼 그것이 있어야 하는 일이 막힌 것으로 남는다. [패키지 통로](EXECUTION.md#패키지-통로)
+- **노드를 따로 둔 설치는 controller를 먼저 올린다.** 올리지 않은 v0.3.0의 노드도 새 분석을 받지만, 그 분석은 지난 분석에서 이어받지 않고 드문 문제를 접지 않는다.
+
 ### v0.2.11에서 올릴 때
 
 v0.3.0에서 바뀐 것이다. 더 이전 판에서 올려도 해당한다.
 
 - **migration 하나를 적용한다.** 29는 저장된 예약의 분석 방식을 바꾼다. 저장된 실행과 보고서는 바뀌지 않는다.
-- **모든 분석이 열세 단계를 거친다.** 테스트 포함, 확장 코드 검토처럼 분석 방식을 고르는 자리가 없다. 분석 하나가 몇 시간 걸린다. [열세 단계](GUIDE.md#열세-단계) · [결정 A234](DECISIONS.md#분석-단계)
+- **모든 분석이 열세 단계를 거친다.** 테스트 포함, 확장 코드 검토처럼 분석 방식을 고르는 자리가 없다. 분석 하나가 몇 시간 걸린다. [열세 단계](GUIDE.md#열세-단계) · [결정 A234](decisions/stages.md#분석-단계)
 - **올리기 전에 두 설정을 본다.** 꺼져 있으면 그 단계가 못 함으로 남는다.
   - 모델 연결: `codeye model probe`로 확인한다. 도구를 쓰는 대화에는 OpenCode 2.x가 필요하다.
-  - 관리자가 아닌 사용자의 저장소 코드 실행: 기본은 꺼짐이다. 그 사용자의 분석에서도 빌드, 테스트, 앱 실행, 부하 테스트를 하려면 **관리 > 서비스**에서 켠다. [결정 A237](DECISIONS.md#분석-단계)
+  - 관리자가 아닌 사용자의 저장소 코드 실행: 기본은 꺼짐이다. 그 사용자의 분석에서도 빌드, 테스트, 앱 실행, 부하 테스트를 하려면 **관리 > 서비스**에서 켠다. [결정 A237](decisions/stages.md#분석-단계)
 - **예약은 그대로 돈다.** 주기, 범위, 다음 시각은 같고 분석 방식만 열세 단계가 된다. 걸리는 시간이 길어지므로 여러 예약의 시각을 띄워 놓는다.
-- **기다리던 분석은 취소된다.** 올리기 전에 요청해 아직 시작하지 않은 분석은 사유 `profile_replaced`로 끝나고, 화면이 "분석 방식이 바뀌어 다시 시작해야 합니다"라고 말한다. **다시 시도**를 누르면 같은 범위를 새로 분석한다. [결정 A236](DECISIONS.md#분석-단계)
+- **기다리던 분석은 취소된다.** 올리기 전에 요청해 아직 시작하지 않은 분석은 사유 `profile_replaced`로 끝나고, 화면이 "분석 방식이 바뀌어 다시 시작해야 합니다"라고 말한다. **다시 시도**를 누르면 같은 범위를 새로 분석한다. [결정 A236](decisions/stages.md#분석-단계)
 - **돌고 있는 분석이 끝난 뒤에 올린다.** 돌고 있는 분석이 있으면 `codeye upgrade`는 서비스를 바꾸지 않고 멈춘다. 손으로 올리면 서비스를 멈출 때 끝나기를 기다리고, `stop.drain_timeout_seconds`를 넘긴 분석은 실패로 끝난다. **다시 시도**가 새 분석을 만든다.
 - **API를 부르는 스크립트를 고친다.** 요청에서 `profile`을 빼거나 `stages`를 보낸다. `deep-review`, `with-tests`, `focused`는 400 `PROFILE_REPLACED`다. [실행 요청](API.md#실행-요청과-취소)
 - **새 방식의 첫 분석에는 비교할 이전 분석이 없다.** 이전 방식의 실행을 비교 기준으로 고르면 도구 결과만 견준다.
-- **`agent.model`의 `review_*`, `roles`, `explore`, `relay_file` 등은 더 쓰지 않는다.** 남아 있어도 서비스는 시작하고, 시작 출력과 `codeye doctor`가 이름을 알린다. 한 릴리스 뒤에는 모르는 키가 되므로 지운다. relay로만 모델에 닿던 설치는 키 파일이나 OpenCode 설정 파일을 정한다. [모델 설정](REVIEW.md#모델-설정) · [결정 A241](DECISIONS.md#분석-단계)
-- **올리지 않은 노드는 새 분석을 받지 않는다.** `analysis:stages`를 알리지 않는 v0.2.10 이하의 노드만 있으면 분석은 `no_capable_node`로 기다린다. [결정 A238](DECISIONS.md#분석-단계)
+- **`agent.model`의 `review_*`, `roles`, `explore`, `relay_file` 등은 더 쓰지 않는다.** 남아 있어도 서비스는 시작하고, 시작 출력과 `codeye doctor`가 이름을 알린다. 뒤의 배포판에서는 모르는 키가 되므로 지운다. relay로만 모델에 닿던 설치는 키 파일이나 OpenCode 설정 파일을 정한다. [모델 설정](REVIEW.md#모델-설정) · [결정 A241](decisions/stages.md#분석-단계)
+- **올리지 않은 노드는 새 분석을 받지 않는다.** `analysis:stages`를 알리지 않는 v0.2.10 이하의 노드만 있으면 분석은 `no_capable_node`로 기다린다. [결정 A238](decisions/stages.md#분석-단계)
 
 ### v0.2.10에서 올릴 때
 
@@ -1055,27 +1066,27 @@ v0.3.0에서 바뀐 것이다. 더 이전 판에서 올려도 해당한다.
 
 ### v0.2.5에서 올릴 때
 
-- **정적 분석 기본 목록이 짧아진다.** 저장소가 끈 mypy·pyright 규칙, CODEYE가 추가한 옵션으로만 나온 mypy 결과, 타입 정보를 쓰는 규칙을 켜지 않은 저장소의 type-aware ESLint 결과는 참고 묶음에 있다([A177](DECISIONS.md)). 이전 실행과 비교하면 기본 목록의 수가 크게 줄 수 있다. 줄어든 수는 접힌 결과이고 고쳐진 결함의 수와 다르다.
-- **cgo가 필요한 Go 프로젝트.** 노드의 도구 경로(`--toolchain-path`)에 `cc`가 있고 프로젝트가 저장소 코드 실행을 허가하면 cgo를 켜고 다시 분석한다([cgo를 켠 확인](ANALYZERS.md#cgo를-켠-확인)). 모듈이 요구하는 Go보다 노드의 Go가 낮으면 `toolchain_unavailable`이다. CODEYE는 toolchain을 내려받지 않는다.
-- **기존 테스트 실행.** 테스트가 서비스 계정의 uid로 실행된다. util-linux 2.36 미만인 노드는 격리 안의 root로 실행하고 `test_ran_as_namespace_root`를 남긴다([A178](DECISIONS.md)). 에이전트의 상태 디렉터리에 짧은 임시 폴더 `t/`가 생긴다.
+- **정적 분석 기본 목록이 짧아진다.** 저장소가 끈 mypy·pyright 규칙, CODEYE가 추가한 옵션으로만 나온 mypy 결과, 타입 정보를 쓰는 규칙을 켜지 않은 저장소의 type-aware ESLint 결과는 참고 묶음에 있다([A177](decisions/reports.md#보고서)). 이전 실행과 비교하면 기본 목록의 수가 크게 줄 수 있다. 줄어든 수는 접힌 결과이고 고쳐진 결함의 수와 다르다.
+- **cgo가 필요한 Go 프로젝트.** 노드의 도구 경로(`--toolchain-path`)에 `cc`가 있고 프로젝트가 저장소 코드 실행을 허가하면 cgo를 켜고 다시 분석한다([cgo를 켠 확인](analyzers/go.md#cgo를-켠-확인)). 모듈이 요구하는 Go보다 노드의 Go가 낮으면 `toolchain_unavailable`이다. CODEYE는 toolchain을 내려받지 않는다.
+- **기존 테스트 실행.** 테스트가 서비스 계정의 uid로 실행된다. util-linux 2.36 미만인 노드는 격리 안의 root로 실행하고 `test_ran_as_namespace_root`를 남긴다([A178](decisions/execution.md#소스와-실행)). 에이전트의 상태 디렉터리에 짧은 임시 폴더 `t/`가 생긴다.
 
 ### v0.2.4에서 올릴 때
 
-보고서가 Go toolchain 공백에 모듈이 요구하는 판과 노드의 판을 싣는다([A166](DECISIONS.md)). 할 일은 없다.
+보고서가 Go toolchain 공백에 모듈이 요구하는 판과 노드의 판을 싣는다([A166](decisions/reports.md#보고서)). 할 일은 없다.
 
 ### v0.2.3에서 올릴 때
 
-- **코드 정리 항목을 접는다.** 정적 분석의 코드 정리 항목과 저장소와 다른 컴파일러 판의 tsc 진단은 참고에 있다. [A161](DECISIONS.md)~[A164](DECISIONS.md)
+- **코드 정리 항목을 접는다.** 정적 분석의 코드 정리 항목과 저장소와 다른 컴파일러 판의 tsc 진단은 참고에 있다. [A161](decisions/reports.md#보고서)~[A164](decisions/reports.md#보고서)
 - **화면과 보고서의 문구가 짧아진다.** 화면 문구로 결과를 찾는 스크립트가 있으면 새 문구에 맞춘다. 코드와 API 필드는 그대로다. [빈 상태](REPORT.md#빈-상태)
 
 ### v0.2.2에서 올릴 때
 
 - **migration 25·26을 적용한다.** `attempts`에 열 둘(정리를 확인하지 못한 까닭 `cleanup_notes`, 노드가 알린 결과 `completion_outcome`)을 더하고 기존 행은 바꾸지 않는다. [끝난 실행의 정리 확인](EXECUTION.md#완료와-정리)
-- **도구 결과를 기본 목록과 참고로 나눈다.** 이전 보고서는 그때의 수와 목록으로 읽힌다. [A143](DECISIONS.md)·[A144](DECISIONS.md)
-- **저장소의 빌드 스크립트 실행의 기본값.** 프로젝트 소유자가 새로 등록하는 Git 저장소는 기본으로 켜진다. 이미 등록한 프로젝트는 저장된 선택 그대로다. 관리자가 아닌 사용자의 분석은 관리 설정(`others_build_scripts`)이 정하고, fork에서 온 PR head는 언제나 저장소 코드를 실행하지 않는다(`repository_code_from_fork`). [A157](DECISIONS.md) · [소스와 네트워크](SECURITY.md#소스와-네트워크)
-- **새 바깥 목적지: Maven 저장소.** 의존성 받기가 켜진 프로젝트의 Maven 모듈은 `deps.java` 작업이 POM을 읽어 JAR를 받는다. 기본 목적지는 Maven Central이고 `agent.dependencies.maven_repository_url`로 바꾼다. [A151](DECISIONS.md) · [Java 의존성 받기](ANALYZERS.md#java-의존성-받기)
-- **이름으로 뺀 비밀정보 파일의 검사.** `.env`처럼 이름 때문에 스냅샷에서 빠지는 파일을 소스를 읽는 동안 gitleaks로 검사하고, 위치와 규칙만 남긴다. 파일 내용은 스냅샷·작업 사본·모델 입력에 들어가지 않는다. [A159](DECISIONS.md)
-- **opengrep은 배포팩에 없다.** 설치하지 않은 노드에서는 opengrep 작업이 `tool_not_configured`로 끝난다. [Opengrep 설치](ANALYZERS.md#opengrep-설치)
+- **도구 결과를 기본 목록과 참고로 나눈다.** 이전 보고서는 그때의 수와 목록으로 읽힌다. [A143](decisions/reports.md#보고서)·[A144](decisions/reports.md#보고서)
+- **저장소의 빌드 스크립트 실행의 기본값.** 프로젝트 소유자가 새로 등록하는 Git 저장소는 기본으로 켜진다. 이미 등록한 프로젝트는 저장된 선택 그대로다. 관리자가 아닌 사용자의 분석은 관리 설정(`others_build_scripts`)이 정하고, fork에서 온 PR head는 언제나 저장소 코드를 실행하지 않는다(`repository_code_from_fork`). [A157](decisions/analyzers.md#분석기) · [소스와 네트워크](SECURITY.md#소스와-네트워크)
+- **새 바깥 목적지: Maven 저장소.** 의존성 받기가 켜진 프로젝트의 Maven 모듈은 `deps.java` 작업이 POM을 읽어 JAR를 받는다. 기본 목적지는 Maven Central이고 `agent.dependencies.maven_repository_url`로 바꾼다. [A151](decisions/analyzers.md#분석기) · [Java 의존성 받기](analyzers/dependencies.md#java-의존성-받기)
+- **이름으로 뺀 비밀정보 파일의 검사.** `.env`처럼 이름 때문에 스냅샷에서 빠지는 파일을 소스를 읽는 동안 gitleaks로 검사하고, 위치와 규칙만 남긴다. 파일 내용은 스냅샷·작업 사본·모델 입력에 들어가지 않는다. [A159](decisions/execution.md#소스와-실행)
+- **opengrep은 배포팩에 없다.** 설치하지 않은 노드에서는 opengrep 작업이 `tool_not_configured`로 끝난다. [Opengrep 설치](analyzers/opengrep.md#opengrep-설치)
 
 ### v0.2.1에서 올릴 때
 
@@ -1092,7 +1103,7 @@ v0.3.0에서 바뀐 것이다. 더 이전 판에서 올려도 해당한다.
   - 이 명령이 로컬 에이전트의 노드에 `service_agent` 표시를 붙이고 에이전트에 `--git-user-credential-dir`를 준다. systemd unit을 다시 시작해도 같다.
   - 표시가 붙기 전에는 개인 토큰으로 읽는 프로젝트의 실행이 `personal_token_not_available_on_node`로 기다린다. 붙이지 못하면 시작 출력이 이유를 한 줄로 알린다.
   - 다른 머신의 노드는 개인 토큰 작업을 받지 않는다.
-- **배포팩에 PostgreSQL 프로그램이 들어 있다.** 기존 데이터 디렉터리가 있으면 그 주 버전과 같은 설치된 프로그램을 먼저 쓴다. 어느 프로그램을 쓰는지는 `status`의 `database.source`로 확인한다. [관리형 PostgreSQL](#관리형-postgresql) · [A130](DECISIONS.md)
+- **배포팩에 PostgreSQL 프로그램이 들어 있다.** 기존 데이터 디렉터리가 있으면 그 주 버전과 같은 설치된 프로그램을 먼저 쓴다. 어느 프로그램을 쓰는지는 `status`의 `database.source`로 확인한다. [관리형 PostgreSQL](#관리형-postgresql) · [A130](decisions/operations.md#한-머신의-서비스-운영)
 - **OpenCode 로그인 방식.** `agent.model.opencode_login`의 기본값은 `managed`이고 필드가 없는 설정도 `managed`다. 기존 모델 설정은 바뀌지 않는다. [OpenCode 로그인 방식](REVIEW.md#opencode-로그인-방식)
 
 ### v0.1.3에서 올릴 때
@@ -1119,7 +1130,7 @@ v0.3.0에서 바뀐 것이다. 더 이전 판에서 올려도 해당한다.
   - 입력이 같은 예약 실행을 생략한다. 서비스 전체는 **관리 > 서비스**에서, 예약마다는 `skip_unchanged`로 끈다.
   - 결과 댓글을 남기는 PR 실행은 변경 줄 댓글도 남긴다. 기본 최대 10개이고 프로젝트 설정 **고급 > 변경 줄 댓글**에서 정한다. fine-grained 토큰은 Pull requests: Read and write가 있어야 한다. 없으면 줄 댓글만 실패로 남고 결과 댓글은 게시된다. [변경 줄 댓글](GITHUB.md#변경-줄-댓글) · [권한 확인](GITHUB.md#권한-확인)
   - 보존 정리가 `report` 방식으로 돈다. 대상을 세기만 하고 아무것도 지우지 않는다. [보존 정리](#보존-정리)
-  - 노드가 프로젝트마다 Go 빌드 캐시를 유지한다(10 GiB와 `quota.cache_bytes`의 4분의 1 중 작은 값까지, `agent.go_build_cache`). [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)
+  - 노드가 프로젝트마다 Go 빌드 캐시를 유지한다(10 GiB와 `quota.cache_bytes`의 4분의 1 중 작은 값까지, `agent.go_build_cache`). [Go 빌드 캐시](analyzers/go.md#go-빌드-캐시)
   - 한 실행 안에서 읽기 전용 분석기가 함께 돈다(`agent.analyzer_slots`). 메모리가 작은 머신은 낮춘다. [분석기 동시 실행](EXECUTION.md#분석기-동시-실행)
 
 ### 같은 schema의 이전 빌드로 되돌릴 때
@@ -1138,7 +1149,7 @@ migration 번호가 같은 이전 빌드로는 실행 파일만 되돌릴 수 �
 |---|---|---|
 | `snapshot` | `agent/data/acquire-*`(그 안의 `workspace` 제외) | 에이전트가 직접 잰다. heartbeat `storage_quota_exceeded` |
 | `workspace` | `agent/data/acquire-*/workspace`, `agent/data/ws-*` | 같음 |
-| `cache` | `agent/workers`(워커 home·scratch), `agent/t`(테스트 명령의 home·temp), `agent/cache`(프로젝트별 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시) `agent/cache/go-build` 포함), 받은 의존성(`state_dir/cache/deps` 또는 `agent.dependencies.cache_dir`), `agent.go_mod_cache`. 겹치는 디렉터리는 한 번만 센다 | 같음. 아래 `cache` 영역의 규칙 |
+| `cache` | `agent/workers`(워커 home·scratch), `agent/t`(테스트 명령의 home·temp), `agent/cache`(프로젝트별 [Go 빌드 캐시](analyzers/go.md#go-빌드-캐시) `agent/cache/go-build` 포함), 받은 의존성(`state_dir/cache/deps` 또는 `agent.dependencies.cache_dir`), `agent.go_mod_cache`. 겹치는 디렉터리는 한 번만 센다 | 같음. 아래 `cache` 영역의 규칙 |
 | `logs` | `state_dir/logs` | 같음(`--storage-log-dir`) |
 | `artifacts` | controller 산출물 | DB 집계. `artifacts`에서 sha256마다 한 번 센 크기 합 |
 
@@ -1337,7 +1348,7 @@ SELECT count(*) FROM runs r WHERE r.status='running'
   - 정리를 기다리는 attempt가 있는 동안 digest 없는 snapshot 사본도 남긴다(`snapshot_kept_awaiting_operator`). 이 사본은 확정되기 전에 멈춘 소스 받기의 것이다. 첫 시도는 `acquire-*/workspace`에서 일하고 journal은 그 사본을 적지 않기 때문이다. 워커는 실패한 받기의 사본을 스스로 지우지 않는다.
   - 은퇴한 에이전트 디렉터리는 그 안의 journal이 모든 attempt를 정리 확인으로 보이고 모든 작업 사본을 알 때만 지운다. journal을 읽지 못하면 `unreadable`, journal 없이 사본이 있으면 `unknown`으로 남긴다.
   - 하위 항목을 읽을 수 없는 디렉터리는 자기 수정 시각으로 판단하지 않고 `unreadable`로 남긴다.
-  - 프로젝트 [Go 빌드 캐시](ANALYZERS.md#go-빌드-캐시)는 그 프로젝트의 attempt가 기준보다 오래 시작하지 않았으면 `go_build_cache`로 세고 `apply`에서 지운다.
+  - 프로젝트 [Go 빌드 캐시](analyzers/go.md#go-빌드-캐시)는 그 프로젝트의 attempt가 기준보다 오래 시작하지 않았으면 `go_build_cache`로 세고 `apply`에서 지운다.
     - 그 프로젝트의 attempt를 워커가 쥐고 있으면 남긴다(`go_build_cache_kept_in_use`).
     - 캐시는 다시 만들 수 있으므로 지워도 다음 분석이 cold로 시작할 뿐이다.
     - 이와 별도로 에이전트는 5분마다 캐시 상한(위 `agent.go_build_cache`)과 `cache` 영역 상한을 보고 쓰지 않는 캐시를 오래된 순으로 지운다. 이것은 상한 유지라서 `report`에서도 한다.
@@ -1499,7 +1510,7 @@ Linux의 systemd 사용자 인스턴스에 `codeye up` 서비스 unit과 그 감
 
 ### 자동 복구
 
-`<name>-watch.timer`는 사용자 manager가 시작하고 1분 뒤, 그 뒤 1분마다 `<name>-watch.service`(`codeye service watch --config <설정> --name <name>`)를 돌린다([A135](DECISIONS.md)).
+`<name>-watch.timer`는 사용자 manager가 시작하고 1분 뒤, 그 뒤 1분마다 `<name>-watch.service`(`codeye service watch --config <설정> --name <name>`)를 돌린다([A135](decisions/operations.md#한-머신의-서비스-운영)).
 
 - **감시가 보는 것.** `codeye status`가 보는 것 가운데 프로세스가 살아 있는지만 본다. controller·에이전트의 기록과 관리형 PostgreSQL이다.
   - 기록을 잠금 없이 읽고, `systemctl show`로 unit을 물은 뒤, 프로세스를 살핀다.
@@ -1711,7 +1722,7 @@ schema는 [doctor schema](../schemas/doctor.schema.json)의 `offline`, 예시는
 - `gh`는 선택이며 온라인에서만 쓴다. 오프라인 모드는 GitHub을 쓰지 않으므로 옮기지 않아도 된다.
 
 - Python 도구의 venv를 다른 경로로 복사하면 옛 interpreter 경로를 가리켜 거부된다. 내부 index로 그 머신에서 `uv tool install`한다.
-- Opengrep은 릴리스 실행 파일 하나다(LGPL-2.1). 연결된 머신에서 같은 플랫폼 파일(Linux x86-64는 `opengrep_linux_x86`)을 받아 `~/.local/share/codeye-tools/bin/opengrep`으로 옮기고 실행 권한을 준다. 분석은 규칙을 CODEYE가 쓴 로컬 파일로만 넘기므로 폐쇄망에서도 레지스트리가 필요 없다. [Opengrep 설치](ANALYZERS.md#opengrep-설치)
+- Opengrep은 릴리스 실행 파일 하나다(LGPL-2.1). 연결된 머신에서 같은 플랫폼 파일(Linux x86-64는 `opengrep_linux_x86`)을 받아 `~/.local/share/codeye-tools/bin/opengrep`으로 옮기고 실행 권한을 준다. 분석은 규칙을 CODEYE가 쓴 로컬 파일로만 넘기므로 폐쇄망에서도 레지스트리가 필요 없다. [Opengrep 설치](analyzers/opengrep.md#opengrep-설치)
 - 시험한 계열과 다른 버전도 쓰지만 보고서와 점검표가 "시험하지 않은 버전"으로 표시한다.
 
 ### 배포팩 오프라인 시험

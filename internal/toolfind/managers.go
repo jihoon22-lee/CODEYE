@@ -18,7 +18,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 )
 
-// Package managers of the dependency fetch (docs/ANALYZERS.md#의존성-준비):
+// Package managers of the dependency fetch (docs/analyzers/dependencies.md#의존성-준비-1):
 // npm, pnpm and yarn (JS entry scripts run with node, found like the JS
 // analyzer tools) and uv and the Python interpreter whose pip installs when
 // there is no uv. They are no analyzer: each is one agent flag

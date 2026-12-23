@@ -10,7 +10,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 )
 
-// The example is a real staticcheck 2026.2.2 envelope (docs/ANALYZERS.md#staticcheck).
+// The example is a real staticcheck 2026.2.2 envelope (docs/analyzers/go.md#staticcheck).
 func example(t *testing.T) map[string]any {
 	t.Helper()
 	b, err := os.ReadFile("../../../../examples/observations-staticcheck.json")

@@ -1,4 +1,4 @@
-# 패턴 taint 팩 Opengrep 어댑터 서술. 구현: internal/worker/analysis/opengrep(규칙 rules/*.yaml 내장), SARIF 입력: internal/worker/analysis/sarif, 근거: docs/ANALYZERS.md#opengrep-패턴taint-팩.
+# 패턴 taint 팩 Opengrep 어댑터 서술. 구현: internal/worker/analysis/opengrep(규칙 rules/*.yaml 내장), SARIF 입력: internal/worker/analysis/sarif, 근거: docs/analyzers/opengrep.md#opengrep-패턴taint-팩.
 # Opengrep 2.0.0(LGPL-2.1)에 CODEYE가 처음부터 쓴 규칙 팩 codeye-taint만 --config 파일로 넘긴다. 레지스트리·URL·git 규칙, --enable-interfile은 쓰지 않는다.
 # 한 번의 scan이 stdout에 SARIF(원시 stream)를, --json-output으로 scratch에 JSON 사본(검사 파일 목록·파일별 오류)을 쓴다. 둘의 결과가 맞아야 성공이다.
 # 결과가 있어도 exit 0이다. 규칙 패턴 오류 4, YAML 오류 5, 설정 없음 7, 언어 오류 8, 그 밖의 치명 오류 2다(측정). 규칙을 읽지 못하면 0건이 아니라 rule_pack_load_failed다.

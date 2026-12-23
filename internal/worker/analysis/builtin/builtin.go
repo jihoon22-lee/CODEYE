@@ -56,7 +56,7 @@ type Config struct {
 	ProbeDir string
 	// ToolPath is the operator's --toolchain-path list (hello tool_path). It
 	// is searched, once, for the system linker `cc` of the Rust pack
-	// (docs/ANALYZERS.md#rust-환경) and for the C compiler of the Go
+	// (docs/analyzers/rust.md#rust-환경) and for the C compiler of the Go
 	// analyzers' cgo pass (A179). Only the cargo runs and the executions of
 	// the cgo pass get its directories on PATH.
 	ToolPath string

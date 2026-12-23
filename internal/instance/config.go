@@ -163,7 +163,7 @@ type Agent struct {
 	// Absent means on with the defaults; each project can still turn it off.
 	Dependencies *Dependencies `json:"dependencies,omitempty"`
 	// GoBuildCache keeps each project's Go build cache between analyses
-	// (codeye agent --go-build-cache, docs/ANALYZERS.md#go-빌드-캐시).
+	// (codeye agent --go-build-cache, docs/analyzers/go.md#go-빌드-캐시).
 	// Absent means on with the default limit.
 	GoBuildCache *GoBuildCache `json:"go_build_cache,omitempty"`
 }

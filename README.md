@@ -11,17 +11,17 @@ CODEYE는 프로젝트를 정해진 열세 단계로 분석하는 자체 호스�
 
 Linux(WSL2 포함)의 일반 계정에서 실행합니다. 배포 파일에 CODEYE 실행 파일, 웹 화면, PostgreSQL 서버 프로그램이 들어 있어 따로 설치할 것이 없습니다. 이미 설치된 PostgreSQL도 쓸 수 있습니다. [준비물과 지원 범위](docs/GUIDE.md#준비물)
 
-| Linux CPU | CODEYE v0.3.0 | 검증 파일 |
+| Linux CPU | CODEYE v0.3.1 | 검증 파일 |
 |---|---|---|
-| x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.0/codeye-v0.3.0-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.0/codeye-v0.3.0-linux-amd64.tar.gz.sha256) |
-| ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.0/codeye-v0.3.0-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.0/codeye-v0.3.0-linux-arm64.tar.gz.sha256) |
+| x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.1/codeye-v0.3.1-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.1/codeye-v0.3.1-linux-amd64.tar.gz.sha256) |
+| ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.1/codeye-v0.3.1-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.1/codeye-v0.3.1-linux-arm64.tar.gz.sha256) |
 
 배포 파일과 검증 파일을 같은 폴더에 받고 아래를 실행합니다. ARM64는 `amd64`를 `arm64`로 바꿉니다.
 
 ```sh
-sha256sum -c codeye-v0.3.0-linux-amd64.tar.gz.sha256 &&
-  tar --keep-old-files -xzf codeye-v0.3.0-linux-amd64.tar.gz &&
-  cd codeye-v0.3.0-linux-amd64 &&
+sha256sum -c codeye-v0.3.1-linux-amd64.tar.gz.sha256 &&
+  tar --keep-old-files -xzf codeye-v0.3.1-linux-amd64.tar.gz &&
+  cd codeye-v0.3.1-linux-amd64 &&
   sha256sum -c SHA256SUMS &&
   ./codeye up
 ```
@@ -56,8 +56,9 @@ Java, Go, Python, JavaScript·TypeScript, C/C++, Rust를 분석합니다. 단계
 | 기능이 되는가 | **구현 수준**. 기능마다 테스트와 앱에서 해 본 결과가 있습니다 |
 | 문서대로 동작하는가 | **문서와 구현 차이** |
 | 무엇을 못 봤나 | **못 한 것과 이유**. 하려면 무엇이 필요한지 적혀 있습니다 |
+| 지난 분석 뒤 무엇이 달라졌나 | 요약의 **새로 찾음**, **이어짐**, **고쳐짐**. 같은 프로젝트를 다시 분석하면 지난 문제가 그대로인지, 고쳐졌는지 알려 줍니다 |
 
-[보고서 읽기](docs/GUIDE.md#보고서-읽기) · [언어별 분석과 테스트](docs/GUIDE.md#언어별-분석과-테스트)
+[보고서 읽기](docs/GUIDE.md#보고서-읽기) · [다시 분석한 보고서](docs/GUIDE.md#다시-분석한-보고서) · [언어별 분석과 테스트](docs/GUIDE.md#언어별-분석과-테스트)
 
 - Java는 Maven·Gradle 모듈과 JDK 요구 버전을 찾습니다. PMD로 소스를, SpotBugs로 이번 분석에서 컴파일한 클래스를 검사합니다.
 - 정기 분석을 예약할 수 있습니다.

@@ -147,7 +147,7 @@ func runAgent(ctx context.Context, args []string, stderr io.Writer) int {
 	for _, tool := range append(builtin.ToolFlags(), builtin.ToolchainFlags()...) {
 		toolFlags[tool] = fs.String(tool, "", "")
 	}
-	// mypy and pyright are alternative Python type checkers (docs/ANALYZERS.md#타입-검사기-선택):
+	// mypy and pyright are alternative Python type checkers (docs/analyzers/python.md#타입-검사기-선택):
 	// configuring both runs both only when the operator says so.
 	bothTypeCheckers := fs.Bool("python-both-type-checkers", false, "")
 	// The service: take analysis work even without a usable baseline
@@ -418,7 +418,7 @@ func workerHandlersFacts(ctx context.Context, h *workerproto.Hello, runner execu
 			continue
 		}
 		// The compile DB is generated before the analyzers that read it
-		// (docs/ANALYZERS.md#compile-db-생성).
+		// (docs/analyzers/c-cpp.md#compile-db-생성).
 		generated, err := cpp.WrapGeneration(handler, cpp.GenerationHandlerConfig{Generate: cpp.GenerateConfig{ToolPath: h.ToolPath},
 			Consumer: !unusable[cpp.CppcheckName] || !unusable[cpp.ClangTidyName] || !unusable[cpp.GCCAnalyzerName]})
 		if err != nil {

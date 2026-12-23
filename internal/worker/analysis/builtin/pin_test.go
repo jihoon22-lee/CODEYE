@@ -52,7 +52,7 @@ func snapshotJobs(t *testing.T, files map[string]string) (analysis.Job, analysis
 	return jobs[0], jobs[1]
 }
 
-// docs/ANALYZERS.md#go-vet: with only --go configured, the composite's go-vet tasks are
+// docs/analyzers/go.md#go-vet: with only --go configured, the composite's go-vet tasks are
 // the go vet handler's (same keys, specs, diagnostics and package graph). Staticcheck
 // and gofmt add their own tasks after them.
 func TestGoVetUnchangedInComposite(t *testing.T) {

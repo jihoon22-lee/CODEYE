@@ -38,7 +38,7 @@ const (
 	fixClean       = "export function add(a: number, b: number): number {\n  return a + b;\n}\n"
 	fixConfig      = "{\"compilerOptions\":{" + opts + "},\"include\":[\"src\"]}\n"
 	// a missing package, a callback whose parameter type follows from it and
-	// an independent type error: all withheld in a gap run (docs/ANALYZERS.md#의존성-공백).
+	// an independent type error: all withheld in a gap run (docs/analyzers/javascript.md#의존성-공백).
 	fixGap    = "import { z } from \"zod\";\n\nexport const schema = z.object({ name: z.string() });\n\nexport const names = schema.parse({}).items.map((x) => x.name);\n\nexport const n: number = \"x\";\n"
 	fixSyntax = "export const = 1;\n"
 	// side-effect imports of a stylesheet that is in the snapshot (the way a
@@ -307,7 +307,7 @@ func TestRealTscPolicyRefusals(t *testing.T) {
 	}
 }
 
-// Evidence for docs/ANALYZERS.md#저장소-코드와-tsconfig-검사: tsc does not load tsconfig language-service
+// Evidence for docs/analyzers/javascript.md#저장소-코드와-tsconfig-검사: tsc does not load tsconfig language-service
 // plugins (they belong to tsserver). tsc runs directly on a project whose
 // node_modules holds a plugin that would leave a marker.
 func TestRealTscDoesNotLoadTSConfigPlugins(t *testing.T) {

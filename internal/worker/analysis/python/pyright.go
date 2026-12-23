@@ -46,7 +46,7 @@ const (
 
 // PyrightRuleOverrides turn off the rules that report the same construct
 // as a selected ruff rule on the same line (measured with pyright 1.1.414
-// and ruff 0.16.3, docs/ANALYZERS.md#python-엔진-중복): reportUndefinedVariable F821,
+// and ruff 0.16.3, docs/analyzers/python.md#python-엔진-중복): reportUndefinedVariable F821,
 // reportRedeclaration F811, reportAssertAlwaysTrue F631,
 // reportUnusedExpression B015/B018, reportUnsupportedDunderAll PLE0604.
 var PyrightRuleOverrides = []string{"reportAssertAlwaysTrue", "reportRedeclaration", "reportUndefinedVariable", "reportUnsupportedDunderAll", "reportUnusedExpression"}

@@ -21,7 +21,7 @@ type mypyModule struct {
 }
 
 // mypyModuleOf mirrors SourceFinder.crawl_up of mypy 2.4 under the pack's
-// flags (docs/ANALYZERS.md#mypy-같은-이름-모듈): namespace packages on,
+// flags (docs/analyzers/python.md#mypy-같은-이름-모듈): namespace packages on,
 // --explicit-package-bases with the module directory (the working
 // directory) and, in a src layout, src (MYPYPATH) as the only bases. From the
 // file's directory upwards, a base ends the name; a directory with

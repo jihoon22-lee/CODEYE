@@ -25,7 +25,7 @@ var pythonFiles = map[string]string{
 	"README.md": "# app\n",
 }
 
-// TC-108 (docs/ANALYZERS.md#python-팩): the Python pack replaces the
+// TC-108 (docs/analyzers/python.md#python-팩): the Python pack replaces the
 // pack-gap.python gap. On a node with --go only, a Python snapshot plans the
 // pack's tasks: the ruff baseline is required and unsupported
 // (tool_not_configured), so the report is partial with a required task that

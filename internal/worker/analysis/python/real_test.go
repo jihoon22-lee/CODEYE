@@ -17,7 +17,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
 
-// Real-tool tests (docs/ANALYZERS.md#importstub-공백). Each is skipped unless its tool is named
+// Real-tool tests (docs/analyzers/python.md#importstub-공백). Each is skipped unless its tool is named
 // by CODEYE_TEST_RUFF, CODEYE_TEST_MYPY, CODEYE_TEST_BANDIT or
 // CODEYE_TEST_PYRIGHT (+ CODEYE_TEST_NODE). The fixture projects are in
 // fixtures/python/. With CODEYE_PYTHON_CAPTURE=<dir> the tool streams are
@@ -297,7 +297,7 @@ func TestRealRuffNestedModules(t *testing.T) {
 	}
 }
 
-// docs/ANALYZERS.md#python-엔진-중복: the overlap fixture's constructs are ruff findings; the
+// docs/analyzers/python.md#python-엔진-중복: the overlap fixture's constructs are ruff findings; the
 // type checkers' same checks are disabled (see the mypy and pyright tests).
 func TestRealRuffOverlap(t *testing.T) {
 	checkRuffOverlap(t, runReal(t, newRuffT(t), "overlap", "ruff"))

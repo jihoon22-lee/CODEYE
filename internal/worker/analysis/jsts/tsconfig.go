@@ -14,7 +14,7 @@ import (
 )
 
 // tsconfig is JSONC data. CODEYE reads it, never executes it: compiler
-// plugins listed in it are ignored by tsc (measured, docs/ANALYZERS.md#저장소-코드와-tsconfig-검사).
+// plugins listed in it are ignored by tsc (measured, docs/analyzers/javascript.md#저장소-코드와-tsconfig-검사).
 
 // StripJSONC removes comments and trailing commas from a TypeScript config.
 func StripJSONC(b []byte) []byte { return jsonc.StripJSONC(b) }

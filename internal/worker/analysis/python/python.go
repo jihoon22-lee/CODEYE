@@ -72,7 +72,7 @@ const (
 )
 
 // File unit states (coverage.units). Import gaps are counted in the same
-// map, by the diagnostics that report them (docs/ANALYZERS.md#타입-검사기-선택).
+// map, by the diagnostics that report them (docs/analyzers/python.md#타입-검사기-선택).
 const (
 	UnitAnalyzedClean        = "analyzed_clean"
 	UnitAnalyzedWithFindings = "analyzed_with_findings"
@@ -97,7 +97,7 @@ const (
 	LimDefaultContext       = "single_target_python_version"
 	// LimBothTypeCheckers: the operator selected both type checkers; where
 	// both run, their findings on one construct are separate observations
-	// (docs/ANALYZERS.md#타입-검사기-선택).
+	// (docs/analyzers/python.md#타입-검사기-선택).
 	LimBothTypeCheckers = "python_type_checkers_both_selected"
 	// LimOutsideDropped: the tool reported diagnostics or errors for files
 	// outside the attempt workspace (its own stubs, a path a configuration
@@ -105,7 +105,7 @@ const (
 	LimOutsideDropped = "diagnostics_outside_workspace_dropped"
 	// LimUnparsable: files the tool could not parse or read were left out
 	// (coverage unit syntax_error); the task reports everything else it
-	// analyzed (docs/ANALYZERS.md#python-결과-판정).
+	// analyzed (docs/analyzers/python.md#python-결과-판정).
 	LimUnparsable = "unparsable_files_not_analyzed"
 	// PropUnparsableFiles is the target property that names those files
 	// (bandit reports them without a position, so no observation does).
@@ -121,7 +121,7 @@ const (
 	// LimMypySplitRuns: files of the scope share module names (x/main.py and
 	// y/main.py in directories that are not packages), so mypy checked the
 	// scope in several runs, each without a repeated name; an import of such
-	// a name resolves within its run (docs/ANALYZERS.md#mypy-같은-이름-모듈).
+	// a name resolves within its run (docs/analyzers/python.md#mypy-같은-이름-모듈).
 	LimMypySplitRuns = "mypy_same_name_modules_split_runs"
 	// LimMypySameNameUnchecked: files with a repeated module name that no
 	// run held (past MypyMaxGroups, or still reported as a duplicate after
@@ -141,12 +141,12 @@ type Config struct {
 	// BothTypeCheckers is set on mypy and pyright when the operator selected
 	// both (--mypy, --pyright and --python-both-type-checkers): their tasks
 	// then carry LimBothTypeCheckers. It records the selection, not that the
-	// other checker is usable; that task reports its own outcome (docs/ANALYZERS.md#타입-검사기-선택).
+	// other checker is usable; that task reports its own outcome (docs/analyzers/python.md#타입-검사기-선택).
 	BothTypeCheckers bool
 	// DependencyCacheRoot is the node's shared dependency cache (hello
 	// dependencies.cache_root). When a deps.python task of the attempt
 	// prepared the module's third-party packages, mypy and pyright read them
-	// (docs/ANALYZERS.md#python-의존성-받기); "" or no record keeps today's
+	// (docs/analyzers/dependencies.md#python-의존성-받기); "" or no record keeps today's
 	// path. Interpreter is the operator's Python (--python) mypy asks for
 	// the prepared search paths.
 	DependencyCacheRoot string

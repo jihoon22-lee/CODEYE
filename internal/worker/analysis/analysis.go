@@ -65,7 +65,7 @@ type Job struct {
 	// GoModuleFacts are the digests of the offline module facts the worker
 	// recorded with the analysis inputs (govet.ModuleFacts), keyed by Go
 	// module directory. nil when the inputs were not recorded: a missing
-	// module then stays a failure (docs/ANALYZERS.md#받기를-끈-노드의-없는-모듈).
+	// module then stays a failure (docs/analyzers/dependencies.md#받기를-끈-노드의-없는-모듈).
 	GoModuleFacts    map[string]string
 	RunID, AttemptID string
 	Epoch            int64

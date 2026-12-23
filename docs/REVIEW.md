@@ -22,11 +22,11 @@
 
 ## 모델 입력의 비밀값 선별
 
-비밀정보 검사는 모든 대화보다 먼저 끝난다. 플랫폼은 그 결과로 모델에 가릴 줄과 값, 읽지 못할 파일을 정한다([`screen.go`](../internal/worker/sourceview/screen.go)). 검사 자체는 [분석기](ANALYZERS.md#gitleaks)에, 비밀정보 정책은 [보안](SECURITY.md)에 있다.
+비밀정보 검사는 모든 대화보다 먼저 끝난다. 플랫폼은 그 결과로 모델에 가릴 줄과 값, 읽지 못할 파일을 정한다([`screen.go`](../internal/worker/sourceview/screen.go)). 검사 자체는 [분석기](analyzers/structure.md#gitleaks)에, 비밀정보 정책은 [보안](SECURITY.md)에 있다.
 
 | 비밀정보 검사의 결과 | 처리 |
 |---|---|
-| 끝까지 읽었고, 읽은 파일을 증명함(`read_proof=marked_pieces`) | 찾은 줄을 가리고, 읽었다고 확인되지 않은 파일은 통째로 뺀다([A117](DECISIONS.md), [A251](DECISIONS.md#분석-단계)) |
+| 끝까지 읽었고, 읽은 파일을 증명함(`read_proof=marked_pieces`) | 찾은 줄을 가리고, 읽었다고 확인되지 않은 파일은 통째로 뺀다([A117](decisions/analyzers.md#분석기), [A251](decisions/stages.md#분석-단계)) |
 | 끝까지 읽음 | 찾은 파일을 뺀다 |
 | 일부만 읽음, 실패 | 읽은 데까지 찾은 파일을 뺀다. 단계 기록과 보고서에 `model_input_not_secret_screened`를 남긴다 |
 | 돌지 않음 | 빼는 파일이 없다. 같은 제약을 남긴다 |
@@ -100,12 +100,12 @@ PR 분석의 단계는 그 PR이 바꾼 파일과 줄을 받아 [볼 범위](EXE
   - 넘으면 `change_files_truncated`·`change_hunks_not_computed`·`change_removed_lines_not_kept`를 남긴다. 앞의 둘은 단계 기록과 보고서에도 옮긴다. 지운 줄은 모델에 주지 않으므로 셋째는 옮기지 않는다.
 - base·merge base를 얻지 못하면 실패가 아니다. 이유(`base_unavailable`, `merge_base_not_found`, `history_too_large`, `time_budget`, `diff_failed`)를 단 변경 내용 없음으로 스냅샷을 그대로 쓰고, 단계 기록의 `change`가 그 이유를 남긴다. "바뀐 것 없음"으로 바꾸지 않는다.
 - 결과는 스냅샷 옆의 `change-context.json`(digest 포함)이다. 스냅샷 manifest에 넣지 않으므로 소스 내용 digest(A97)는 그대로다. 고정 snapshot을 다시 쓰는 재시도는 이 파일을 읽고, 없거나 깨졌으면 `not_recorded`로 본다.
-- **merge base 쪽 비밀정보 검사**([A116](DECISIONS.md)).
+- **merge base 쪽 비밀정보 검사**([A116](decisions/execution.md#소스와-실행)).
   - 변경을 계산한 뒤 bare 저장소를 지우기 전에, 줄을 지운 파일(지운 파일·이진 파일이 아니고 원문을 남긴 지운 hunk가 있는 파일)의 merge base 쪽 파일 전체를 base 경로 그대로 scratch 트리에 쓰고 노드의 gitleaks로 검사한다.
   - head 검사와 같은 argv·CODEYE 설정·보고 템플릿이다.
   - 저장소의 `.gitleaksignore`는 적용하지 않고, gitleaks 기본 allowlist가 읽지 않는 경로는 검사하지 않은 것(`path_not_read`)이다.
   - gitleaks는 이진으로 보이는 파일처럼 자기 규칙으로 말없이 건너뛰는 파일이 있으므로, 검사마다 새 난수 표지를 모든 파일 끝에 덧붙이고 그 표지만 맞는 규칙을 설정에 더한다.
-  - 표지가 그 파일의 마지막 줄로 보고된 파일만 깨끗할 수 있고, 아니면 보고가 없어도 `path_not_read`다(읽음 표지, [ANALYZERS](ANALYZERS.md#gitleaks)).
+  - 표지가 그 파일의 마지막 줄로 보고된 파일만 깨끗할 수 있고, 아니면 보고가 없어도 `path_not_read`다(읽음 표지, [ANALYZERS](analyzers/structure.md#gitleaks)).
   - 자기 제한시간은 기본 1분이고 취득에 남은 시간의 절반 이하다.
   - 크기 한도는 base 글 합 64 MiB, 파일마다 스냅샷의 파일 상한, 보고 4 MiB다. base blob을 받는 양은 변경 계산과 같은 한도다.
   - 한도를 넘거나 gitleaks가 없거나 실패하면 그 파일은 검사하지 않은 것이고 취득은 그대로 끝난다.
@@ -113,36 +113,36 @@ PR 분석의 단계는 그 PR이 바꾼 파일과 줄을 받아 [볼 범위](EXE
     - 확인하지 못하면 취득이 `recovery_required`다.
   - gitleaks는 파일을 조각으로 읽고 조각 경계에 걸친 일치를 보고하지 않는다.
     - 그래서 표지를 더해 한 조각(100,000바이트)에 드는 base 파일(99,952바이트 이하)만 쓰고, 더 큰 파일은 `size_budget`이다.
-  - 시험한 판(8.30.x)이 아닌 gitleaks는 검사로 쓰지 않는다(한 조각에 드는 파일만 깨끗할 수 있다, [ANALYZERS](ANALYZERS.md#gitleaks)).
+  - 시험한 판(8.30.x)이 아닌 gitleaks는 검사로 쓰지 않는다(한 조각에 드는 파일만 깨끗할 수 있다, [ANALYZERS](analyzers/structure.md#gitleaks)).
   - 결과는 스냅샷 옆 `change-base-scan.json`에 남고 change digest에 묶인다. 값은 남기지 않는다.
     - 파일마다 `clean`, `flagged`(규칙과 base 줄), `not_scanned`(이유) 중 하나다.
   - 고정 재시도는 이 파일을 읽고, 없으면 모든 파일이 `not_recorded`다.
 
 ## 세션 호출
 
-단계의 대화 하나는 OpenCode 세션 하나다. 플랫폼은 한 세션에 메시지를 차례로 보내고, 메시지마다 OpenCode 프로세스를 하나 띄운다(`opencode.Config.OpenSession`, `Session.Send`, `Session.Close`). 메시지를 언제 더 보내고 언제 끝내는지는 [단계 하나의 순서](EXECUTION.md#단계-하나의-순서)와 [단계의 상한](EXECUTION.md#단계의-상한)이 정한다. [코드](../internal/worker/opencode/session.go) · [A182](DECISIONS.md)
+단계의 대화 하나는 OpenCode 세션 하나다. 플랫폼은 한 세션에 메시지를 차례로 보내고, 메시지마다 OpenCode 프로세스를 하나 띄운다(`opencode.Config.OpenSession`, `Session.Send`, `Session.Close`). 메시지를 언제 더 보내고 언제 끝내는지는 [단계 하나의 순서](EXECUTION.md#단계-하나의-순서)와 [단계의 상한](EXECUTION.md#단계의-상한)이 정한다. [코드](../internal/worker/opencode/session.go) · [A182](decisions/models.md#모델-연결과-호출)
 
 - **프로세스.** 첫 메시지는 `run --standalone … --title "CODEYE stage"`, 다음 메시지는 `run --standalone … --session ID`다. ID는 첫 메시지의 출력이 알려 준 것이다. 메시지의 글은 표준 입력으로 그대로 보내며 1 MiB까지다.
   - 메시지마다 먼저 `--version`을 실행한다. 2.x가 아니면 `session_opencode_unsupported`로 끝나고 모델을 부르지 않는다. 대화 중에 실행 파일의 판이 바뀌면 `session_opencode_changed`로 끝난다.
   - 키 파일과 설정 파일은 메시지마다 다시 읽는다. 바꾼 키는 다음 메시지부터 쓰인다.
 - **저장.** 세션은 attempt scratch 아래 자기 디렉터리(`session-*`)를 갖는다. 플랫폼이 키를 넘기는 호출은 세션 저장소를 그 안의 `data`에 두고, 서비스 계정의 OpenCode 로그인을 쓰는 호출은 그 로그인의 저장소에 둔다. `Close`가 디렉터리를 지우고, 지우지 못했으면 단계가 `recovery_required`로 끝난다.
 - **도구.** 메시지가 도는 동안 플랫폼의 [도구 서버](EXECUTION.md#명령-도구)가 `127.0.0.1`에서 열려 있다. OpenCode에는 서버의 주소와 일회용 token만 주고, 이름이 `codeye_`로 시작하는 도구만 허용한다.
-  - 다른 도구를 부르거나 권한을 묻는 이벤트가 나오면 `policy_blocked`다. 메시지가 제한시간, 단계 제한, 출력 상한, 0이 아닌 종료 코드로 끝났어도 같다([A197](DECISIONS.md)). 그 대화의 기록은 버리고 다시 묻지 않는다.
+  - 다른 도구를 부르거나 권한을 묻는 이벤트가 나오면 `policy_blocked`다. 메시지가 제한시간, 단계 제한, 출력 상한, 0이 아닌 종료 코드로 끝났어도 같다([A197](decisions/models.md#모델-연결과-호출)). 그 대화의 기록은 버리고 다시 묻지 않는다.
   - 공급자의 오류 이벤트가 그 요청보다 먼저 왔으면 공급자 실패가 이유다. 취소와 정리 미확인도 자기 이유를 지킨다.
   - OpenCode가 도구 목록을 한 번도 묻지 않고 끝나면 `exploration_unavailable`이다.
 - **답.** `stop`으로 끝난 마지막 단계의 글이 답이고 512 KiB까지 받는다. 맨 앞의 `[THINK]…[/THINK]`나 `<think>…</think>` 한 덩어리는 뗀다. 남은 글이 없으면 `model_answer_empty`다. 답은 상태를 정하지 않는다. 단계의 결과는 모델이 도구로 남긴 기록에서만 나온다.
 - **끝낸 모델.** 모델이 `finish`로 끝냈다고 했는데 프로세스가 1분 안에 멈추지 않으면 플랫폼이 끝낸다. 한 일은 그대로 받는다.
 - **이어 보내기.** 제한시간이나 공급자 실패로 끝난 메시지 뒤에도 같은 세션에 다음 메시지를 보낼 수 있다. 프로세스는 돌았는데 세션 이름을 알리지 않았으면 이어 갈 수 없어 `session_lost`다. 정리를 확인하지 못했으면 `recovery_required`다.
 - **제한시간.** 메시지의 제한시간은 대화에 남은 시간이다. 메시지 하나는 2시간을 넘지 않는다.
-- **단계 제한.** 완성된 이벤트 줄이 5분(`SessionStepLimit`) 동안 하나도 오지 않으면 메시지를 끊고 `model_step_timeout`으로 남긴다([A190](DECISIONS.md)). 한 단계 안에서 끝없이 도는 모델을 전체 제한시간까지 기다리지 않기 위해서다.
+- **단계 제한.** 완성된 이벤트 줄이 5분(`SessionStepLimit`) 동안 하나도 오지 않으면 메시지를 끊고 `model_step_timeout`으로 남긴다([A190](decisions/models.md#모델-연결과-호출)). 한 단계 안에서 끝없이 도는 모델을 전체 제한시간까지 기다리지 않기 위해서다.
   - 단계를 하나도 끝내지 못하고 이렇게 끊긴 메시지가 한 분석에서 네 번 이어지면 그 모델을 분석이 끝날 때까지 부르지 않는다. 뒤의 메시지는 OpenCode를 띄우지 않고 같은 이유로 끝난다.
-- **출력 상한.** 공급자가 출력 상한에서 멈춘 메시지는 `model_step_output_cap`이다([A196](DECISIONS.md)). 멈춘 단계가 비어 있고 OpenCode가 이어 물어 보통으로 끝났으면 그 답을 받는다. 상한은 플랫폼이 정하지 않는다. 모델 자신의 한도나 OpenCode 설정 파일이 적은 한도가 실린다.
+- **출력 상한.** 공급자가 출력 상한에서 멈춘 메시지는 `model_step_output_cap`이다([A196](decisions/models.md#모델-연결과-호출)). 멈춘 단계가 비어 있고 OpenCode가 이어 물어 보통으로 끝났으면 그 답을 받는다. 상한은 플랫폼이 정하지 않는다. 모델 자신의 한도나 OpenCode 설정 파일이 적은 한도가 실린다.
 - **요약.** 대화가 길어 OpenCode가 스스로 요약할 때도 플랫폼 도구만 보인다(`TestLiveSessionCompactionOffersNoTool`).
 - **취소.** 취소와 제한시간은 프로세스 트리가 끝났는지까지 확인한다. 이미 보낸 요청의 추론은 취소 뒤에도 공급자가 청구할 수 있다.
 
 ### 공급자가 계속 실패할 때
 
-공급자가 오류를 주면 OpenCode는 스스로 다시 시도하고, 그때마다 표준 출력에 `retry` 이벤트로 HTTP 상태, 오류 종류, 다음 시도 시각을 알린다. 간격이 길면 제한시간을 다 쓴다. 그래서 플랫폼은 메시지가 도는 동안 이 이벤트를 읽어, 답이 올 것 같지 않으면 메시지를 먼저 끝낸다([코드](../internal/worker/opencode/provider_failure.go), [A136](DECISIONS.md)).
+공급자가 오류를 주면 OpenCode는 스스로 다시 시도하고, 그때마다 표준 출력에 `retry` 이벤트로 HTTP 상태, 오류 종류, 다음 시도 시각을 알린다. 간격이 길면 제한시간을 다 쓴다. 그래서 플랫폼은 메시지가 도는 동안 이 이벤트를 읽어, 답이 올 것 같지 않으면 메시지를 먼저 끝낸다([코드](../internal/worker/opencode/provider_failure.go), [A136](decisions/models.md#모델-연결과-호출)).
 
 | 알림 | 끝내는 때 | 이유 |
 |---|---|---|
@@ -206,7 +206,7 @@ PR 분석의 단계는 그 PR이 바꾼 파일과 줄을 받아 [볼 범위](EXE
 
 모델은 서비스 머신의 OpenCode CLI로만 부른다([`client.go`](../internal/worker/opencode/client.go), [`executor/opencode.go`](../internal/worker/executor/opencode.go)). 실행 규칙(argv, 제한시간, 프로세스 트리 정리)은 [실행](EXECUTION.md#native-실행기)을 따른다. 따로 떠 있는 OpenCode 서버에는 붙지 않는다.
 
-- **버전.** 대화에는 2.x가 필요하다. 시험한 릴리스는 2.4.5와 2.6.3이다(`opencode.TestedVersions`, [A120](DECISIONS.md)). 실제 호출이 통과한 릴리스만 이 목록에 더한다. 목록에 없는 2.x도 실행하고 `opencode_version_untested`를 남긴다.
+- **버전.** 대화에는 2.x가 필요하다. 시험한 릴리스는 2.4.5와 2.6.3이다(`opencode.TestedVersions`, [A120](decisions/models.md#모델-연결과-호출)). 실제 호출이 통과한 릴리스만 이 목록에 더한다. 목록에 없는 2.x도 실행하고 `opencode_version_untested`를 남긴다.
   - `--version` 확인은 30초 안에 끝나야 한다. 넘으면 `opencode_version_timeout`이다. 릴리스 형식이 아닌 답은 `opencode_version_unsupported`다.
   - 서비스는 검사한 실행 파일의 사본을 쓴다([OpenCode 판 고정](OPERATIONS.md#opencode-판-고정)). 자동 갱신은 끈다.
 - **설정.** 플랫폼이 만든 설정(`OPENCODE_CONFIG_CONTENT`)만 준다. 고른 공급자 하나, `permission: deny`, 모든 도구 `false`에 `codeye_*`만 `true`이고, share·snapshot·autoupdate·LSP·formatter·plugin을 끈다. 프로젝트 설정, 외부 skill, 모델 목록 조회는 환경변수로 끈다.
@@ -272,13 +272,13 @@ PR 분석의 단계는 그 PR이 바꾼 파일과 줄을 받아 [볼 범위](EXE
 
 - **오프라인 모드.** 운영자가 적은 주소(설정 파일의 `options.baseURL`, 키 파일의 `base_url`)로만 부르고, 환경변수의 키를 저장하지 않는다([오프라인 모드](OPERATIONS.md#오프라인-모드)).
 - **CA.** `ca_bundle`이 있으면 OpenCode에 `NODE_EXTRA_CA_CERTS` 등으로 준다.
-- **더 쓰지 않는 설정.** 다음은 한 릴리스 동안 읽고 무시한다. 남아 있으면 `codeye doctor`와 시작할 때의 글이 이름을 한 줄로 알린다([A241](DECISIONS.md#분석-단계)).
+- **더 쓰지 않는 설정.** 다음은 읽고 무시한다. 남아 있으면 `codeye doctor`와 시작할 때의 글이 이름을 한 줄로 알린다([A241](decisions/stages.md#분석-단계)).
   - `agent.model`의 `relay_file`, `roles`, `explore`, `explore_budget`, `investigation_split`, `investigation_perspectives`, `repository_map`, `review_supplements`, `review_path`, `recheck_static_off`, `review_max_calls`, `review_parallel`, `review_request_bytes`, `review_output_tokens`. 같은 뜻의 `codeye agent` 플래그도 같다.
   - `relay_file`로만 모델에 닿던 설정은 모델 없이 시작하고, 무엇을 정해야 하는지 말한다. 다른 키로 대신 부르지 않는다.
 
 ### OpenCode 로그인 방식
 
-`agent.model.opencode_login`은 대화가 모델 인증정보를 얻는 길을 정한다([A129](DECISIONS.md)). OpenCode에 OAuth·SSO·구독으로 로그인한 계정을 그대로 쓸 수 있다.
+`agent.model.opencode_login`은 대화가 모델 인증정보를 얻는 길을 정한다([A129](decisions/models.md#모델-연결과-호출)). OpenCode에 OAuth·SSO·구독으로 로그인한 계정을 그대로 쓸 수 있다.
 
 | 값 | 인증정보 | OpenCode의 환경 |
 |---|---|---|
@@ -302,7 +302,7 @@ PR 분석의 단계는 그 PR이 바꾼 파일과 줄을 받아 [볼 범위](EXE
 
 ### 설정 파일의 등록 모델
 
-OpenCode 설정 파일에 등록된 모델을 고른다. 1.x 형식(`provider`)과 2.x 형식(`providers`)의 JSON·JSONC를 모두 읽는다([A122](DECISIONS.md)). 읽는 것은 연결에 필요한 항목뿐이다. 파일의 `mcp`, `lsp`, 플러그인, 에이전트, 명령, 권한, `capabilities.tools`는 읽지 않아 대화에 닿지 않는다.
+OpenCode 설정 파일에 등록된 모델을 고른다. 1.x 형식(`provider`)과 2.x 형식(`providers`)의 JSON·JSONC를 모두 읽는다([A122](decisions/models.md#모델-연결과-호출)). 읽는 것은 연결에 필요한 항목뿐이다. 파일의 `mcp`, `lsp`, 플러그인, 에이전트, 명령, 권한, `capabilities.tools`는 읽지 않아 대화에 닿지 않는다.
 
 | 2.x 항목 | 대화에 주는 것 |
 |---|---|

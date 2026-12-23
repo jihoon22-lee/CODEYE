@@ -10,7 +10,7 @@
 //     and a bounded rejection-reason check on JS without a tsconfig.json.
 //     A missing dependency makes type information incomplete; the run then
 //     fails with the gap recorded and withholds every type-aware diagnostic
-//     (measured: they follow from the missing types, docs/ANALYZERS.md#의존성-공백).
+//     (measured: they follow from the missing types, docs/analyzers/javascript.md#의존성-공백).
 //
 // Both run the operator's eslint entry script through the shared node
 // toolchain with a CODEYE-managed configuration in task scratch,
@@ -379,7 +379,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 			watched = append(watched, f.Path)
 		}
 		// typescript-eslint reads the same chain as tsc: write options and
-		// host paths are refused before ESLint runs (docs/ANALYZERS.md#저장소-코드와-tsconfig-검사).
+		// host paths are refused before ESLint runs (docs/analyzers/javascript.md#저장소-코드와-tsconfig-검사).
 		// The node_modules this attempt's deps.javascript task installed
 		// are the module's dependency code; any other is not.
 		trees, lim, prepared := jsts.PreparedTrees(job, mod.Dir)

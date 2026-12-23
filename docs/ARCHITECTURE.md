@@ -359,7 +359,7 @@ lease·만료·정리 보고의 프로토콜은 [실행](EXECUTION.md)에 있다
 
 ### 프로젝트 환경 준비
 
-Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 받기와 기존 테스트 실행을 제공한다. C/C++는 저장소 코드 실행 허가가 있을 때 CMake configure로 compile DB를 만드는 `compile-db` 작업([compile DB 생성](ANALYZERS.md#compile-db-생성))만 있다. C/C++ 의존성 받기와 target을 build하는 단계는 설계 계약이다. [의존성 준비](#의존성-준비) · [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
+Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 받기와 기존 테스트 실행을 제공한다. C/C++는 저장소 코드 실행 허가가 있을 때 CMake configure로 compile DB를 만드는 `compile-db` 작업([compile DB 생성](analyzers/c-cpp.md#compile-db-생성))만 있다. C/C++ 의존성 받기와 target을 build하는 단계는 설계 계약이다. [의존성 준비](#의존성-준비) · [기존 테스트 실행](EXECUTION.md#기존-테스트-실행)
 
 - 프로젝트 요구 환경, 확보한 환경, 차이, 분석 영향을 따로 저장한다. 모노레포는 모듈별로 다른 언어·버전을 허용한다. 같은 프로젝트의 두 버전 환경을 전역 PATH 수정으로 충돌시키지 않는다.
 - 버전 선택 우선순위는 명시된 프로젝트 제약 → lockfile → 검출된 호환 런타임 → 운영자 카탈로그다. 적합한 버전이 없으면 임의 최신 버전으로 바꾸지 않는다. 버전이 맞지 않아도 가능한 텍스트 검사는 계속하되 의미 분석·테스트의 유효 범위를 표시한다.
@@ -461,7 +461,7 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 - Go, Rust, 버전이 고정된 Python은 공유 캐시에 둔다.
 - JS/TS 실행 사본의 `node_modules`와 고정되지 않은 Python 트리는 이번 attempt에 설치한다.
 
-[`internal/worker/deps`](../internal/worker/deps/deps.go)가 계획·실행하고 [`depdoc`](../internal/worker/deps/depdoc/depdoc.go)가 기록을 검증한다. 생태계별 받는 방법과 한계는 분석기 문서의 [의존성 준비](ANALYZERS.md#의존성-준비) 장에 있다.
+[`internal/worker/deps`](../internal/worker/deps/deps.go)가 계획·실행하고 [`depdoc`](../internal/worker/deps/depdoc/depdoc.go)가 기록을 검증한다. 생태계별 받는 방법과 한계는 분석기 문서의 [의존성 준비](analyzers/dependencies.md#의존성-준비-1) 장에 있다.
 
 ### 선택과 계획
 
@@ -474,7 +474,7 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 
 ### 실행
 
-- 받기는 executor(argv·cwd·환경변수·제한시간)로 실행한다. 위치는 실행 사본의 모듈 디렉터리이고, Python은 task의 빈 작업 디렉터리다. 원본 경로와 snapshot에서는 실행하지 않고 둘 다 보호 root다. Java만 받는 도구를 실행하지 않고 워커가 snapshot의 POM을 읽어 저장소에서 직접 내려받는다(결정 [A151](DECISIONS.md)).
+- 받기는 executor(argv·cwd·환경변수·제한시간)로 실행한다. 위치는 실행 사본의 모듈 디렉터리이고, Python은 task의 빈 작업 디렉터리다. 원본 경로와 snapshot에서는 실행하지 않고 둘 다 보호 root다. Java만 받는 도구를 실행하지 않고 워커가 snapshot의 POM을 읽어 저장소에서 직접 내려받는다(결정 [A151](decisions/analyzers.md#분석기)).
 - 받은 의존성은 노드 캐시(`--dependency-cache-dir`, 기본 에이전트 `<state-dir>/cache/deps`, `codeye up`은 `state_dir/cache/deps`)에 둔다. `codeye up`의 위치는 에이전트 디렉터리 밖이라 에이전트가 다시 등록돼도 남는다. 생태계별 하위 디렉터리를 run과 attempt가 공유한다. attempt별 파일(사본 manifest, 실행 로그, 기록)은 `<scratch>/deps/<key>/` 아래에 있고 attempt scratch와 함께 지워진다.
 - 레지스트리는 argv·환경변수로 정한다. executor는 네트워크를 막거나 허용 목록으로 제한하지 않는다. 받는 도구가 다른 주소로 접속하지 않는다는 것은 도구 설정에 기대며 플랫폼이 강제하지 않는다.
 - 저장소 코드(빌드 스크립트·lifecycle script)를 실행하지 않는다. 그런 실행은 별도 선택 `run_build_scripts`의 몫이다([분석기](ANALYZERS.md#저장소-코드-실행-허가)). `deps.rust`는 cargo가 저장소 Cargo 설정을 읽고, 받은 crate를 쓰는 cargo check·clippy가 build script를 실행하므로 그 허가가 있을 때만 받는다. JS/TS 설치는 lifecycle script를 끄고 실행하므로 허가와 무관하다.
@@ -506,7 +506,7 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 | 그 밖의 실패 | `failed`(받는 도구가 없으면 `unsupported`/`package_manager_not_configured`) | `failed` |
 
 - 공통 사유: `registry_unreachable`, `toolchain_unavailable`, `package_manager_not_configured`, `timeout`, `cancelled`, `download_limit_exceeded`, `dependency_budget_exhausted`, `dependency_cache_full`, `dependency_fetch_failed`, `dependency_record_failed`, `cleanup_uncertain`, `output_truncated`.
-- 생태계별 사유는 분석기 문서의 [Go](ANALYZERS.md#go-의존성-받기), [Rust](ANALYZERS.md#rust-의존성-받기), [JS/TS](ANALYZERS.md#jsts-의존성-받기), [Python](ANALYZERS.md#python-의존성-받기), [Java](ANALYZERS.md#java-의존성-받기) 절에 있다.
+- 생태계별 사유는 분석기 문서의 [Go](analyzers/dependencies.md#go-의존성-받기), [Rust](analyzers/dependencies.md#rust-의존성-받기), [JS/TS](analyzers/dependencies.md#jsts-의존성-받기), [Python](analyzers/dependencies.md#python-의존성-받기), [Java](analyzers/dependencies.md#java-의존성-받기) 절에 있다.
 - 받을 것이 없는 사유는 [진행 단계 판정](#진행-단계-판정)에서 성공과 같이 다룬다. 환경 단계를 낮추지 않는다.
 - 실행이 깨끗하게 끝나지 않은 성공은 워커가 받지 않는다.
 
@@ -595,7 +595,7 @@ task key와 단계의 대응. `review.*`는 이전 방식의 분석이 남긴 ta
 
 ### 끝난 단계의 결과와 지금 대화
 
-단계는 작업 상태와 별도로 두 값을 가진다([A219](DECISIONS.md#분석-단계)).
+단계는 작업 상태와 별도로 두 값을 가진다([A219](decisions/stages.md#분석-단계)).
 
 - **결과(`record_status`).** 워커가 `stage.<단계>` 작업을 끝낼 때 단계 기록의 상태를 `task_status`에 함께 보낸다. 서버는 그 이벤트의 값을 읽고, 그 단계의 작업이 모두 끝난 뒤에만 준다. `summary`는 보고서를 게시한 뒤에 준다. 작업이 실패했거나 워커가 결과를 받아들이지 않은 단계에는 없다.
 - **지금 대화(`conversation`).** 대화를 여럿 여는 단계는 대화를 시작할 때마다 번호와 전체 수를 `task_progress`로 보낸다. 서버는 진행 중인 단계의 마지막 값만 준다. 이전 attempt의 값은 쓰지 않는다.
@@ -652,19 +652,19 @@ task key와 단계의 대응. `review.*`는 이전 방식의 분석이 남긴 ta
 | [0014](../migrations/sql/0014_shared_service.sql) | `source_root_everyone`, `service_settings` | 모든 사용자에게 연 폴더와 관리자가 정하는 서비스 설정 |
 | [0015](../migrations/sql/0015_email_accounts.sql) | `users.email`(정규형·고유, 한 번 정하면 불변), 비밀번호 사용 계정의 식별자 제약 | 기존 사용자 행과 프로젝트 소유권을 유지하고 이메일 계정이 같은 비밀번호·세션·감사 구조를 쓴다. |
 | [0016](../migrations/sql/0016_github_webhooks.sql) | `github_webhook_deliveries` | 서명을 확인한 저장소 웹훅의 중복 방지, 후속 처리 lease·상태, 그 전달이 만든 run 참조. |
-| [0017](../migrations/sql/0017_project_lifecycle.sql) | `projects.archived_at`, `runs_project_created_idx`, 불변 표 trigger의 프로젝트 삭제 예외, `audit_events.project_id` 외래키 제거, 감사 action `project.renamed`·`project.archived`·`project.unarchived`·`project.deleted` | 프로젝트 보관(되돌릴 수 있음)과 영구 삭제, 실행 기록 keyset. 기존 행은 바꾸지 않는다(모두 보관하지 않은 상태로 읽힌다). [A83](DECISIONS.md) |
+| [0017](../migrations/sql/0017_project_lifecycle.sql) | `projects.archived_at`, `runs_project_created_idx`, 불변 표 trigger의 프로젝트 삭제 예외, `audit_events.project_id` 외래키 제거, 감사 action `project.renamed`·`project.archived`·`project.unarchived`·`project.deleted` | 프로젝트 보관(되돌릴 수 있음)과 영구 삭제, 실행 기록 keyset. 기존 행은 바꾸지 않는다(모두 보관하지 않은 상태로 읽힌다). [A83](decisions/accounts.md#계정과-권한) |
 | [0018](../migrations/sql/0018_finding_issues.sql) | `finding_issues` | 발견 식별마다 GitHub 이슈 하나 |
 | [0019](../migrations/sql/0019_account_recovery_and_github_checks.sql) | `github_credential_checks`, `users.disabled_at`의 되돌리기 허용 | 비활성 사용자를 다시 쓰게 하는 것과 플랫폼 인증정보의 마지막 확인 결과 |
-| [0020](../migrations/sql/0020_skip_unchanged_scheduled_runs.sql) | run 상태 `skipped`, `attempts`의 입력 digest와 생략 결정 | 입력이 같은 예약 실행의 생략. [A97](DECISIONS.md) |
-| [0021](../migrations/sql/0021_background_delete_and_retention.sql) | `projects.deleted_at`을 되돌리지 못하게 하는 trigger, `project_deletions`·`project_deletion_files`(백그라운드 삭제의 상태와 지울 파일), `retention_sweeps`·`retention_files`(보존 정리의 결과와 지울 파일), 감사 action `project.deletion_requested`·`project.deletion_retried` | 삭제 작업은 DB 행이 상태의 전부라 재시작해도 잇고 controller가 둘이어도 한 곳에서만 진행한다. 기존 행은 바꾸지 않는다. [A98](DECISIONS.md) |
-| [0022](../migrations/sql/0022_pull_request_line_comments.sql) | `pull_request_inline_comments`, `pull_request_comments`의 줄 댓글 결과 | PR 변경 줄에 단 댓글. [A104](DECISIONS.md) |
-| [0023](../migrations/sql/0023_operator_recoveries.sql) | `attempt_operator_recoveries` | 운영자의 정리 확인과 노드의 답. [A110](DECISIONS.md) |
-| [0024](../migrations/sql/0024_personal_git_credentials.sql) | `user_git_credentials`, `user_git_credential_attempts` | 사용자가 등록한 호스트별 개인 토큰의 메타데이터. 토큰 값은 없다. [A128](DECISIONS.md) |
-| [0025](../migrations/sql/0025_attempt_cleanup_notes.sql) | `attempts.cleanup_notes` | 노드가 정리를 확인하지 못한 까닭. [A139](DECISIONS.md) |
-| [0026](../migrations/sql/0026_attempt_completion_outcome.sql) | `attempts.completion_outcome` | 노드가 완료 보고에 적은 결과. [A140](DECISIONS.md) |
-| [0027](../migrations/sql/0027_analysis_stages.sql) | `tasks.stage`의 단계 일곱 | 열세 단계의 나머지 이름. [A203](DECISIONS.md) |
-| [0028](../migrations/sql/0028_project_checklists.sql) | `project_checklists`(점검 목록과 실행 방법의 판. 만든 분석이나 사람, 마지막으로 훑은 분석과 그 스냅샷), `runs.checklist_revision`·`checklist_user_revision`(실행이 시작한 판), 감사 action `project.checklist_saved` | 판의 내용과 만든 것은 바뀌지 않고 마지막으로 훑은 분석만 바뀐다. 최신 판과 그 앞 20판, 끝나지 않은 실행이 시작한 판을 남긴다. 기존 행은 바꾸지 않는다. [A221](DECISIONS.md#분석-단계) |
-| [0029](../migrations/sql/0029_staged_schedules.sql) | `schedules.run_request`의 분석 방식 이름 | 지우지 않은 예약의 이전 이름 `deep-review`·`with-tests`·`focused`를 `stages`로 바꾼다. 범위와 다른 값, 예약 이력, run, 보고서는 바꾸지 않는다. [A235](DECISIONS.md#분석-단계) |
+| [0020](../migrations/sql/0020_skip_unchanged_scheduled_runs.sql) | run 상태 `skipped`, `attempts`의 입력 digest와 생략 결정 | 입력이 같은 예약 실행의 생략. [A97](decisions/execution.md#소스와-실행) |
+| [0021](../migrations/sql/0021_background_delete_and_retention.sql) | `projects.deleted_at`을 되돌리지 못하게 하는 trigger, `project_deletions`·`project_deletion_files`(백그라운드 삭제의 상태와 지울 파일), `retention_sweeps`·`retention_files`(보존 정리의 결과와 지울 파일), 감사 action `project.deletion_requested`·`project.deletion_retried` | 삭제 작업은 DB 행이 상태의 전부라 재시작해도 잇고 controller가 둘이어도 한 곳에서만 진행한다. 기존 행은 바꾸지 않는다. [A98](decisions/accounts.md#계정과-권한) |
+| [0022](../migrations/sql/0022_pull_request_line_comments.sql) | `pull_request_inline_comments`, `pull_request_comments`의 줄 댓글 결과 | PR 변경 줄에 단 댓글. [A104](decisions/accounts.md#계정과-권한) |
+| [0023](../migrations/sql/0023_operator_recoveries.sql) | `attempt_operator_recoveries` | 운영자의 정리 확인과 노드의 답. [A110](decisions/accounts.md#계정과-권한) |
+| [0024](../migrations/sql/0024_personal_git_credentials.sql) | `user_git_credentials`, `user_git_credential_attempts` | 사용자가 등록한 호스트별 개인 토큰의 메타데이터. 토큰 값은 없다. [A128](decisions/accounts.md#계정과-권한) |
+| [0025](../migrations/sql/0025_attempt_cleanup_notes.sql) | `attempts.cleanup_notes` | 노드가 정리를 확인하지 못한 까닭. [A139](decisions/operations.md#여러-노드와-운영-수용) |
+| [0026](../migrations/sql/0026_attempt_completion_outcome.sql) | `attempts.completion_outcome` | 노드가 완료 보고에 적은 결과. [A140](decisions/operations.md#여러-노드와-운영-수용) |
+| [0027](../migrations/sql/0027_analysis_stages.sql) | `tasks.stage`의 단계 일곱 | 열세 단계의 나머지 이름. [A203](decisions/stages.md#분석-단계) |
+| [0028](../migrations/sql/0028_project_checklists.sql) | `project_checklists`(점검 목록과 실행 방법의 판. 만든 분석이나 사람, 마지막으로 훑은 분석과 그 스냅샷), `runs.checklist_revision`·`checklist_user_revision`(실행이 시작한 판), 감사 action `project.checklist_saved` | 판의 내용과 만든 것은 바뀌지 않고 마지막으로 훑은 분석만 바뀐다. 최신 판과 그 앞 20판, 끝나지 않은 실행이 시작한 판을 남긴다. 기존 행은 바꾸지 않는다. [A221](decisions/stages.md#분석-단계) |
+| [0029](../migrations/sql/0029_staged_schedules.sql) | `schedules.run_request`의 분석 방식 이름 | 지우지 않은 예약의 이전 이름 `deep-review`·`with-tests`·`focused`를 `stages`로 바꾼다. 범위와 다른 값, 예약 이력, run, 보고서는 바꾸지 않는다. [A235](decisions/stages.md#분석-단계) |
 
 migration 이력은 `codeye_schema_migrations(version, name, checksum, applied_at)`다. 0006~0010은 기존 행을 바꾸지 않는다(0010은 새 열의 기본값만 채운다). 0011은 쓰지 않은 로그인 링크를 끝내고 로그인 제한 카운터를 버린다.
 

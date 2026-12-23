@@ -23,7 +23,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
-// JS/TS reasons (docs/ANALYZERS.md#jsts-의존성-받기).
+// JS/TS reasons (docs/analyzers/dependencies.md#jsts-의존성-받기).
 const (
 	ReasonLockfileFormatUnsupported  = "lockfile_format_unsupported"
 	ReasonLockfileVersionUnsupported = "lockfile_version_unsupported"

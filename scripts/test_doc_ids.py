@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -200,6 +201,57 @@ class DocIdTests(unittest.TestCase):
 
     def test_repository_passes(self):
         self.assertGreater(docs.check_doc_ids(), 600)
+
+
+BODY = """# 기반의 결정
+
+## 저장과 API
+
+**A14 — 저장 `불변조건`.** (2026-11-18) 정한다.
+
+**A9 — 앞의 것.** (2026-11-17) 정한다.
+"""
+OTHER = "# 다른 결정\n\n## 분석기\n\n**A20 — 도구를 고른다.** (2026-11-19) 정한다.\n"
+FILES = {"decisions/base.md": BODY, "decisions/tools.md": OTHER}
+INDEX = """## 번호 찾아보기
+
+| 번호 | 정한 것 |
+|---|---|
+| [A9](decisions/base.md#저장과-api) | 앞의 것 |
+| [A14](decisions/base.md#저장과-api) | 저장 `불변조건` |
+| [A20](decisions/tools.md#분석기) | 도구를 고른다 |
+"""
+
+
+class DecisionIndexTests(unittest.TestCase):
+    def test_every_decision_has_its_row(self):
+        docs.check_decision_index(INDEX, FILES)
+
+    def test_a_row_that_does_not_follow_the_decisions_fails(self):
+        rows = INDEX.splitlines(keepends=True)
+        for name, index in {
+            "missing": "".join(rows[:-1]),
+            "of no decision": INDEX + "| [A21](decisions/tools.md#분석기) | 없는 결정 |\n",
+            "another file": INDEX.replace("decisions/tools.md", "decisions/base.md"),
+            "another title": INDEX.replace("도구를 고른다", "도구를 버린다"),
+            "out of order": "".join(rows[:4] + [rows[5], rows[4], rows[6]]),
+        }.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                docs.check_decision_index(index, FILES)
+
+    def test_repository_passes(self):
+        docs.check_decision_index()
+
+
+class DocumentSizeTests(unittest.TestCase):
+    def test_a_document_too_large_for_github_fails(self):
+        with tempfile.TemporaryDirectory(dir=docs.ROOT) as directory:
+            page = Path(directory) / "page.md"
+            page.write_bytes(b"a" * docs.MAX_MARKDOWN_BYTES)
+            docs.check_doc_sizes([page])
+            page.write_bytes(b"a" * (docs.MAX_MARKDOWN_BYTES + 1))
+            with self.assertRaises(ValueError):
+                docs.check_doc_sizes([page])
 
 
 if __name__ == "__main__":

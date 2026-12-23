@@ -49,7 +49,8 @@ SUMS = "SHA256SUMS"
 # User-facing documentation and examples, kept in their repository layout.
 DOCS = ["CHANGELOG.md", "docs/ANALYZERS.md", "docs/API.md", "docs/ARCHITECTURE.md", "docs/EXECUTION.md",
         "docs/GITHUB.md", "docs/GUIDE.md", "docs/OPERATIONS.md", "docs/REPORT.md",
-        "docs/REQUIREMENTS.md", "docs/REVIEW.md", "docs/SECURITY.md"]
+        "docs/REQUIREMENTS.md", "docs/REVIEW.md", "docs/SECURITY.md",
+        *sorted(p.relative_to(ROOT).as_posix() for d in ("docs/analyzers", "docs/changelog") for p in (ROOT / d).glob("*.md"))]
 EXAMPLES = ["examples/config-offline.json"]
 INSTALL_TEMPLATE = ROOT / "scripts" / "offline_pack_install.md"
 SOURCE_URL = "https://github.com/jihoon22-lee/CODEYE"

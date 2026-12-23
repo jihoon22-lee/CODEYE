@@ -19,7 +19,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
-// Offline module facts (docs/ANALYZERS.md#받기를-끈-노드의-없는-모듈, A112).
+// Offline module facts (docs/analyzers/dependencies.md#받기를-끈-노드의-없는-모듈, A112).
 //
 // The Go analyzers run with GOPROXY=off. When the job does not fetch
 // dependencies they read the operator's module cache (or an empty one), and

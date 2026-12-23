@@ -24,7 +24,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/javaproject"
 )
 
-// Java reasons and limitations (docs/ANALYZERS.md#java-의존성-받기).
+// Java reasons and limitations (docs/analyzers/dependencies.md#java-의존성-받기).
 const (
 	// A classpath dependency has no exact version here: a version range, a
 	// SNAPSHOT outside the snapshot, system scope, a value left as ${...}.

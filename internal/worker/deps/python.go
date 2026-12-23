@@ -29,7 +29,7 @@ import (
 // and --uv.
 var PythonManagers = []string{"python", "uv"}
 
-// Python reasons (docs/ANALYZERS.md#python-의존성-받기).
+// Python reasons (docs/analyzers/dependencies.md#python-의존성-받기).
 const (
 	ReasonPyDynamicDependencies   = "dynamic_dependencies_not_read"
 	ReasonPyNoBinaryDistribution  = "no_binary_distribution"

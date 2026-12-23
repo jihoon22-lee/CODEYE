@@ -253,7 +253,7 @@ func StripWorkspace(p, moduleDir string, roots []string) (string, bool) {
 // module directory to the filesystem root. Module resolution of tsc and of
 // typescript-eslint walks these directories; one outside the snapshot would
 // silently feed dependency code from another location into the analysis,
-// so the adapters refuse to run (docs/ANALYZERS.md#저장소-코드와-tsconfig-검사).
+// so the adapters refuse to run (docs/analyzers/javascript.md#저장소-코드와-tsconfig-검사).
 func ForeignNodeModules(workspace, moduleDir string) bool {
 	d := filepath.Join(workspace, filepath.FromSlash(moduleDir))
 	for {

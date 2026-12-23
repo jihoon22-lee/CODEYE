@@ -17,7 +17,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
-// Rust reasons (docs/ANALYZERS.md#rust-의존성-받기).
+// Rust reasons (docs/analyzers/dependencies.md#rust-의존성-받기).
 const (
 	ReasonLockfileOutdated   = "lockfile_outdated"
 	ReasonDependencyNotFound = "dependency_not_found"

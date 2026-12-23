@@ -23,7 +23,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
-// Read check of the head scan (A117, docs/ANALYZERS.md#gitleaks). The
+// Read check of the head scan (A117, docs/analyzers/structure.md#gitleaks). The
 // ordinary scans read the workspace copy as gitleaks walks it. gitleaks
 // neither reports a match across the cut between two pieces of a file
 // (sources/file.go and common.go of 8.30.1: a read of 100,000 bytes, then
@@ -59,7 +59,7 @@ const (
 	// pieceOverlap is the least overlap of consecutive pieces: every
 	// multi-line rule of the configuration with a bounded length matches at
 	// most 1,213 bytes; private-key blocks of RSA 16,384 bits are about
-	// 12.6 KB (decision A117; docs/ANALYZERS.md#gitleaks).
+	// 12.6 KB (decision A117; docs/analyzers/structure.md#gitleaks).
 	pieceOverlap = 32 << 10
 	// readMarkRecordBytes bounds one read-mark record of the report beside
 	// its JSON-escaped path.

@@ -58,6 +58,17 @@ prefix <a id="inline-html"></a>
            "Explicit Markdown anchors must be standalone and outside code blocks")
 
 
+# GitHub shows a Markdown file well above this size as plain text, without its headings, tables and links.
+MAX_MARKDOWN_BYTES = 300_000
+
+
+def check_doc_sizes(markdown_files) -> None:
+    """Every Markdown file is small enough for GitHub to show it as a document."""
+    for path in markdown_files:
+        size = path.stat().st_size
+        ensure(size <= MAX_MARKDOWN_BYTES, f"{path.relative_to(ROOT).as_posix()} has {size} bytes, more than {MAX_MARKDOWN_BYTES}: move a topic to a file of its own")
+
+
 def check_doc_names(markdown_files) -> None:
     """Documents are organized by topic: no numbered file names (labels: check_stage_labels)."""
     for path in markdown_files:
@@ -68,6 +79,7 @@ def check_doc_names(markdown_files) -> None:
 
 # Files that describe another project: the docs/ paths in them are that project's.
 OTHER_PROJECT_FILES = ("examples/analysis-result.json", "fixtures/practice-app/")
+CODE_DOC_REF = re.compile(r"(?<![\w./-])docs/((?:[A-Z][A-Z-]*|(?:analyzers|changelog|decisions|testing)/[a-z0-9.-]+)\.md)(?:#([\w-]+))?")
 
 
 def check_code_doc_refs() -> int:
@@ -86,7 +98,7 @@ def check_code_doc_refs() -> int:
                 text = path.read_text(encoding="utf-8")
             except UnicodeDecodeError:
                 continue
-            for match in re.finditer(r"(?<![\w./-])docs/([A-Z][A-Z-]*\.md)(?:#([\w-]+))?", text):
+            for match in CODE_DOC_REF.finditer(text):
                 doc = ROOT / "docs" / match.group(1)
                 where = str(path.relative_to(ROOT)) + ": " + match.group(0)
                 ensure(doc.is_file(), "Reference to a missing document in " + where)
@@ -134,10 +146,10 @@ def stage_labels(text: str) -> list:
 
 # The product is one web service whose features follow what the signed-in
 # user may do (AGENTS.md): no text may present a run mode by its old names.
-# CHANGELOG.md (history) and docs/DECISIONS.md (superseded entries) may.
+# The change log (history) and the decision record (superseded entries) may.
 # Split literals so this file does not match itself.
 MODE_PATTERN = re.compile(r"(?i)personal[ -]" r"mode|개인 " r"모드|personal" r"\.json")
-MODE_EXEMPT = ("CHANGELOG.md", "docs/DECISIONS.md")
+MODE_EXEMPT = ("CHANGELOG.md", "docs/changelog/", "docs/DECISIONS.md", "docs/decisions/")
 
 
 def mode_names(text: str) -> list:
@@ -149,7 +161,7 @@ def check_mode_names(paths=None) -> int:
     """No tracked text file outside MODE_EXEMPT names the old run mode."""
     count = 0
     for relative in tracked_files() if paths is None else paths:
-        if relative in MODE_EXEMPT:
+        if relative.startswith(MODE_EXEMPT):
             continue
         found = mode_names(relative)
         ensure(not found, "Run-mode name in path " + relative + ": " + ", ".join(found))
@@ -219,6 +231,12 @@ REQ_CITATION = re.compile(r"\b(REQ|NFR)-(\d{3}(?:[,~]\d{3})*)")
 # Documents whose prose may cite tests. The sealed evaluation results are left out: whoever changes
 # the review instructions does not read them (AGENTS.md), so a check must not quote them either.
 PROSE_EXCLUDED = {"EVALUATION-RESULTS.md"}
+
+
+def whole_document(name: str) -> str:
+    """docs/<name>.md and the files its entries are in by topic (docs/<name in lower case>/), as one text."""
+    files = [ROOT / "docs" / (name + ".md"), *sorted((ROOT / "docs" / name.lower()).glob("*.md"))]
+    return "\n\n".join(path.read_text(encoding="utf-8") for path in files)
 
 
 def duplicate_ids(ids) -> list:
@@ -322,8 +340,34 @@ def trace_table_lines(text: str) -> list:
 
 
 def prose_documents() -> dict:
-    """The Markdown documents under docs/ whose test citations are checked, by file name."""
-    return {path.name: path.read_text(encoding="utf-8") for path in sorted((ROOT / "docs").glob("*.md")) if path.name not in PROSE_EXCLUDED}
+    """The Markdown documents under docs/ whose test citations are checked, by their path under docs/."""
+    paths = {path.relative_to(ROOT / "docs").as_posix(): path for path in sorted((ROOT / "docs").rglob("*.md"))}
+    return {name: path.read_text(encoding="utf-8") for name, path in paths.items() if name not in PROSE_EXCLUDED and not name.startswith("changelog/")}
+
+
+def decision_index(files: dict) -> list:
+    """The rows of the number index that the decisions in files (path under docs/ -> text) ask for, by number."""
+    rows = []
+    for name, text in files.items():
+        section = ""
+        for line in text.splitlines():
+            if line.startswith("## "):
+                section = next(iter(heading_anchors(line)))
+            elif m := re.match(r"\*\*([A-Z]+(\d+)) — (.+?)\.?\*\*", line):
+                rows.append((int(m.group(2)), f"| [{m.group(1)}]({name}#{section}) | {m.group(3)} |"))
+    return [row for _, row in sorted(rows)]
+
+
+def check_decision_index(index=None, files=None) -> None:
+    """The number index of docs/DECISIONS.md has a row for every decision of the topic files and no other."""
+    index = (ROOT / "docs/DECISIONS.md").read_text(encoding="utf-8") if index is None else index
+    if files is None:
+        files = {"decisions/" + path.name: path.read_text(encoding="utf-8") for path in sorted((ROOT / "docs/decisions").glob("*.md"))}
+    have = [line for line in index.splitlines() if re.match(r"\| \[[A-Z]+\d+\]\(", line)]
+    want = decision_index(files)
+    for one, other in zip(have + [""] * len(want), want):
+        ensure(one == other, "docs/DECISIONS.md#번호-찾아보기 has " + (repr(one) if one else "no row") + " where the decisions ask for " + repr(other))
+    ensure(len(have) == len(want), "docs/DECISIONS.md#번호-찾아보기 has a row of no decision: " + (have[len(want)] if len(have) > len(want) else ""))
 
 
 def decision_test_citations(text: str) -> dict:
@@ -349,9 +393,9 @@ def check_doc_ids(testing=None, requirements=None, decisions=None, prose=None) -
     and every test the trace table cites exists as a row; a decision header and the prose of a
     document may also cite a removed test. Migration numbers are not checked here: migrations.Load rejects duplicate or non-contiguous
     versions and TestEmbeddedSetIsValid runs it over the embedded set."""
-    testing = (ROOT / "docs/TESTING.md").read_text(encoding="utf-8") if testing is None else testing
+    testing = whole_document("TESTING") if testing is None else testing
     requirements = (ROOT / "docs/REQUIREMENTS.md").read_text(encoding="utf-8") if requirements is None else requirements
-    decisions = (ROOT / "docs/DECISIONS.md").read_text(encoding="utf-8") if decisions is None else decisions
+    decisions = whole_document("DECISIONS") if decisions is None else decisions
     prose = prose_documents() if prose is None else prose
     tests = test_case_ids(testing)
     ensure(tests, "docs/TESTING.md has no acceptance-test rows")

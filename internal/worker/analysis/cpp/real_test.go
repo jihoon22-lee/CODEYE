@@ -346,7 +346,7 @@ func TestRealProbes(t *testing.T) {
 	}
 }
 
-// Engine overlap (docs/ANALYZERS.md#cc-엔진-중복), measured on fixtures/cpp/overlap: the
+// Engine overlap (docs/analyzers/c-cpp.md#cc-엔진-중복), measured on fixtures/cpp/overlap: the
 // baseline cppcheck and clang-tidy are different engines and both run. A
 // clang-tidy check that reported only constructs cppcheck also reported on
 // the same lines is not selected; a kept check that overlaps has a variant

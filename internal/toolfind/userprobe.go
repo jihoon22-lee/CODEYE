@@ -12,7 +12,7 @@ import (
 // go env file, ~/.npmrc and the variables. They must still write nothing in
 // the user's home. npm writes a debug log (~/.npm/_logs) and its cache for
 // every command, and the go command writes telemetry counters below the user
-// configuration directory (docs/ANALYZERS.md#go-공통-환경과-빌드-문맥). The
+// configuration directory (docs/analyzers/go.md#go-공통-환경과-빌드-문맥). The
 // functions here keep the reading and move the writing into a probe
 // directory.
 

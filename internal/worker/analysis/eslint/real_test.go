@@ -366,7 +366,7 @@ func TestRealESLintTypedRefusesNodeModules(t *testing.T) {
 	jststest.ReadEnvelope(t, fx.Job, res)
 }
 
-// Evidence for docs/ANALYZERS.md#저장소-코드와-tsconfig-검사: typescript-eslint's parserOptions.project
+// Evidence for docs/analyzers/javascript.md#저장소-코드와-tsconfig-검사: typescript-eslint's parserOptions.project
 // program does not load tsconfig language-service plugins. The module holds
 // a plugin that would leave a marker; ESLint runs directly (outside the
 // adapter, whose node_modules refusal would stop it) with the managed
@@ -500,7 +500,7 @@ func TestRealESLintTypedProgramDiagnostics(t *testing.T) {
 
 // The program's own errors go on the first linted file in path order that
 // is in the program and parses, whatever order ESLint's asynchronous reads
-// complete in (docs/ANALYZERS.md#jsts-실행). src/a.ts does not parse, so the
+// complete in (docs/analyzers/javascript.md#jsts-실행). src/a.ts does not parse, so the
 // anchor is src/b.ts, the largest file (its read tends to finish last); the
 // raw output is the same on every run.
 func TestRealESLintTypedProgramErrorsOnAFixedFile(t *testing.T) {

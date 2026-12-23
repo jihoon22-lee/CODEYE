@@ -95,7 +95,7 @@ func environmentDigest(env json.RawMessage, job *workerproto.Job, goModules []go
 }
 
 // goModuleFacts are the offline module facts of the attempt's Go modules
-// (docs/ANALYZERS.md#받기를-끈-노드의-없는-모듈): which module versions
+// (docs/analyzers/dependencies.md#받기를-끈-노드의-없는-모듈): which module versions
 // each module's go.sum names the node's operator module cache holds. The
 // Go analyzers compare their module's digest after a run before they call a
 // missing module a property of the node.

@@ -24,7 +24,7 @@ import (
 )
 
 // mypy identity: an extra-depth type checker, the alternative of pyright
-// (docs/ANALYZERS.md#python-팩).
+// (docs/analyzers/python.md#python-팩).
 const (
 	MypyID             = "python.mypy"
 	MypyName           = "mypy"
@@ -42,7 +42,7 @@ const (
 
 // MypyDisabledCodes are the error codes that report the same construct as
 // a selected ruff rule on the same line (measured with mypy 2.4.1 and ruff
-// 0.16.3 on one fixture, docs/ANALYZERS.md#python-엔진-중복): name-defined F821, no-redef F811,
+// 0.16.3 on one fixture, docs/analyzers/python.md#python-엔진-중복): name-defined F821, no-redef F811,
 // str-format F50x/F52x, await-not-async PLE1142.
 var MypyDisabledCodes = []string{"await-not-async", "name-defined", "no-redef", "str-format"}
 
@@ -109,7 +109,7 @@ func (a *Mypy) Run(ctx context.Context, job analysis.Job, task analysis.TaskSpec
 }
 
 // mypyRun is one mypy task: the groups of files it gives mypy one run each
-// (one group unless module names repeat, docs/ANALYZERS.md#mypy-같은-이름-모듈).
+// (one group unless module names repeat, docs/analyzers/python.md#mypy-같은-이름-모듈).
 type mypyRun struct {
 	mods   map[string]mypyModule
 	groups []*mypyGroup

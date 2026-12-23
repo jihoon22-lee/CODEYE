@@ -6,7 +6,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 )
 
-// Platform macros (docs/ANALYZERS.md#cppcheck, 결정 A154).
+// Platform macros (docs/analyzers/c-cpp.md#cppcheck, 결정 A154).
 //
 // A compiler predefines macros that name its target: the operating system,
 // the processor, the data model and the byte order. Cppcheck is not a

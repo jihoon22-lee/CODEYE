@@ -619,6 +619,7 @@ def scenarios(base, root, env):
         # The task row can be running while its worker still waits for the
         # agent's acknowledgement. Pause only once the actual work has begun.
         wait_for("pause 작업 프로세스 실행", lambda: any(comm(pid) == "sleep" for pid in descendants(beta.pid)), children)
+        time.sleep(1)  # The worker gives the agent five seconds to acknowledge the start of that process.
         beta.send_signal(signal.SIGSTOP)
         time.sleep(8)
         beta.send_signal(signal.SIGCONT)

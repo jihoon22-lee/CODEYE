@@ -281,7 +281,7 @@ func planTasks(d pack.Descriptor, job analysis.Job) ([]planned, error) {
 		out = append(out, planned{Module: m, Task: pack.Task{
 			Spec:   analysis.TaskSpec{Key: key, Required: d.Required, Title: title, Stage: domain.StageStaticAnalysis},
 			Module: m.Dir, Patterns: append([]string{}, m.Targets...), FilesInScope: &n,
-			// No Python task runs repository-controlled code (docs/ANALYZERS.md#저장소-설정과-interpreter).
+			// No Python task runs repository-controlled code (docs/analyzers/python.md#저장소-설정과-interpreter).
 			RepositoryCode: false,
 		}})
 	}

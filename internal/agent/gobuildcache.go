@@ -11,7 +11,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 )
 
-// The project Go build caches (A105, docs/ANALYZERS.md#go-빌드-캐시): the
+// The project Go build caches (A105, docs/analyzers/go.md#go-빌드-캐시): the
 // worker prepares and uses them; the agent removes them. A cache is removed
 // only while no attempt of its project runs on this agent: the check and
 // the rename that takes the cache away happen under ag.mu, where a claim
