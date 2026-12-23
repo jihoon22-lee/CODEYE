@@ -14,6 +14,12 @@ import (
 // judgements and the recheck decide where a tool result stands.
 const AnalysisSince = 43
 
+// SeldomFoldedSince is the first builder whose problems say how often they
+// happen: the recheck argues every problem again, the improvements too, and
+// the ones that are rare or do not happen now stand folded below the others
+// of their item.
+const SeldomFoldedSince = 44
+
 // Analysis is the first part of a stages run's report: the thirteen stages,
 // the six result items and the records behind them. Every number is counted
 // from the stages' records; every text is the model's.
@@ -116,14 +122,16 @@ func (r *AnalysisResults) Of(item string) *AnalysisProblems {
 }
 
 // AnalysisProblems is one result item of problems. FindingIDs are in the
-// order they are shown: the confirmed ones by severity, then the Unconfirmed
-// ones. WrongFindingIDs were argued again and found wrong, HiddenFindingIDs
-// are hidden by a person's judgement, and OutsideFindingIDs, of a pull
-// request's analysis, have no place near what it changes.
+// order they are shown: the confirmed ones, the Unconfirmed ones, and the
+// Folded ones, which are rare or do not happen now, confirmed or not (builder
+// SeldomFoldedSince on). WrongFindingIDs were argued again and found wrong,
+// HiddenFindingIDs are hidden by a person's judgement, and OutsideFindingIDs,
+// of a pull request's analysis, have no place near what it changes.
 type AnalysisProblems struct {
 	Text              string                 `json:"text,omitempty"`
 	Count             int                    `json:"count"`
 	Unconfirmed       int                    `json:"unconfirmed"`
+	Folded            int                    `json:"folded,omitempty"`
 	FindingIDs        []string               `json:"finding_ids"`
 	WrongFindingIDs   []string               `json:"wrong_finding_ids"`
 	HiddenFindingIDs  []string               `json:"hidden_finding_ids,omitempty"`
@@ -365,8 +373,11 @@ type FindingProblem struct {
 	RecordedItem string `json:"recorded_item,omitempty"`
 	// RecordedSeverity is the stage's severity when the recheck changed it.
 	RecordedSeverity string `json:"recorded_severity,omitempty"`
-	// Verdict is the recheck's; unconfirmed when it gave none, absent for an
-	// improvement, which is not argued again.
+	// Occurs is how often it happens: the recheck's word, the stage's where
+	// the recheck gave none, "" of a record from before the field.
+	Occurs string `json:"occurs,omitempty"`
+	// Verdict is the recheck's; unconfirmed when it gave none. Before builder
+	// SeldomFoldedSince an improvement was not argued again and has none.
 	Verdict       string   `json:"verdict,omitempty"`
 	VerdictReason string   `json:"verdict_reason,omitempty"`
 	BrokenPromise string   `json:"broken_promise,omitempty"`
@@ -398,6 +409,21 @@ func (a *Analysis) problems() (inside, outside int) {
 		inside, outside = inside+x.Count, outside+len(x.OutsideFindingIDs)
 	}
 	return inside, outside
+}
+
+// folded are the problems folded below the others of their item. Where they
+// stand is stored, so a reader never decides it again.
+func (a *Analysis) folded() map[string]bool {
+	out := map[string]bool{}
+	if a != nil {
+		for _, item := range ProblemItems {
+			x := a.Results.Of(item)
+			for _, id := range x.FindingIDs[len(x.FindingIDs)-x.Folded:] {
+				out[id] = true
+			}
+		}
+	}
+	return out
 }
 
 // staged reports a report of the stages profile with its analysis.

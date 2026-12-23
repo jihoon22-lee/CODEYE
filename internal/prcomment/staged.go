@@ -33,6 +33,9 @@ func staged(b *strings.Builder, in Input) {
 	problems := func(item string) {
 		x := a.Results.Of(item)
 		out := fmt.Sprintf(label("analysis.count"), x.Count)
+		if x.Folded > 0 {
+			out += fmt.Sprintf(msg("staged.folded"), x.Folded)
+		}
 		if x.Unconfirmed > 0 {
 			out += " · " + fmt.Sprintf(label("analysis.unconfirmed"), x.Unconfirmed)
 		}

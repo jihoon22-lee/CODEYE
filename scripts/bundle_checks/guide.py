@@ -1,6 +1,7 @@
 """Checks of the analysis guide (prompts/guide), its result form and the practice app."""
 from __future__ import annotations
 
+import functools
 import importlib.util
 import subprocess
 import sys
@@ -27,6 +28,7 @@ def check_analysis_guide() -> None:
     print(f"PASS: analysis guide, result form and example ({len(example['stages'])} stages)")
 
 
+@functools.cache
 def result_checker():
     """The functions of prompts/guide/check_result.py, the one Python copy of where a problem stands."""
     spec = importlib.util.spec_from_file_location("check_result", ROOT / "prompts/guide/check_result.py")

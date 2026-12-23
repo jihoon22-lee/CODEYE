@@ -10,6 +10,7 @@ import re
 
 from .common import ROOT, ensure, expect_invalid, json_file, source_location
 from .evidence import document_claim_covers, evidence_document_scope, package_reference_scope
+from .guide import result_checker
 
 
 # The purposes of a further exchange of the whole-run investigation of an
@@ -474,8 +475,10 @@ def summary_counts(report: dict) -> tuple[int, int, int, list[tuple[tuple[int, i
     A hypothesis about diagnostics outside shipped code (hypothesis_not_shipped, builder 25) is neither an
     action item nor a pending candidate whatever its verification said. A candidate not sent to verification
     (unreviewed with candidate_not_shipped, builder 24) is not pending either. Both are listed, not counted.
-    Of a stages run (builder 43) an improvement is none of the three, a problem the recheck did not confirm is
-    pending but never one to check first, and a tool result the static analysis stage settled is not pending."""
+    Of a stages run (builder 43) an improvement is none of the three unless the recheck found it wrong, a problem
+    the recheck did not confirm is pending but never one to check first, a confirmed one that is rare or does not
+    happen now is an action item but not one to check first either (builder 44), and a tool result the static
+    analysis stage settled is not pending."""
     version = (report.get("builder") or {}).get("version")
     hypothesis_marks = marker_in_effect(version, HYPOTHESIS_NOT_SHIPPED_SINCE)
     candidate_marks = marker_in_effect(version, CANDIDATE_NOT_SHIPPED_SINCE)
@@ -485,7 +488,7 @@ def summary_counts(report: dict) -> tuple[int, int, int, list[tuple[tuple[int, i
                (o["judgement"]["verdict"] == "skip" or "finding_id" in o["judgement"])}
     for f in report["findings"]:
         problem = f.get("problem")
-        if problem and problem["result_item"] == "improvement":
+        if problem and problem["result_item"] == "improvement" and f["validation"] != "refuted":
             continue
         limits = f.get("limitations", [])
         hypothesis = hypothesis_marks and HYPOTHESIS_NOT_SHIPPED in limits
@@ -495,7 +498,8 @@ def summary_counts(report: dict) -> tuple[int, int, int, list[tuple[tuple[int, i
                 continue
             if not hidden:
                 actionable += 1
-                candidates.append((1, f))
+                if not (problem and result_checker().seldom(problem_standing(f))):
+                    candidates.append((1, f))
         elif f["validation"] in ("unreviewed", "inconclusive"):
             if hypothesis or (f["validation"] == "unreviewed" and candidate_marks and CANDIDATE_NOT_SHIPPED in limits):
                 continue
@@ -514,13 +518,10 @@ def summary_counts(report: dict) -> tuple[int, int, int, list[tuple[tuple[int, i
     return actionable, pending, refuted, ranked
 
 
-def check_report(report: dict, source_root: Path = ROOT) -> None:
-    findings = report["findings"]
-    model_findings = set((report.get("code_review") or {}).get("finding_ids", []))
-    ids = [finding["id"] for finding in findings]
+def check_summary_counts(report: dict) -> None:
+    summary, ids = report["summary"], [finding["id"] for finding in report["findings"]]
     ensure(len(ids) == len(set(ids)), "Duplicate finding ID")
-    summary = report["summary"]
-    ensure(summary["total_findings"] == len(findings), "Finding total mismatch")
+    ensure(summary["total_findings"] == len(ids), "Finding total mismatch")
     actionable, pending, refuted, ranked = summary_counts(report)
     ensure(summary["actionable_findings"] == actionable, "Actionable count mismatch")
     ensure(summary["pending_candidates"] == pending, "Candidate count mismatch")
@@ -530,10 +531,17 @@ def check_report(report: dict, source_root: Path = ROOT) -> None:
     ensure(len(summary["priorities"]) == min(5, len(ranked)) and set(summary["priorities"]) <= set(keys) and
            sorted(keys[i] for i in summary["priorities"]) == [key for key, _ in ranked[:5]],
            "Summary priorities are not the best-ranked candidates")
+
+
+def check_report(report: dict, source_root: Path = ROOT) -> None:
+    findings = report["findings"]
+    model_findings = set((report.get("code_review") or {}).get("finding_ids", []))
+    check_summary_counts(report)
+    summary = report["summary"]
     task_ids = [task["id"] for task in report["tasks"]]
     ensure(len(task_ids) == len(set(task_ids)), "Duplicate report task")
     missing_required = check_required_work(report)
-    ensure(not (report["quality_verdict"] == "no_actionable_findings" and (missing_required or actionable)), "Unsupported clean verdict")
+    ensure(not (report["quality_verdict"] == "no_actionable_findings" and (missing_required or summary["actionable_findings"])), "Unsupported clean verdict")
     if "observations" in report:
         observations = report["observations"]
         ensure(summary["raw_observations"] == len(observations), "Raw observation count mismatch")
@@ -1294,6 +1302,13 @@ def check_direct_review_report(report: dict) -> None:
            "code_review.session_coverage does not sum")
 
 
+def problem_standing(finding: dict) -> dict:
+    """The problem of a finding as check_result.py's stand() places it, from what the report keeps of it."""
+    problem = finding["problem"]
+    return {"result_item": problem["result_item"], "severity": finding["severity"], "occurs": problem.get("occurs"),
+            "verdict": problem.get("verdict"), "promise": "broken_promise" in problem}
+
+
 ANALYSIS_STAGES = ("environment", "documents", "build", "static_analysis", "structure", "checklist", "test", "code_review",
                    "conformance", "app", "load", "recheck", "summary")
 PROBLEM_ITEMS = ("error", "vulnerability", "doc_gap", "improvement")
@@ -1301,8 +1316,12 @@ PROBLEM_ITEMS = ("error", "vulnerability", "doc_gap", "improvement")
 
 def check_analysis_report(report: dict) -> None:
     """The analysis of a stages run (builder 43, docs/REPORT.md#분석-결과): every number follows the lists it counts,
-    every problem stands in one result item, and every reference leads to something the report holds."""
+    every problem stands in one result item, and every reference leads to something the report holds. From builder 44
+    on every problem is argued again, the improvements too, and its item lists it where check_result.py places it:
+    the confirmed ones, the unconfirmed ones, and folded at the end the ones that are rare or do not happen now."""
     analysis, results = report["analysis"], report["analysis"]["results"]
+    placed_by_occurs, checker = int(report["builder"]["version"]) >= 44, result_checker()
+    check_summary_counts(report)
     ensure(tuple(s["id"] for s in analysis["stages"]) == ANALYSIS_STAGES and
            [s["order"] for s in analysis["stages"]] == list(range(1, 14)), "The stages are not the thirteen in their order")
     findings = {f["id"]: f for f in report["findings"]}
@@ -1318,8 +1337,16 @@ def check_analysis_report(report: dict) -> None:
         ensure(not outside or "pull_request" in report and all(findings[i]["locations"] and problems[i].get("verdict") != "wrong" for i in outside),
                "A problem is outside the change of no pull request, or has no place: " + item)
         ensure(r["count"] == len(listed), "Problem count mismatch: " + item)
-        open_ = [problems[i].get("verdict") == "unconfirmed" for i in listed]
-        ensure(r["unconfirmed"] == sum(open_) and open_ == sorted(open_), "Unconfirmed problems are miscounted or above confirmed ones: " + item)
+        if placed_by_occurs:
+            at = {i: problem_standing(findings[i]) for i in listed + outside}
+            groups = [checker.group(at[i]) for i in listed]
+            ensure((r["unconfirmed"], r.get("folded", 0)) == (groups.count(1), groups.count(2)), "Unconfirmed or folded problems are miscounted: " + item)
+            ensure(all(ids == sorted(ids, key=lambda i: (*checker.reading_order(at[i]), i)) for ids in (listed, outside)), "Problems are not in the order to see them: " + item)
+        else:
+            open_ = [problems[i].get("verdict") == "unconfirmed" for i in listed]
+            ensure(r["unconfirmed"] == sum(open_) and open_ == sorted(open_), "Unconfirmed problems are miscounted or above confirmed ones: " + item)
+            ensure("folded" not in r and not any("occurs" in problems[i] for i in listed + wrong + hidden + outside),
+                   "A builder before 44 tells how often a problem happens: " + item)
         ensure(all(problems[i].get("verdict") == "wrong" and findings[i].get("reference") == "recheck_refuted" for i in wrong) and
                not any(problems[i].get("verdict") == "wrong" for i in listed), "A wrong problem is listed or a listed one folded: " + item)
         ensure(all(x["done"] <= x["total"] for x in r["looked_at"]) and bool(r["looked_at"]), "What was looked at is missing or impossible: " + item)
@@ -1362,6 +1389,8 @@ def check_analysis_report(report: dict) -> None:
     for finding_id, problem in problems.items():
         f = findings[finding_id]
         ensure(finding_id == "problem_" + problem["id"], "A problem finding has another id")
+        ensure(("verdict" in problem) == (placed_by_occurs or problem["result_item"] != "improvement" or "recorded_item" in problem),
+               "A problem was not argued again: " + finding_id)
         ensure(f["validation"] == {"reproduced": "reproduced", "confirmed_by_code": "supported", "wrong": "refuted", "unconfirmed": "inconclusive", None: "unreviewed"}[problem.get("verdict")],
                "A problem's validation does not follow its verdict: " + finding_id)
         ensure({e["command_id"] for e in f["evidence"] if e["kind"] == "execution"} == set(problem["commands"]), "A problem's commands are not its evidence: " + finding_id)

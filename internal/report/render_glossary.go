@@ -23,7 +23,11 @@ var koreanGuideLines = func() []string {
 
 func (v view) ReadingGuide() secPart {
 	if v.R.Analysis != nil {
-		return secPart{Fold: v.L.Label("reading.guide"), Paras: strings.Split(v.L.Label("analysis.guide"), "\n")}
+		lines := strings.Split(v.L.Label("analysis.guide"), "\n")
+		if len(v.R.Analysis.folded()) > 0 {
+			lines = append(lines, v.L.Label("analysis.guide_folded"))
+		}
+		return secPart{Fold: v.L.Label("reading.guide"), Paras: lines}
 	}
 	return secPart{Fold: v.L.Label("reading.guide"), Paras: v.L.GuideLines}
 }

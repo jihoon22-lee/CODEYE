@@ -93,6 +93,45 @@ func TestResultCommentOfAStagedAnalysis(t *testing.T) {
 	}
 }
 
+// TC-1911: the problems of the change that are rare or do not happen now are
+// in the counts of the result comment, which says how many they are. They are
+// not among the ones to see first unless the summary found no other, and no
+// line comment is left for them.
+func TestCommentsLeaveSeldomProblemsToTheReport(t *testing.T) {
+	const limit = "problem_test-create-loan-limit"
+	r := stagedReport(t)
+	r.Findings[slices.IndexFunc(r.Findings, func(f report.Finding) bool { return f.ID == limit })].Problem.Occurs = "rare"
+	x := &r.Analysis.Results.Error
+	if x.FindingIDs[len(x.FindingIDs)-1] != limit || x.Folded != 0 {
+		t.Fatalf("the example lists %+v", x)
+	}
+	if got := ids(report.LineCommentItems(r)); !slices.Contains(got, limit) || len(got) != 4 {
+		t.Fatalf("commented on before: %v", got)
+	}
+	x.Folded, r.Analysis.Priorities = 1, nil
+	if got := ids(report.LineCommentItems(r)); slices.Contains(got, limit) || len(got) != 3 {
+		t.Errorf("commented on %v", got)
+	}
+	in := Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r, PublicOrigin: "https://codeye.example"}
+	body := Render(in)
+	if !strings.Contains(body, "| 에러 | 3건(그중 1개는 드물거나 지금은 생기지 않는다) |") || !strings.Contains(body, "| 문서와 구현 차이 | 1건 |") || strings.Contains(body, limit) || !strings.Contains(body, "3. **[") || strings.Contains(body, "4. **[") {
+		t.Errorf("the comment of a folded problem:\n%s", body)
+	}
+
+	// One that nobody could confirm is counted beside the folded one.
+	x.Unconfirmed = 1
+	r.Findings[slices.IndexFunc(r.Findings, func(f report.Finding) bool { return f.ID == x.FindingIDs[1] })].Problem.Verdict = report.VerdictUnconfirmed
+	if body = Render(in); !strings.Contains(body, "| 에러 | 3건(그중 1개는 드물거나 지금은 생기지 않는다) · 확인 못 함 1건 |") {
+		t.Errorf("with an unconfirmed one:\n%s", body)
+	}
+
+	// The summary had nothing else to choose from.
+	r.Analysis.Priorities = []report.AnalysisPriority{{FindingID: limit, Reason: "이것뿐이다"}}
+	if body = Render(in); !strings.Contains(body, "1. **[보통] 책을 여섯 권까지 빌릴 수 있다**") || strings.Contains(body, "2. **[") {
+		t.Errorf("the summary's choice:\n%s", body)
+	}
+}
+
 // TC-1794: without a model nobody reads what the tools found on the changed
 // files. The comment says how many there are, so that the zeros of its table
 // are not taken for a clean change.

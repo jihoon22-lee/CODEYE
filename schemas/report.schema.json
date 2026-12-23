@@ -217,8 +217,9 @@
       "properties": {
         "text": {"$ref": "#/$defs/analysisText", "description": "종합 단계가 이 항목에 쓴 글. 쓰지 못했으면 없다."},
         "count": {"type": "integer", "minimum": 0, "description": "finding_ids의 수."},
-        "unconfirmed": {"type": "integer", "minimum": 0, "description": "finding_ids의 끝에서부터 재확인하지 못한 문제의 수. 보강할 부분은 재확인하지 않으므로 늘 0이다."},
-        "finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "보일 순서: 확인된 문제를 심각도 순으로 놓고 확인하지 못한 문제를 그 아래에 놓는다."},
+        "unconfirmed": {"type": "integer", "minimum": 0, "description": "접지 않은 문제 가운데 끝에서부터 재확인하지 못한 문제의 수. 접은 문제는 확인하지 못했어도 folded에만 센다."},
+        "folded": {"type": "integer", "minimum": 1, "description": "생성기 44부터. finding_ids의 끝에서부터 접은 문제의 수: 드물거나 지금은 생기지 않고 심각하지 않은 문제(docs/REPORT.md#분석-결과). count에도 든다. 0이면 필드가 없다."},
+        "finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "보일 순서: 확인된 문제, 확인하지 못한 문제, 접은 문제. 생성기 44부터 각각 심각한 것, 약속을 어긴 것, 자주 생기는 것 차례이고, 생성기 43은 심각도 순이며 접은 문제가 없다."},
         "wrong_finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "다시 따져 틀린 것으로 정한 문제. 접어 둔다."},
         "hidden_finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "사람의 판정으로 숨긴 문제. 없으면 필드가 없다."},
         "outside_finding_ids": {"$ref": "#/$defs/analysisFindingIDs", "description": "pull request를 분석한 실행만: 위치가 모두 이 PR의 변경 밖인 문제. finding_ids와 같은 순서로 놓고 count에 세지 않는다. 없으면 필드가 없다."},

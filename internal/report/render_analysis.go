@@ -124,11 +124,13 @@ func (p analysisPage) opening() secBlock {
 
 func (p analysisPage) problemCount(x AnalysisProblems) string {
 	out := tf(p.l, "analysis.count", x.Count)
-	if x.Unconfirmed > 0 {
-		out += " · " + tf(p.l, "analysis.unconfirmed", x.Unconfirmed)
-	}
-	if n := len(x.OutsideFindingIDs); n > 0 {
-		out += " · " + tf(p.l, "analysis.outside", n)
+	for _, part := range []struct {
+		key string
+		n   int
+	}{{"unconfirmed", x.Unconfirmed}, {"folded", x.Folded}, {"outside", len(x.OutsideFindingIDs)}} {
+		if part.n > 0 {
+			out += " · " + tf(p.l, "analysis."+part.key, part.n)
+		}
 	}
 	return out
 }
@@ -166,15 +168,15 @@ func (p analysisPage) results() secBlock {
 	}
 	problems := func(item string, more ...secPart) {
 		x := r.Of(item)
-		inside := []secPart{{Table: p.problemTable(x.FindingIDs)}}
-		if len(x.OutsideFindingIDs) > 0 {
-			inside = append(inside, secPart{Fold: tf(l, "analysis.outside", len(x.OutsideFindingIDs)), Table: p.problemTable(x.OutsideFindingIDs)})
-		}
-		if len(x.WrongFindingIDs) > 0 {
-			inside = append(inside, secPart{Fold: tf(l, "analysis.wrong", len(x.WrongFindingIDs)), Table: p.problemTable(x.WrongFindingIDs)})
-		}
-		if len(x.HiddenFindingIDs) > 0 {
-			inside = append(inside, secPart{Fold: tf(l, "analysis.hidden", len(x.HiddenFindingIDs)), Table: p.problemTable(x.HiddenFindingIDs)})
+		open := len(x.FindingIDs) - x.Folded
+		inside := []secPart{{Table: p.problemTable(x.FindingIDs[:open])}}
+		for _, fold := range []struct {
+			key string
+			ids []string
+		}{{"folded", x.FindingIDs[open:]}, {"outside", x.OutsideFindingIDs}, {"wrong", x.WrongFindingIDs}, {"hidden", x.HiddenFindingIDs}} {
+			if len(fold.ids) > 0 {
+				inside = append(inside, secPart{Fold: tf(l, "analysis."+fold.key, len(fold.ids)), Table: p.problemTable(fold.ids)})
+			}
 		}
 		add(item, p.problemCount(*x), x.Text, append(inside, more...)...)
 	}
@@ -189,10 +191,25 @@ func (p analysisPage) results() secBlock {
 
 func (p analysisPage) problemTable(ids []string) *secTable {
 	l := p.l
+	occurs := func(id string) string {
+		if x := p.findings[id].Problem; x != nil && x.Occurs != "" {
+			return lab(l, "analysis.occurs", x.Occurs)
+		}
+		return ""
+	}
 	t := &secTable{NoteBelow: true, Head: []string{l.Label("col.finding"), l.Label("col.severity"), l.Label("analysis.col.verdict"), l.Label("analysis.col.place")}}
+	// The problems of a report from before the field say nothing of it.
+	often := slices.ContainsFunc(ids, func(id string) bool { return occurs(id) != "" })
+	if often {
+		t.Head = slices.Insert(t.Head, 2, l.Label("analysis.occurs"))
+	}
 	for _, id := range ids {
 		f := p.findings[id]
-		t.Rows = append(t.Rows, []secCell{{Text: f.Title, Anchor: id}, txt(lab(l, "severity", f.Severity)), txt(findingState(l, f)), p.place(f)})
+		row := []secCell{{Text: f.Title, Anchor: id}, txt(lab(l, "severity", f.Severity)), txt(findingState(l, f)), p.place(f)}
+		if often {
+			row = slices.Insert(row, 2, textCell(occurs(id)))
+		}
+		t.Rows = append(t.Rows, row)
 	}
 	return t
 }
@@ -521,6 +538,9 @@ func problemNotes(l Locale, r Report, f Finding) []secItem {
 	}
 	add("stage", stageTitle(r, x.Stage))
 	add("verdict_reason", x.VerdictReason)
+	if x.Occurs != "" {
+		out = append(out, secItem{Label: l.Label("analysis.occurs"), Text: lab(l, "analysis.occurs", x.Occurs)})
+	}
 	add("broken_promise", x.BrokenPromise)
 	add("user_harm", x.UserHarm)
 	if x.RecordedItem != "" {
@@ -589,8 +609,8 @@ func stageTitle(r Report, id string) string {
 }
 
 // problemReadingOrder is the section of the problems with their evidence:
-// the confirmed ones, the ones still to be checked, then in folds the wrong
-// ones and those a person's judgement closed.
+// the confirmed ones, the ones still to be checked, then in folds the ones
+// folded in their item, the wrong ones and those a person's judgement closed.
 func (v secView) problemReadingOrder(parts []secPart) []secPart {
 	l := v.L
 	var out, folded []secPart
@@ -601,7 +621,7 @@ func (v secView) problemReadingOrder(parts []secPart) []secPart {
 		}
 		for _, g := range groups {
 			switch g.Heading {
-			case l.Label("review.reading_refuted"), l.Label("review.reading_disposition"), l.Label("review.reading_related_records"):
+			case l.Label("review.reading_seldom"), l.Label("review.reading_refuted"), l.Label("review.reading_disposition"), l.Label("review.reading_related_records"):
 				g.Fold, g.Heading = g.Heading, ""
 				folded = append(folded, g)
 			default:

@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"regexp"
 	"slices"
 	"strconv"
@@ -103,6 +104,118 @@ func TestStagesExports(t *testing.T) {
 	for _, want := range []string{"**재확인** 새로 만든 일반 회원으로 책을 지웠다", "**근거 명령 C51** 종료 코드 0", "def delete\\_book", "**결과 항목** 에러에서 옮김"} {
 		if !strings.Contains(full, want) && !strings.Contains(full, strings.ReplaceAll(want, "\\", "")) {
 			t.Errorf("the full export does not hold %q", want)
+		}
+	}
+}
+
+// TC-1910: both exports say how often a problem happens, and gather the ones
+// that are rare or do not happen now in a closed fold at the end of their
+// item, with their number beside the item's. In the section of the evidence
+// they come after the problems to fix and the ones to check.
+func TestExportsFoldSeldomProblems(t *testing.T) {
+	const shown, rare, never = "problem_load-list-books-slow", "problem_review-list-books-page-over-end", "problem_test-import-books-untested"
+	r := newStagesRun(t).build(t)
+	for _, detail := range []string{DetailSummary, DetailFull} {
+		md := strings.ReplaceAll(string(RenderMarkdownAt(r, "0", Korean, detail)), "\\", "")
+		at := -1
+		for _, want := range []string{"| [보강할 부분](#result-improvement) | 3건 · 드물거나 지금은 생기지 않는 문제 2개 |",
+			"### 에러 · 5건 · 확인 못 함 1건\n", "| 발견 | 심각도 | 얼마나 자주 | 재확인 | 위치 |", "](#problem_static-return-loan-undefined-name) | 높음 | 흔히 생김 | 재현함 |",
+			"### 보강할 부분 · 3건 · 드물거나 지금은 생기지 않는 문제 2개\n", "](#" + shown + ") | 낮음 | 가끔 생김 | 코드로 확인함 |",
+			"<summary>드물거나 지금은 생기지 않는 문제 2개</summary>", "](#" + rare + ") | 낮음 | 드물게 생김 | 코드로 확인함 |", "](#" + never + ") | 낮음 | 지금은 생기지 않음 | 코드로 확인함 |", "</details>", "### 못 한 것",
+			"## 문제의 근거", `<a id="` + shown + `"></a>`, "- **얼마나 자주** 가끔 생김", "### 추가 확인이 필요한 후보", `<a id="problem_review-import-books-partial-save"></a>`,
+			"<summary>드물거나 지금은 생기지 않는 문제</summary>", `<a id="` + rare + `"></a>`, "- **얼마나 자주** 드물게 생김", `<a id="` + never + `"></a>`, "- **얼마나 자주** 지금은 생기지 않음", "</details>", "<summary>문제 아님</summary>"} {
+			i := strings.Index(md[at+1:], want)
+			if i < 0 {
+				t.Fatalf("%s: Markdown does not hold %q after what comes before it", detail, want)
+			}
+			at += 1 + i
+		}
+
+		page, err := RenderHTMLAt(r, "0", Korean, detail)
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := parsePage(t, string(page))
+		folds := root.all(func(n *pageNode) bool {
+			return n.tag == "details" && len(n.kids) > 0 && strings.HasPrefix(n.all(func(k *pageNode) bool { return k.tag == "summary" })[0].textContent(), "드물거나 지금은 생기지 않는 문제")
+		})
+		if len(folds) != 2 {
+			t.Fatalf("%s: %d folds", detail, len(folds))
+		}
+		for _, fold := range folds {
+			if _, open := fold.attrs["open"]; open {
+				t.Errorf("%s: the fold is open", detail)
+			}
+		}
+		linked := func(n *pageNode, id string) bool {
+			return len(n.all(func(k *pageNode) bool { return k.tag == "a" && k.attrs["href"] == "#"+id })) > 0
+		}
+		if !linked(folds[0], rare) || !linked(folds[0], never) || linked(folds[0], shown) || !strings.Contains(folds[0].textContent(), "드물게 생김") {
+			t.Errorf("%s: the item folds %s", detail, folds[0].textContent())
+		}
+		if folds[1].byID(rare) == nil || folds[1].byID(never) == nil || folds[1].byID(shown) != nil {
+			t.Errorf("%s: the evidence folds other problems", detail)
+		}
+		for _, text := range []string{md, root.textContent()} {
+			if !strings.Contains(text, "드물게 생기거나 지금은 생기지 않는 문제는 항목마다 끝에 접어 두었습니다.") {
+				t.Errorf("%s: how to read it does not tell of the fold", detail)
+			}
+		}
+	}
+	// The index of the findings keeps them below what stands open, whatever
+	// their severity.
+	var order []string
+	for _, row := range newSecView(r, "0", Korean).FindingIndex().Rows {
+		if row.Link == rare || row.Link == never {
+			order = append(order, row.Link)
+		} else if len(order) > 0 {
+			t.Errorf("the index has %s below a folded problem", row.Title)
+		}
+	}
+	if !slices.Equal(order, []string{rare, never}) {
+		t.Errorf("the index ends with %v", order)
+	}
+	// Nothing is said of a fold in a report that has none.
+	s := newStagesRun(t)
+	for _, id := range []string{rare, never} {
+		s.entry(t, "recheck", "verdicts", "problem_id", strings.TrimPrefix(id, "problem_"))["occurs"] = "sometimes"
+	}
+	if md := string(RenderMarkdownAt(s.build(t), "0", Korean, DetailFull)); strings.Contains(md, "지금은 생기지 않는") {
+		t.Error("a report without a folded problem tells of one")
+	}
+}
+
+// TC-1910: the code-free export keeps how often a problem happens and what is
+// folded, and SARIF gives a problem the kind its verdict means whatever its
+// item is.
+func TestSeldomProblemsInTheOtherExports(t *testing.T) {
+	r := newStagesRun(t).build(t)
+	free := Project(r, false)
+	if x := free.Analysis.Results.Improvement; x.Folded != 2 || !slices.Equal(x.FindingIDs, r.Analysis.Results.Improvement.FindingIDs) || free.finding(t, "problem_test-import-books-untested").Problem.Occurs != "none" {
+		t.Errorf("%+v", x)
+	}
+	kinds := func(edit func(*stagesRun)) map[string]string {
+		s := newStagesRun(t)
+		edit(s)
+		raw, err := RenderSARIF(s.build(t), "0", Korean)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc sarifDoc
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, x := range doc.Runs[0].Results {
+			out[x.Properties["findingId"].(string)] = x.Kind + " " + x.Level
+		}
+		return out
+	}
+	const id = "load-list-books-slow"
+	for verdict, want := range map[string]string{"confirmed_by_code": "fail note", "unconfirmed": "review none", "wrong": "pass none"} {
+		got := kinds(func(s *stagesRun) { s.entry(t, "recheck", "verdicts", "problem_id", id)["verdict"] = verdict })
+		if got["problem_"+id] != want || got["problem_test-import-books-untested"] != "fail note" {
+			t.Errorf("an improvement that is %s is %q, a folded one %q", verdict, got["problem_"+id], got["problem_test-import-books-untested"])
 		}
 	}
 }

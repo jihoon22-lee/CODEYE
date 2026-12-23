@@ -69,7 +69,8 @@ const (
 	ChangeScopeSince = 33
 	// ResultGradeSince (grade.go) is 36, TidyUpSince 37, ToolchainVersionsSince 38,
 	// AIReviewOptionalSince (build_ai_review.go) 39, DirectReviewSince
-	// (review_direct.go) 40, AnalysisSince (analysis.go) 43.
+	// (review_direct.go) 40, AnalysisSince (analysis.go) 43, SeldomFoldedSince
+	// (analysis.go) 44.
 )
 
 // Why a located code or document evidence of a finding has no excerpt

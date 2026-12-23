@@ -85,24 +85,27 @@ var modelCoverage = map[string]bool{OpeningModelNotRequested: true, OpeningModel
 // result per analyzer and rule, so one noisy rule cannot fill the list (the
 // analyzer and rule survive the code-free projection, the message does not);
 // at most OpeningFirstMax. Structure and duplication measurements are not
-// findings and stay in their section.
+// findings and stay in their section, and a problem folded in its item is not
+// one to check first.
 func checkFirst(r Report) []Finding {
 	ai := aiFindings(r)
+	folded := r.Analysis.folded()
 	obs := make(map[string]Observation, len(r.Observations))
 	for _, o := range r.Observations {
 		obs[o.ID] = o
 	}
-	// A tool result behind a confirmed problem of the stages is that problem.
+	// A tool result behind a confirmed problem of the stages is that problem,
+	// and one behind a folded problem is folded with it.
 	problems := stageProblems(r)
 	stands := func(f Finding) bool {
 		return slices.ContainsFunc(f.ObservationIDs, func(id string) bool {
 			j := obs[id].Judgement
-			return j != nil && !improvement(problems[j.FindingID]) && slices.Contains([]string{ValidationSupported, ValidationReproduced}, problems[j.FindingID].Validation)
+			return j != nil && (folded[j.FindingID] || !improvement(problems[j.FindingID]) && slices.Contains([]string{ValidationSupported, ValidationReproduced}, problems[j.FindingID].Validation))
 		})
 	}
 	var list []Finding
 	for _, f := range r.Findings {
-		if stands(f) {
+		if stands(f) || folded[f.ID] {
 			continue
 		}
 		if hiddenDisposition[f.Disposition] || f.Reference != "" || f.Severity == "info" || improvement(f) ||
