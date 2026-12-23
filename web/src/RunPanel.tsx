@@ -422,7 +422,7 @@ export function OperatorRecoveries({ items }: { items: OperatorRecovery[] }) {
     <p id={id}><strong>{k.title}</strong></p>
     <p className="small">{k.intro}</p>
     <ul className="plain">{items.map(o => <li key={o.attempt_id} data-node-state={o.node_state}>
-      <p>{stateText(o)}{o.node_code !== null && <span className="small"> {k.code(shorten(o.node_code, 60))}</span>}</p>
+      <p>{stateText(o)}{o.node_code !== null && <span className="small"> {Object.hasOwn(k.codes, o.node_code) ? k.codes[o.node_code] : k.code(shorten(o.node_code, 60))}</span>}</p>
       {o.node_state === 'acknowledged' && o.verification !== null && <p className="small">{Object.hasOwn(k.verifications, o.verification) ? k.verifications[o.verification] : k.verificationUnknown(shorten(o.verification, 60))}</p>}
       <p className="small">
         {k.confirmed(formatInstant(o.confirmed_at))}

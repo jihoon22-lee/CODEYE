@@ -83,6 +83,10 @@ var inlineReasons = map[string]string{
 	"github_not_found":                 "pull request를 찾을 수 없음",
 	"github_rate_limited":              "GitHub API 사용 한도 초과",
 	"github_unavailable":               "GitHub에 연결하지 못함",
+	"github_response_invalid":          "GitHub의 응답을 이해하지 못함",
+	"github_body_too_large":            "GitHub가 댓글 내용이 너무 길다고 거부함",
+	"token_refused":                    "GitHub가 플랫폼 인증정보를 거부함",
+	"no_credential":                    "이 GitHub 호스트의 플랫폼 인증정보가 없음",
 	ReasonStore:                        "CODEYE 데이터베이스를 쓸 수 없음",
 }
 

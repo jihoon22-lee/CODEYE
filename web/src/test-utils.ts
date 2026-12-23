@@ -1,4 +1,19 @@
+// @ts-expect-error TS2591
+import { readFileSync } from 'node:fs';
 import { vi } from 'vitest';
+
+// The codes the server can send, read from the constants of its source (a file under internal/) whose
+// names start with prefix.
+export const serverCodes = (file: string, prefix: string): string[] =>
+  [...(readFileSync(`../internal/${file}`, 'utf8') as string).matchAll(new RegExp(`\\b${prefix}[A-Z][A-Za-z]*\\s*=\\s*"([a-z_.]+)"`, 'g'))].map(m => m[1]!);
+
+// The values of an enum of the API contract, given by the text that stands before its list.
+export const apiEnum = (before: string): string[] => {
+  const text = readFileSync('../api/openapi.yaml', 'utf8') as string;
+  const at = text.indexOf(before);
+  const list = at < 0 ? null : /enum:\s*\[([^\]]*)\]/.exec(text.slice(at));
+  return (list?.[1] ?? '').split(',').map(v => v.trim().replaceAll("'", '')).filter(v => v !== '' && v !== 'null');
+};
 
 export type Call = { method: string; url: string; headers: Record<string, string>; body: unknown; credentials?: RequestCredentials };
 export type Handler = (call: Call) => Response | Promise<Response> | 'network';
