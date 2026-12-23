@@ -431,3 +431,52 @@ func TestAgentDeathClosesWorkerJob(t *testing.T) {
 		}
 	}
 }
+
+// The call that reads the Job may be the one that makes the goroutine's stack
+// grow, which moves the variables on it: a reading must be the system's
+// wherever the stack ends, or a process that is still there reads as gone.
+func TestJobReadingWhereTheStackGrows(t *testing.T) {
+	cmd := exec.Command(helperExe(t), helperArg, "sleep")
+	pp, fail := startContained(cmd)
+	if fail != nil {
+		t.Fatalf("start: %+v", fail)
+	}
+	p := pp.(*winProc)
+	defer func() {
+		_ = windows.TerminateJobObject(p.job, 1)
+		_ = cmd.Wait()
+		p.release()
+	}()
+	type reading struct {
+		jobReading
+		err error
+	}
+	lost := 0
+	const depths = 2000
+	for depth := range depths {
+		got := make(chan reading)
+		go atDepth(depth, func() {
+			r, err := p.readJob()
+			got <- reading{r, err}
+		})
+		if r := <-got; r.err != nil || r.active != 1 || len(r.ids) != 1 || int(r.ids[0]) != p.pid {
+			if lost++; lost <= 5 {
+				t.Errorf("at depth %d: %+v", depth, r)
+			}
+		}
+	}
+	if lost > 0 {
+		t.Errorf("%d of %d readings are not the Job's", lost, depths)
+	}
+}
+
+// atDepth calls f with depth more frames on the stack.
+//
+//go:noinline
+func atDepth(depth int, f func()) {
+	if depth > 0 {
+		atDepth(depth-1, f)
+		return
+	}
+	f()
+}

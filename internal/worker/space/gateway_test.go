@@ -119,7 +119,10 @@ func TestGatewayOpensOnlyTheListedRegistries(t *testing.T) {
 			}
 			go func() {
 				defer c.Close()
-				line, _ := bufio.NewReader(c).ReadString('\n')
+				line, err := bufio.NewReader(c).ReadString('\n')
+				if err != nil {
+					return // closed without a line: an answer here would be counted
+				}
 				fmt.Fprintf(c, "echo %s", line)
 			}()
 		}
