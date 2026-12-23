@@ -282,6 +282,11 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-1852 | 받기를 끈 job과 켠 job의 없는 패키지(`tsc`·`eslint`의 `TestMissingPackageIsAFailureUnlessDownloadsAreOff`, `rustpack`의 `TestMissingCrateIsAFailureUnlessDownloadsAreOff`, 재생과 실제 도구 시험의 `gap`·`nodeps`). cargo가 crates.io, 다른 레지스트리, Git에서 찾지 못함, 경로와 vendor 디렉터리에 없음, 맞는 버전이 없음, 다른 오류가 함께 있음. tsc에 문법 오류나 어긋난 종료 코드가 함께 있음, 저장소 안의 파일이 없음 | 받기를 끈 job에서 받아야 하는 패키지만 없으면 `unsupported`(`dependency_download_disabled`)이고 처리 파일은 null이다. 나머지는 `failed`(`dependency_unavailable`)다. 미지원만 예약 생략의 기준이 될 수 있다 | REQ-044, REQ-013; [A252](DECISIONS.md#분석기) |
 | TC-1853 | `.codeye.yml`이 폴더를 제외함. PR이 제외한 파일과 다른 파일을 바꿈, 제외한 폴더 안으로·밖으로·안에서 이름을 바꿈, 그 안으로 베낌, 변경을 계산하지 못해 GitHub의 목록을 씀, 제외한 바뀐 파일에서 비밀값을 찾음, 제외한 문서와 다른 문서가 있음 | 단계는 제외하지 않은 파일과 문서의 이름과 수만 받는다. 제외한 폴더로 옮긴 파일은 옛 이름이 지워진 것으로 받는다. 제외한 파일의 비밀값에는 `F` 번호가 붙고 그 위치는 이 PR의 변경이다. 단계 기록은 PR이 바꾼 파일을 모두 센다 | REQ-051; [A114](DECISIONS.md) |
 | TC-1854 | 공급자가 입력 가운데 캐시에서 읽은 토큰을 알려 줌(실제 OpenCode와 루프백 모델 서버, 입력 50 중 40) | 대화의 `usage`가 캐시에 들지 않은 입력 10과 `cache_read` 40을 따로 적는다. 여러 메시지와 끊긴 메시지에서도 더한다 | REQ-056; [단계 기록](EXECUTION.md#단계-기록) |
+| TC-1855 | 통로로 GitHub의 릴리스 파일, 소스 묶음, 설치 스크립트, 릴리스 조회와 Playwright의 브라우저를 받음(다른 호스트로 넘겨 보내는 가짜 서버). 목록에 없는 이웃 호스트, GitHub의 다른 포트, 오프라인 노드 | 넘겨 보낸 곳까지 열려 끝까지 받는다. 목록에 없는 호스트와 443이 아닌 포트는 `host_not_listed`로 거절되고 기록에 남는다. 오프라인이면 모두 거절된다 | REQ-057; [A253](DECISIONS.md#분석-단계) |
+| TC-1856 | 준비 단계가 통로로 받아 홈에 둔 프로그램을 통로가 없는 다음 단계에서 실행 | 그대로 실행된다. 다음 단계에서 같은 주소로 받는 것은 실패한다 | REQ-057; [A253](DECISIONS.md#분석-단계) |
+| TC-1857 | 공개 주소를 여는 통로, 운영자 registry만 여는 통로, 통로가 없는 공간의 환경변수와 `run` 도구의 설명 | 브라우저를 함께 받는 패키지의 건너뛰기 변수는 셋 모두에 있다. Electron의 실행 파일과 uv의 Python은 공개 주소가 열렸을 때만 받는다. 도구의 설명은 그 단계에서 닿는 곳을 말하고, 공개 주소가 닫혀 있으면 GitHub를 말하지 않는다 | REQ-057; [A253](DECISIONS.md#분석-단계) |
+| TC-1858 | 한 분석의 두 단계와 다른 분석이 `/etc/machine-id`를 읽음 | 32자리 16진수다. 한 분석의 단계는 같은 값을, 다른 분석은 다른 값을 본다. 노드의 값이 아니다 | REQ-057; [A254](DECISIONS.md#분석-단계) |
+| TC-1859 | 통로로 연 연결과 운영자의 `http://` registry로 주고받음. 단계가 끝날 때까지 보내고 있음, 요청을 받은 서버가 답하지 않음, 목록에 없는 이름을 기록의 상한보다 많이 물음, 요청이 거절됨. 이 값이 없는 예전 단계 기록을 읽음 | 단계 기록의 `connections`가 주소마다 실제로 옮긴 만큼 보낸 양과 받은 양을 적는다. 연 주소는 기록에서 빠지지 않고, 거절된 주소는 0이다. 예전 기록은 그대로 열린다 | REQ-057; [A253](DECISIONS.md#분석-단계) |
 | TC-1865 | 테스트와 앱 실행·QA의 대화. 받은 항목에 모두 결과가 있고 실패한 항목, 찾은 문제, 저장하지 않은 화면을 이유로 `partial`로 끝낸 것. 항목 하나를 남기거나 `not_tried`로 적은 것. 여러 대화 가운데 하나만 남긴 것 | 첫째는 그 몫이 끝난 것이고 대화가 적은 이유가 단계 기록에 남는다. 나머지는 `partial`이다. 규칙은 `partial`이라 한 대화가 있으면 `stage_reported`, 모두 `done`이라 했으면 `stage_incomplete`다 | REQ-055,056; [A256](DECISIONS.md#분석-단계) |
 | TC-1866 | 돌리지 못한 테스트를 두고 `done`이나 `partial`로 끝낸 대화. 같은 이름으로 다시 돌려 적은 대화, 그 테스트를 적지 않은 다른 묶음의 대화, 남은 시간이 5분 아래인 대화, `not_done`으로 끝낸 대화 | 그것을 적은 대화만 한 번 돌려보내고, 답에 테스트의 이름, 명령 번호, 적은 이유가 있다. 두 번째 끝내기는 받는다. 나머지 대화는 이 이유로 돌려보내지 않는다 | REQ-055; [A256](DECISIONS.md#분석-단계) |
 | TC-1867 | 돌리지 못한 테스트만 남은 테스트 단계. 대화가 모두 `done`이라 한 것, 하나가 `partial`이라 한 것, 나중에 돌려 `pass`나 `fail`로 적은 것. 소스와 설정이 그대로인 다음 예약 실행 | 규칙은 차례로 `stage_tests_not_run`, `stage_reported`이고 상태는 `partial`이다. 셋째는 `done`이다. 예약 실행은 모두 생략한다. 보고서가 다른 이유로도 `partial`이면 그 이유로 판단한다 | REQ-044,055; [A256](DECISIONS.md#분석-단계) |
@@ -313,6 +318,11 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | `TestStartAppWaitsForTheAppsAnswer`, `TestStartDatabaseGivesAnEmptyPostgres`, `TestLoad*` | TC-1679 | 없음 |
 | `TestWriteFileMakesNewFilesOnly` | TC-1680 | 없음 |
 | `TestADirectoryThatHoldsAHiddenPathIsNotShown`, `TestToolsShowOnlyTheirInstallation`, `TestSightFollowsLinks`, `TestTheAccountsHomeIsNotTheWorkers`, `TestEtcShowsCertificatesAndNoKeys` | TC-1681 | 없음 |
+| `TestGatewayOpensWhatInstallCommandsDownload`, `TestGatewayForwardsReadsOfAPlainOperatorRegistry` | TC-1855 | 실제 GitHub와 Playwright에서 받는 것 |
+| `TestPackagesComeThroughTheGateway` | TC-1856 | 실제 브라우저를 받아 여는 것 |
+| `TestEnvironmentFollowsWhatMayBeFetched`, `TestCommandsGetTheirOwnEnvironment`, `TestRunSaysWhatMayBeDownloaded` | TC-1857 | 없음 |
+| `TestTheMachineIDIsTheAnalysisOwn` | TC-1858 | 없음 |
+| `TestGatewayCountsEveryByteSent`, `TestGatewayCountsARequestWithoutAnAnswer`, `TestGatewayOpensOnlyTheListedRegistries`, `TestGatewayForwardsReadsOfAPlainOperatorRegistry`, `TestPackagesComeThroughTheGateway`, `TestAnalysisGoesThroughEveryStage`, `TestStageRecordRoundTrip` | TC-1859 | 없음 |
 
 ### 단계 실행과 기록의 시험
 
@@ -1850,7 +1860,7 @@ GitHub token, pull request, 결과 댓글([GitHub 연결](GITHUB.md), [pull requ
 | REQ-053 | GITHUB, SECURITY, API, EXECUTION, OPERATIONS, GUIDE, REPORT | TC-998~1019 |
 | REQ-054 | EVALUATION-RESULTS | TC-1420~1434 |
 | REQ-055,056 | REQUIREMENTS, EXECUTION, ROADMAP | TC-1657~1659,1672, TC-1690~1717,1758,1760~1765,1774,1784,1788,1793,1810~1829,1865~1870,1872~1875 |
-| REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681,1870 |
+| REQ-057 | REQUIREMENTS, EXECUTION, SECURITY, OPERATIONS, ROADMAP | TC-1660~1664,1671,1672,1674~1681,1855~1859,1870 |
 | REQ-058 | REQUIREMENTS, EXECUTION, API, GUIDE, ROADMAP | TC-1665,1666,1697,1724~1739 |
 | REQ-059 | REQUIREMENTS, ROADMAP | TC-1667 |
 | REQ-060 | REQUIREMENTS, REPORT, GUIDE, ROADMAP | TC-1668,1673, TC-1740~1754, TC-1766~1768,1772, TC-1776,1777,1794,1796 |

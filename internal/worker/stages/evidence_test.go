@@ -28,8 +28,10 @@ type fakeSpaces struct {
 	opened   []space.Stage
 	closed   int
 	commands []space.Command
-	status   executor.Status
-	onRun    func(line string)
+	// asked are the addresses the package gateway was asked for.
+	asked  []space.Connection
+	status executor.Status
+	onRun  func(line string)
 	// blind: the node has no browser.
 	blind bool
 }
@@ -46,7 +48,7 @@ func (f *fakeSpaces) Open(_ context.Context, _ executor.Runner, s space.Stage) (
 	return &fakeSpace{f: f, stage: s}, nil
 }
 func (f *fakeSpaces) Commands() []space.Command       { return append([]space.Command(nil), f.commands...) }
-func (f *fakeSpaces) Connections() []space.Connection { return nil }
+func (f *fakeSpaces) Connections() []space.Connection { return slices.Clone(f.asked) }
 func (f *fakeSpaces) OutputDir() string               { return f.dir }
 
 type fakeSpace struct {

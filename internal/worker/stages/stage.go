@@ -740,7 +740,7 @@ func (a *attempt) write(st *guide.Stage, order int, spec analysis.TaskSpec, f fa
 	if a.evidence.spaces != nil {
 		all := a.evidence.spaces.Connections()
 		for _, c := range all[min(a.asked, len(all)):] {
-			d.Connections = append(d.Connections, stagedoc.Connection{Host: c.Host, Port: c.Port, Opened: c.Allowed, Reason: c.Reason, Requests: c.Count})
+			d.Connections = append(d.Connections, stagedoc.Connection{Host: c.Host, Port: c.Port, Opened: c.Allowed, Reason: c.Reason, Requests: c.Count, SentBytes: c.SentBytes, ReceivedBytes: c.ReceivedBytes})
 		}
 		a.asked = len(all)
 	}

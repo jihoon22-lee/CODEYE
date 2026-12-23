@@ -41,6 +41,23 @@ func TestStageRecordRoundTrip(t *testing.T) {
 	if _, err := Decode([]byte(strings.Replace(string(b), `"title"`, `"titel"`, 1)), want); err == nil {
 		t.Error("an unknown field is refused")
 	}
+	// What crossed to an address is there, and a record written before it was
+	// counted still reads (TC-1859).
+	moved := sample()
+	moved.Connections = []Connection{{Host: "github.com", Port: "443", Opened: true, Requests: 2, SentBytes: 700, ReceivedBytes: 9000}}
+	b, err = Encode(moved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := strings.Replace(string(b), `,"sent_bytes":700,"received_bytes":9000`, "", 1)
+	if before == string(b) {
+		t.Fatalf("no bytes in %s", b)
+	}
+	for raw, want := range map[string]Connection{string(b): moved.Connections[0], before: {Host: "github.com", Port: "443", Opened: true, Requests: 2}} {
+		if d, err := Decode([]byte(raw), Expect{RunID: "r", AttemptID: "a", Snapshot: "d", TaskKey: "stage.build"}); err != nil || len(d.Connections) != 1 || d.Connections[0] != want {
+			t.Errorf("%v %+v, want %+v", err, d.Connections, want)
+		}
+	}
 	with := func(c Change) func(*Document) { return func(d *Document) { d.Change = &c } }
 	near := sample()
 	near.Change = &Change{MergeBase: strings.Repeat("c", 40), DiffSHA256: strings.Repeat("d", 64), Files: 3, Told: 2, Added: 4, Near: []string{"app/store.py:4"}, Promises: []string{"p1"}}

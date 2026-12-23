@@ -359,7 +359,7 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 
 ### agent.dependencies
 
-프로젝트별로 끄는 것은 "고급"의 "의존성 받기"다([의존성 준비](ARCHITECTURE.md#의존성-준비)).
+프로젝트별로 끄는 것은 "고급"의 "의존성 받기"다([의존성 준비](ARCHITECTURE.md#의존성-준비)). 빌드·실행 준비 단계의 [패키지 통로](EXECUTION.md#패키지-통로)도 여기 적은 registry를 연다. `enabled`가 false면 통로는 적은 registry를 쓰지 않는다. 통로 자체는 이 설정으로 닫히지 않는다.
 
 | 키 | 기본값과 규칙 |
 |---|---|
@@ -1627,6 +1627,7 @@ python3 scripts/offline_pack.py check-web web/dist
 | Python | `pip_index_url`, 없으면 PyPI | `pip_index_url`이 없으면 받지 않는다(같은 이유) |
 | Java(Maven) | `maven_repository_url`, 없으면 Maven Central | `maven_repository_url`이 없으면 받지 않는다(같은 이유). SpotBugs는 받기 전과 같이 JDK와 카탈로그의 타입만으로 컴파일한다 |
 | Rust | crates.io 또는 저장소 Cargo 설정의 레지스트리 | 받지 않는다(같은 이유). cargo에는 CODEYE의 미러 설정이 없다 |
+| 빌드·실행 준비 단계의 명령 | 언어별 공개 패키지 저장소, Playwright의 브라우저, GitHub([패키지 통로](EXECUTION.md#패키지-통로))와 `agent.dependencies`의 registry | `agent.dependencies`에 적은 registry만 쓴다. 없으면 아무 데도 닿지 않는다 |
 | Git | `git_hosts` 기본 `["github.com"]` | `git_hosts`에 명시한 호스트만 쓴다. 기본값은 빈 목록이다 |
 | GitHub | 명시한 `github.token_env`와 승인된 GitHub.com/GHES API를 사용 | `git_hosts`에 지정한 GHES의 인증정보만 읽는다. GitHub.com은 이전 등록 여부와 관계없이 연결하지 않는다 |
 | 모델 | OpenCode 설정, API 방식 `auth.json`, CODEYE 키 파일, 환경변수 키 | OpenCode 설정의 `options.baseURL`이나 CODEYE 키 파일의 `base_url`에 운영자의 주소를 명시한다. 필요한 인증 파일은 명시한 경로에서 읽는다. 주소가 없으면 `model_endpoint_not_configured`가 보고서에 남는다 |
