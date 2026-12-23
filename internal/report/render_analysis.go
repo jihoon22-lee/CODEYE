@@ -97,6 +97,9 @@ func (p analysisPage) opening() secBlock {
 	if said(p.a.Overview) != "" {
 		lead.Paras = append(lead.Paras, p.a.Overview)
 	}
+	if p.a.Earlier != nil {
+		lead.Paras = append(lead.Paras, p.earlierLead())
+	}
 	t := &secTable{NoteBelow: true, Head: []string{l.Label("analysis.col.item"), l.Label("analysis.field.result"), l.Label("analysis.col.looked_at")}}
 	add := func(item, result string, looked []AnalysisLookedAt) {
 		t.Rows = append(t.Rows, []secCell{{Text: lab(l, "analysis.item", item), Anchor: resultAnchor + item}, txt(result), textCell(p.lookedAt(looked))})
@@ -114,8 +117,16 @@ func (p analysisPage) opening() secBlock {
 	parts := []secPart{lead, {Table: t}}
 	if len(p.a.Priorities) > 0 {
 		first := &secTable{NoteBelow: true, Head: []string{l.Label("col.finding"), l.Label("analysis.field.reason")}}
+		if p.a.Earlier != nil {
+			first.Head = slices.Insert(first.Head, 1, l.Label("analysis.earlier"))
+		}
 		for _, x := range p.a.Priorities {
-			first.Rows = append(first.Rows, []secCell{{Text: p.findings[x.FindingID].Title, Anchor: x.FindingID}, textCell(x.Reason)})
+			f := p.findings[x.FindingID]
+			row := []secCell{{Text: f.Title, Anchor: x.FindingID}, textCell(x.Reason)}
+			if p.a.Earlier != nil {
+				row = slices.Insert(row, 1, earlierCell(l, f))
+			}
+			first.Rows = append(first.Rows, row)
 		}
 		parts = append(parts, secPart{Heading: l.Label("analysis.first"), Table: first})
 	}
@@ -127,7 +138,7 @@ func (p analysisPage) problemCount(x AnalysisProblems) string {
 	for _, part := range []struct {
 		key string
 		n   int
-	}{{"unconfirmed", x.Unconfirmed}, {"folded", x.Folded}, {"outside", len(x.OutsideFindingIDs)}} {
+	}{{"unconfirmed", x.Unconfirmed}, {"folded", x.Folded}, {"outside", len(x.OutsideFindingIDs)}, {"fixed", len(x.FixedFindingIDs)}} {
 		if part.n > 0 {
 			out += " · " + tf(p.l, "analysis."+part.key, part.n)
 		}
@@ -171,11 +182,13 @@ func (p analysisPage) results() secBlock {
 		open := len(x.FindingIDs) - x.Folded
 		inside := []secPart{{Table: p.problemTable(x.FindingIDs[:open])}}
 		for _, fold := range []struct {
-			key string
-			ids []string
-		}{{"folded", x.FindingIDs[open:]}, {"outside", x.OutsideFindingIDs}, {"wrong", x.WrongFindingIDs}, {"hidden", x.HiddenFindingIDs}} {
+			key   string
+			ids   []string
+			table func([]string) *secTable
+		}{{"folded", x.FindingIDs[open:], p.problemTable}, {"outside", x.OutsideFindingIDs, p.problemTable}, {"fixed", x.FixedFindingIDs, p.fixedTable},
+			{"wrong", x.WrongFindingIDs, p.problemTable}, {"hidden", x.HiddenFindingIDs, p.problemTable}} {
 			if len(fold.ids) > 0 {
-				inside = append(inside, secPart{Fold: tf(l, "analysis."+fold.key, len(fold.ids)), Table: p.problemTable(fold.ids)})
+				inside = append(inside, secPart{Fold: tf(l, "analysis."+fold.key, len(fold.ids)), Table: fold.table(fold.ids)})
 			}
 		}
 		add(item, p.problemCount(*x), x.Text, append(inside, more...)...)
@@ -203,11 +216,17 @@ func (p analysisPage) problemTable(ids []string) *secTable {
 	if often {
 		t.Head = slices.Insert(t.Head, 2, l.Label("analysis.occurs"))
 	}
+	if p.a.Earlier != nil {
+		t.Head = slices.Insert(t.Head, len(t.Head)-1, l.Label("analysis.earlier"))
+	}
 	for _, id := range ids {
 		f := p.findings[id]
 		row := []secCell{{Text: f.Title, Anchor: id}, txt(lab(l, "severity", f.Severity)), txt(findingState(l, f)), p.place(f)}
 		if often {
 			row = slices.Insert(row, 2, textCell(occurs(id)))
+		}
+		if p.a.Earlier != nil {
+			row = slices.Insert(row, len(row)-1, earlierCell(l, f))
 		}
 		t.Rows = append(t.Rows, row)
 	}
@@ -524,7 +543,8 @@ func (p analysisPage) recipes() secBlock {
 }
 
 // problemNotes are the lines a problem adds to its finding: who found it, what
-// the recheck said, whose promise it breaks and the commands that showed it.
+// became of it since an earlier analysis, what the recheck said, whose promise
+// it breaks and the commands that showed it.
 func problemNotes(l Locale, r Report, f Finding) []secItem {
 	x := f.Problem
 	if x == nil || r.Analysis == nil {
@@ -537,6 +557,7 @@ func problemNotes(l Locale, r Report, f Finding) []secItem {
 		}
 	}
 	add("stage", stageTitle(r, x.Stage))
+	out = append(out, earlierNotes(l, f)...)
 	add("verdict_reason", x.VerdictReason)
 	if x.Occurs != "" {
 		out = append(out, secItem{Label: l.Label("analysis.occurs"), Text: lab(l, "analysis.occurs", x.Occurs)})
@@ -610,7 +631,8 @@ func stageTitle(r Report, id string) string {
 
 // problemReadingOrder is the section of the problems with their evidence:
 // the confirmed ones, the ones still to be checked, then in folds the ones
-// folded in their item, the wrong ones and those a person's judgement closed.
+// folded in their item, the fixed ones, the wrong ones and those a person's
+// judgement closed.
 func (v secView) problemReadingOrder(parts []secPart) []secPart {
 	l := v.L
 	var out, folded []secPart
@@ -621,7 +643,7 @@ func (v secView) problemReadingOrder(parts []secPart) []secPart {
 		}
 		for _, g := range groups {
 			switch g.Heading {
-			case l.Label("review.reading_seldom"), l.Label("review.reading_refuted"), l.Label("review.reading_disposition"), l.Label("review.reading_related_records"):
+			case l.Label("review.reading_seldom"), l.Label("review.reading_fixed"), l.Label("review.reading_refuted"), l.Label("review.reading_disposition"), l.Label("review.reading_related_records"):
 				g.Fold, g.Heading = g.Heading, ""
 				folded = append(folded, g)
 			default:

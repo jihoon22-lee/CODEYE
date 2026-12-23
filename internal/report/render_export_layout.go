@@ -29,6 +29,10 @@ type exportKeyFacts struct {
 	// with its reasons.
 	Areas     []exportSeverityCount
 	Reference *exportReference
+	// Earlier are the numbers of an analysis that went on from another
+	// (earlierFacts), under EarlierLabel.
+	EarlierLabel string
+	Earlier      []exportSeverityCount
 }
 
 // exportReference is the folded "참고" count and its reasons, read from
@@ -88,6 +92,7 @@ func (v secView) KeyFacts() exportKeyFacts {
 			k.Areas = append(k.Areas, exportSeverityCount{Code: item, Label: lab(l, "analysis.item", item), Count: n})
 		}
 		k.GapsLabel, k.Gaps = l.Label("analysis.item.not_done"), x.NotDone.Count
+		k.EarlierLabel, k.Earlier = l.Label("analysis.earlier"), earlierFacts(l, a)
 		if r.Summary.Areas != nil {
 			k.Reference = storedReference(l, *r.Summary.Areas)
 		}
@@ -382,8 +387,9 @@ func (a actionBlock) CoverageCount(l Locale) string {
 }
 func (a actionBlock) CoverageFirst() string { return a.coverageFirst }
 
-// mdAreaLine is the first screen's default list by area and the reference
-// count with its reasons, in the Markdown exports of a graded revision.
+// mdAreaLine is the first screen's default list by area, what became of the
+// last analysis's problems and the reference count with its reasons, in the
+// Markdown exports of a graded revision.
 func mdAreaLine(p func(...string), k exportKeyFacts) {
 	if k.Areas == nil {
 		return
@@ -395,6 +401,14 @@ func mdAreaLine(p func(...string), k exportKeyFacts) {
 	parts = append(parts, mdText(k.GapsLabel)+" "+strconv.Itoa(k.Gaps))
 	p(strings.Join(parts, " · "))
 	p()
+	if k.Earlier != nil {
+		parts = parts[:0]
+		for _, x := range k.Earlier {
+			parts = append(parts, mdText(x.Label)+" "+x.Text())
+		}
+		p("**", mdText(k.EarlierLabel), "** ", strings.Join(parts, " · "))
+		p()
+	}
 	if ref := k.Reference; ref != nil {
 		line := mdText(ref.Label) + " " + strconv.Itoa(ref.Count)
 		if len(ref.Reasons) > 0 {

@@ -82,6 +82,7 @@ export const findingIssueKo = {
   reasons: {
     issue_not_github_repository: '이 프로젝트는 GitHub 저장소가 아니어서(로컬·NFS 폴더 또는 GitHub API가 없는 호스트) 이슈를 만들 수 없습니다.',
     issue_no_fingerprint: '이 발견에는 이전 실행과 잇는 식별이 없어 이슈를 만들 수 없습니다. 새 실행의 보고서에서 만드세요.',
+    issue_finding_fixed: '고쳐진 문제라서 이슈를 만들지 않습니다.',
     github_token_missing: '서비스에 이 GitHub 호스트의 플랫폼 인증정보가 없습니다. 운영자에게 연결 설정을 요청하세요.',
     issue_role_required: '이슈는 프로젝트 소유자·manager·runner만 만들 수 있습니다.',
     github_unauthorized: 'GitHub가 플랫폼 인증정보를 거부했습니다. 운영자에게 연결 설정을 확인해 달라고 요청하세요.',

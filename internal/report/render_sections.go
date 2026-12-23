@@ -346,7 +346,7 @@ func newSecView(r Report, digest string, l Locale) secView {
 	t := &secTable{Head: []string{l.Label("col.section"), l.Label("col.state"), l.Label("col.counts")}}
 	for _, s := range r.Overview.Sections {
 		var parts []string
-		for _, c := range countsOf(l, s.Key, shownSectionCounts(r, s.Key, s.Counts), countOrder[s.Key]) {
+		for _, c := range countFixedToo(l, r, countsOf(l, s.Key, shownSectionCounts(r, s.Key, s.Counts), countOrder[s.Key])) {
 			parts = append(parts, c.Label+" "+c.Value)
 		}
 		st := "-"
@@ -675,7 +675,7 @@ func newSecView(r Report, digest string, l Locale) secView {
 		}
 		lead = append(lead, tf(l, "review.exposed", optInt(c.ExposedFiles, l.Label("unknown")), c.InventoryFiles))
 	}
-	cb.Parts = append(cb.Parts, secPart{Paras: lead, Counts: countsOf(l, SectionCodeReview, overviewCounts(r, SectionCodeReview), countOrder[SectionCodeReview])})
+	cb.Parts = append(cb.Parts, secPart{Paras: lead, Counts: countFixedToo(l, r, countsOf(l, SectionCodeReview, overviewCounts(r, SectionCodeReview), countOrder[SectionCodeReview]))})
 	if len(c.Roles) > 0 {
 		rt := &secTable{Head: []string{l.Label("col.role"), l.Label("col.task_status"), l.Label("col.result"), l.Label("col.reason")}}
 		for _, x := range c.Roles {
@@ -1415,7 +1415,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{define "key_facts"}}{{with .KeyFacts}}{{if .Areas}}<div class="report-keyfacts-block"><dl class="report-keyfacts kf-areas" aria-label="{{.Label}}">
 {{range .Areas}}<div class="kf-area"><dt>{{.Label}}</dt><dd data-keyfact="area.{{.Code}}">{{.Text}}</dd></div>
 {{end}}<div class="kf-gaps{{if .Gaps}} kf-warn{{end}}"><dt>{{.GapsLabel}}</dt><dd data-keyfact="gaps">{{.Gaps}}</dd></div>
-</dl>{{with .Reference}}<details class="kf-reference"><summary>{{.Label}} <b data-keyfact="reference">{{.Count}}</b></summary>{{if .Reasons}}<ul>{{range .Reasons}}<li>{{.Label}} <b data-keyfact="reference.{{.Code}}">{{.Count}}</b></li>{{end}}</ul>{{end}}</details>{{end}}</div>{{else}}<dl class="report-keyfacts" aria-label="{{.Label}}">
+</dl>{{if .Earlier}}<p class="kf-reference">{{.EarlierLabel}}{{range $i, $x := .Earlier}}{{if $i}} ·{{end}} {{$x.Label}} <b data-keyfact="earlier.{{$x.Code}}">{{$x.Text}}</b>{{end}}</p>{{end}}{{with .Reference}}<details class="kf-reference"><summary>{{.Label}} <b data-keyfact="reference">{{.Count}}</b></summary>{{if .Reasons}}<ul>{{range .Reasons}}<li>{{.Label}} <b data-keyfact="reference.{{.Code}}">{{.Count}}</b></li>{{end}}</ul>{{end}}</details>{{end}}</div>{{else}}<dl class="report-keyfacts" aria-label="{{.Label}}">
 <div class="kf-total"><dt>{{.FindingsLabel}}</dt><dd data-keyfact="findings">{{.Findings}}</dd></div>
 {{range .Severities}}<div class="kf-severity{{with .Code}} kf-{{.}}{{end}}"><dt>{{.Label}}</dt><dd data-keyfact="severity{{with .Code}}.{{.}}{{end}}">{{.Count}}</dd></div>
 {{end}}{{if .Refuted}}<div><dt>{{.RefutedLabel}}</dt><dd data-keyfact="refuted">{{.Refuted}}</dd></div>
@@ -1562,10 +1562,10 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 <li data-change-relation="{{.ChangeRelation}}"{{with .ChangeRelationFrom}} data-change-relation-from="{{.}}"{{end}}>{{$l.Label "finding.change_relation"}} · {{relationText $l .}}</li>{{end}}
 {{range .Locations}}<li>{{$l.Label "col.location"}} · <code>{{.Path}}:{{.StartLine}}-{{.EndLine}}</code></li>{{end}}
 {{range .Conditions}}<li data-evidence="{{join .EvidenceIDs ","}}">{{lab $l "opening.condition" .Status}} · {{.Statement}}</li>{{end}}
-{{$counter := .CounterevidenceIDs}}
+{{$f := .}}
 <li>{{$l.Label "opening.impact"}} · {{.Impact}}</li>
 {{range .Claims}}<li data-evidence="{{join .EvidenceIDs ","}}">{{lab $l "opening.claim" .Kind}} · {{.Assertion}}</li>{{end}}
-{{range .Evidence}}<li data-evidence="{{.ID}}">{{if hasID $counter .ID}}{{$l.Label "opening.counterevidence"}}{{else}}{{$l.Label "finding.evidence"}}{{end}} · {{lab $l "evidence_kind" .Kind}} · {{.Description}} {{with .ArtifactID}}<code>{{.}}</code>{{end}} {{with .JSONPointer}}<code>{{.}}</code>{{end}}{{with .Removed}}<code>merge base {{.Path}}:{{.StartLine}}-{{.EndLine}}</code>{{end}}{{if .Location}}{{template "citation" (findingCitation $l .)}}{{end}}</li>{{end}}
+{{range .Evidence}}<li data-evidence="{{.ID}}">{{evidenceText $l $f .}} · {{.Description}} {{with .ArtifactID}}<code>{{.}}</code>{{end}} {{with .JSONPointer}}<code>{{.}}</code>{{end}}{{with .Removed}}<code>merge base {{.Path}}:{{.StartLine}}-{{.EndLine}}</code>{{end}}{{if .Location}}{{template "citation" (findingCitation $l .)}}{{end}}</li>{{end}}
 {{range .ObservationIDs}}<li><a href="#{{.}}">{{$l.Label "finding.observations"}}</a></li>{{end}}
 <li>{{$l.Label "opening.recommendation"}} · {{.Recommendation.Summary}}</li>
 {{range .Verification}}<li>{{$l.Label "opening.verification"}} · {{.}}</li>{{end}}

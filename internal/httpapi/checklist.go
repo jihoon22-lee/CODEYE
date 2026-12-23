@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/checklist"
@@ -133,6 +134,7 @@ func (s *Server) lastChecked(ctx context.Context, user, run string) ([]checklist
 	}
 	var doc struct {
 		Analysis struct {
+			Results   report.AnalysisResults   `json:"results"`
 			Checklist []report.AnalysisChecked `json:"checklist"`
 		} `json:"analysis"`
 	}
@@ -140,9 +142,19 @@ func (s *Server) lastChecked(ctx context.Context, user, run string) ([]checklist
 		s.log.Error("stored report failed validation", "report_id", rec.ID, "reason", "checklist")
 		return nil, nil
 	}
+	// The problems the result lists: not those found wrong or fixed, nor the
+	// ones a person put aside.
+	listed := map[string]bool{}
+	for _, item := range report.ProblemItems {
+		x := doc.Analysis.Results.Of(item)
+		for _, id := range slices.Concat(x.FindingIDs, x.OutsideFindingIDs) {
+			listed[id] = true
+		}
+	}
 	out := []checklistChecked{}
 	for _, x := range doc.Analysis.Checklist {
-		out = append(out, checklistChecked{ID: x.ID, Level: x.Level, Test: x.Test.Result, Errors: x.CodeReview.Errors.Result, Security: x.CodeReview.Security.Result, App: x.App.Result, Problems: len(x.FindingIDs)})
+		problems := slices.DeleteFunc(x.FindingIDs, func(id string) bool { return !listed[id] })
+		out = append(out, checklistChecked{ID: x.ID, Level: x.Level, Test: x.Test.Result, Errors: x.CodeReview.Errors.Result, Security: x.CodeReview.Security.Result, App: x.App.Result, Problems: len(problems)})
 	}
 	return out, nil
 }

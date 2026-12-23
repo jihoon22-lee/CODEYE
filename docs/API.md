@@ -885,6 +885,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 
 - `issue_not_github_repository`(로컬·NFS 폴더, GitHub API가 없는 호스트)
 - `issue_no_fingerprint`(fp2 식별이 없는 이전 생성기 발견)
+- `issue_finding_fixed`(다시 확인하니 [고쳐진 문제](REPORT.md#carried-problems))
 - `github_token_missing`(그 호스트의 플랫폼 인증정보 없음)
 - `issue_role_required`(viewer, GET만)
 - 그리고 GitHub가 답한 이유:
