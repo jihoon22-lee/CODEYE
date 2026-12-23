@@ -114,9 +114,8 @@ const CHOICES: { key: keyof AnalysisChoices; label: string; help: string }[] = [
 
 // The three choices of registration, turned on and off for the project's next runs. The box shows
 // the stored choice; one the service refuses this user is disabled with the reason, as at
-// registration, and keeps its stored value when another box is saved. The choices are sent whole,
-// as the server stores them, and one save at a time so none is sent from a stale set. A member
-// who may not manage sees the boxes disabled.
+// registration, and keeps its stored value when another box is saved. A save sends the changed
+// choice alone. A member who may not manage sees the boxes disabled.
 function AnalysisChoicesControl({ api, project, setup, onChanged, onForbidden }: Common & { setup: Setup | null; onChanged: (project: Project) => void }) {
   const { busy, error, run } = useAction();
   const [saving, setSaving] = useState<keyof AnalysisChoices | null>(null);
@@ -125,9 +124,9 @@ function AnalysisChoicesControl({ api, project, setup, onChanged, onForbidden }:
   if (!choices) return null;
   const manage = project.can_manage;
   async function change(key: keyof AnalysisChoices, value: boolean) {
-    if (!choices || !manage || choiceLocked(setup, key)) return;
+    if (!manage || choiceLocked(setup, key)) return;
     setSaving(key);
-    const next = await run(() => api.setProjectAnalysis(project.id, { ...choices, [key]: value }), onForbidden);
+    const next = await run(() => api.setProjectAnalysis(project.id, { [key]: value }), onForbidden);
     setSaving(null);
     if (next) onChanged(next);
   }
@@ -150,16 +149,14 @@ function AnalysisChoicesControl({ api, project, setup, onChanged, onForbidden }:
 }
 
 // The repository's .codeye.yml is applied unless the project ignores it (docs/GUIDE.md). The file
-// can only narrow its own analysis; the switch turns it off for this project's runs. The choices
-// are sent whole, as the server stores them.
+// can only narrow its own analysis; the switch turns it off for this project's runs.
 function RepositorySettingsControl({ api, project, onChanged, onForbidden }: Common & { onChanged: (project: Project) => void }) {
   const { busy, error, run } = useAction();
   const choices = project.analysis;
   if (!choices) return null;
   const ignored = choices.ignore_repository_settings === true;
   async function toggle() {
-    if (!choices) return;
-    const next = await run(() => api.setProjectAnalysis(project.id, { ...choices, ignore_repository_settings: !ignored }), onForbidden);
+    const next = await run(() => api.setProjectAnalysis(project.id, { ignore_repository_settings: !ignored }), onForbidden);
     if (next) onChanged(next);
   }
   return <section className="form-cell" aria-labelledby="repository-settings-title">

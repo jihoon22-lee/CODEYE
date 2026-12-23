@@ -257,7 +257,7 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 - `analyzers`는 기준 분석기(go vet, cppcheck, ruff, ESLint, cargo check) 중 하나라도 쓸 수 있으면 `available`이다. 하나도 없으면 분석이 모든 도구를 실행하지 않음으로 기록하므로 `unavailable`(`no_baseline_analyzer`)이다. `configured_tools`는 설정 파일에 적은 도구 경로가 모두 쓸 수 있는지 본다.
 - 모델 연결과 프로세스 제어는 doctor의 검사 항목이 아니다.
 - **종료 코드.** 0은 이 모드에서 중요한 항목이 모두 정상, 1은 중요한 항목이 실패, 2는 사용법·출력 오류다. 이 값은 분석 run 상태와 무관하다.
-  - 중요한 항목은 보고서의 `checks[].blocking`이 `true`인 것이다.
+  - 중요한 항목은 보고서의 `checks[].blocking`이 `true`인 것이다. 텍스트 출력은 이 항목을 맨 앞에 `<- blocks`를 붙여 적고, 웹의 [환경 진단 파일 보기](GUIDE.md#환경-진단-파일-보기)는 표의 맨 위에 **먼저 고칠 항목**으로 보인다.
   - 작업 디스크를 쓸 수 없음, `CODEYE_DATABASE_URL`을 주었는데 질의가 실패함, 쓸 수 있는 기준 분석기가 하나도 없음, 설정에 적은 도구를 쓸 수 없음이 여기에 든다.
   - `--config`의 `database.mode`가 `external`인데 DB 설정이 없는 것도 포함한다.
   - 찾지 못한 선택 도구(git, rust, psql 등)와 DB를 설정하지 않은 상태는 상태만 표시하고 종료 코드를 바꾸지 않는다.

@@ -125,6 +125,7 @@ type Store interface {
 	GetRunView(ctx context.Context, actor, id string) (postgres.RunView, error)
 	CancelRun(ctx context.Context, actor, id string) (postgres.Run, bool, error)
 	SetProjectAnalysis(ctx context.Context, actor, id string, c domain.AnalysisChoices) (int64, error)
+	PatchProjectAnalysis(ctx context.Context, actor, id string, p domain.AnalysisChoicesPatch) (int64, error)
 	ProjectChecklist(ctx context.Context, actor, project string) (postgres.Checklist, error)
 	SaveProjectChecklist(ctx context.Context, actor, project string, read int64, edit checklist.Edit) (postgres.Checklist, []checklist.Fault, error)
 	AttemptChecklist(ctx context.Context, attempt string) (*postgres.RunChecklist, error)
@@ -139,6 +140,7 @@ type Store interface {
 	AddProviderBy(ctx context.Context, by postgres.Principal, host string) (postgres.Provider, bool, error)
 	GetServiceSettings(ctx context.Context) (postgres.ServiceSettings, error)
 	SetServiceSettings(ctx context.Context, by postgres.Principal, p postgres.ServiceSettingsPatch) (postgres.ServiceSettings, error)
+	RequireAdmin(ctx context.Context, by postgres.Principal) error
 	RecordLocalSettingsOperation(ctx context.Context, by postgres.Principal, target, operation string) error
 	OfferFor(ctx context.Context, user string) (nodeproto.AnalysisOffer, error)
 	// ProjectLanguages: the languages the latest reports of the user's readable projects name.

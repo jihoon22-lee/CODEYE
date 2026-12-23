@@ -108,6 +108,7 @@ func (s *Server) apiRoutes() []route {
 		r("POST", "project-deletions/{id}/retry", "project_deletions.retry", true, false, (*Server).retryProjectDeletion).audits(postgres.AuditProjectDeletionRetried),
 		r("PUT", "projects/{id}/archived", "projects.archive", true, true, (*Server).archiveProject).audits(postgres.AuditProjectArchived, postgres.AuditProjectUnarchived),
 		r("PUT", "projects/{id}/analysis", "projects.analysis.put", true, true, (*Server).putProjectAnalysis).audits(postgres.AuditProjectRevised),
+		r("PATCH", "projects/{id}/analysis", "projects.analysis.update", true, true, (*Server).patchProjectAnalysis).audits(postgres.AuditProjectRevised),
 		r("GET", "projects/{id}/checklist", "projects.checklist", true, false, (*Server).getChecklist),
 		r("PUT", "projects/{id}/checklist", "projects.checklist.put", true, true, (*Server).putChecklist).audits(postgres.AuditProjectChecklistSaved),
 		r("GET", "projects/{id}/members", "members.list", true, false, (*Server).listMembers),

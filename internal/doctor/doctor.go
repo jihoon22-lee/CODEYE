@@ -331,7 +331,18 @@ func (r Report) Write(w io.Writer, format string) error {
 	if _, err := fmt.Fprintf(w, "CODEYE foundation · %s/%s · %d CPUs\n", r.Host.OS, r.Host.Arch, r.Host.CPUs); err != nil {
 		return err
 	}
-	for _, c := range r.Checks {
+	// What blocks comes first, not between tools that are only missing.
+	checks := slices.Clone(r.Checks)
+	slices.SortStableFunc(checks, func(a, b Check) int {
+		switch {
+		case a.Blocking == b.Blocking:
+			return 0
+		case a.Blocking:
+			return -1
+		}
+		return 1
+	})
+	for _, c := range checks {
 		mark := ""
 		if c.Blocking {
 			mark = "  <- blocks"

@@ -41,7 +41,7 @@ func TestManagedRuntimePathChangesPreserveOtherSettings(t *testing.T) {
 	if err := os.Symlink(python, interpreter); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := manager.Save(context.Background(), map[string]string{"python": root, "go": "relative/go"}); err == nil {
+	if _, err := manager.Save(context.Background(), map[string]string{"python": root, "go": "relative/go"}, recorded); err == nil {
 		t.Fatal("accepted a relative path")
 	}
 	after, err := os.ReadFile(manager.path)
@@ -49,10 +49,10 @@ func TestManagedRuntimePathChangesPreserveOtherSettings(t *testing.T) {
 		t.Fatalf("invalid batch changed file: %s, %v", after, err)
 	}
 	var invalid *httpapi.InvalidRuntimePath
-	if _, err := manager.Save(context.Background(), map[string]string{"java": interpreter}); !errors.As(err, &invalid) || invalid.Name != "java" {
+	if _, err := manager.Save(context.Background(), map[string]string{"java": interpreter}, recorded); !errors.As(err, &invalid) || invalid.Name != "java" {
 		t.Fatalf("wrong executable: %v", err)
 	}
-	saved, err := manager.Save(context.Background(), map[string]string{"python": root, "go": ""})
+	saved, err := manager.Save(context.Background(), map[string]string{"python": root, "go": ""}, recorded)
 	if err != nil || !saved.Editable || !saved.AutoDetect || !maps.Equal(saved.Paths, map[string]string{"python": interpreter}) || !maps.Equal(saved.AutomaticPaths, defaults) {
 		t.Fatalf("save: %+v, %v", saved, err)
 	}

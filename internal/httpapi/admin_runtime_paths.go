@@ -21,7 +21,11 @@ type RuntimePathSettings struct {
 
 type RuntimePathManager interface {
 	Get() (RuntimePathSettings, error)
-	Save(context.Context, map[string]string) (RuntimePathSettings, error)
+	// Save checks and saves the given paths. It calls record once the
+	// changed settings are in place, and never for a refused or unchanged
+	// save. A failed record puts the earlier settings back and ends in an
+	// *instance.UnrecordedError.
+	Save(ctx context.Context, paths map[string]string, record func() error) (RuntimePathSettings, error)
 }
 
 type InvalidRuntimePath struct{ Name string }
@@ -69,14 +73,13 @@ func (s *Server) adminRuntimePaths(q *request) {
 			}
 			paths[name] = *path
 		}
-		ctx, cancel := q.ctx()
-		err = s.store.RecordLocalSettingsOperation(ctx, q.principal(), "runtime_paths", "save")
-		cancel()
-		if err != nil {
-			s.storeError(q, err)
+		if !s.stillAdministrator(q) {
 			return
 		}
-		view, err = s.inst.RuntimePaths.Save(q.r.Context(), paths)
+		view, err = s.inst.RuntimePaths.Save(q.r.Context(), paths, s.localSettingsRecord(q, "runtime_paths", "save"))
+		if s.answeredUnrecorded(q, "runtime_paths", err) {
+			return
+		}
 	}
 	var invalid *InvalidRuntimePath
 	switch {

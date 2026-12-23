@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 )
@@ -47,20 +48,26 @@ func (m *testOpenCodeConnection) Get() (OpenCodeSettings, error) {
 	return view, nil
 }
 
-func (m *testOpenCodeConnection) Save(fields OpenCodeFields) (OpenCodeSettings, error) {
+func (m *testOpenCodeConnection) Save(fields OpenCodeFields, record func() error) (OpenCodeSettings, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := record(); err != nil {
+		return OpenCodeSettings{}, &instance.UnrecordedError{Err: err}
+	}
 	probe := "not_probed"
 	m.settings = OpenCodeSettings{OpenCodeFields: fields, Editable: true, Configured: true, EffectiveModel: &fields.Model, Probe: &probe}
 	return m.settings, nil
 }
 
-func (m *testOpenCodeConnection) Probe(ctx context.Context) (OpenCodeSettings, error) {
+func (m *testOpenCodeConnection) Probe(ctx context.Context, record func() error) (OpenCodeSettings, error) {
 	if err := ctx.Err(); err != nil {
 		return OpenCodeSettings{}, err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := record(); err != nil {
+		return OpenCodeSettings{}, &instance.UnrecordedError{Err: err}
+	}
 	probe := "failed"
 	m.settings.Probe = &probe
 	view := m.settings

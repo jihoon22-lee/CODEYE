@@ -53,7 +53,7 @@ func TestManagedOpenCodeRejectsInvalidUpdateWithoutReplacingConnection(t *testin
 	t.Cleanup(func() { instanceModelEnv = previousEnv })
 	connection := newManagedOpenCode(settings, state, true, "")
 	valid := httpapi.OpenCodeFields{Executable: executable, ConfigFile: "~/opencode.jsonc"}
-	saved, err := connection.Save(valid)
+	saved, err := connection.Save(valid, recorded)
 	if err != nil || !saved.Editable || !saved.Configured || saved.ConfigFile != profile || saved.EffectiveModel == nil || *saved.EffectiveModel != "lab/reviewer" {
 		t.Fatalf("saving a readable native profile: %#v, %v", saved, err)
 	}
@@ -77,7 +77,7 @@ func TestManagedOpenCodeRejectsInvalidUpdateWithoutReplacingConnection(t *testin
 		{"missing credential", httpapi.OpenCodeFields{Executable: executable, ConfigFile: profile, CredentialFile: "~/missing-auth.json"}, "model_credential_unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			candidate, err := connection.Save(tc.fields)
+			candidate, err := connection.Save(tc.fields, recorded)
 			if !errors.Is(err, httpapi.ErrOpenCodeValidation) || candidate.Reason != tc.reason {
 				t.Fatalf("rejection = %v (%q), want validation error with %q", err, candidate.Reason, tc.reason)
 			}
@@ -164,7 +164,7 @@ func TestManagedOpenCodeListsRegisteredModels(t *testing.T) {
 	// A file that registers models and names no default is saved without a model.
 	selected := filepath.Join(home, "registered.json")
 	write(selected, registered)
-	saved, err := connection.Save(httpapi.OpenCodeFields{Executable: executable, ConfigFile: selected})
+	saved, err := connection.Save(httpapi.OpenCodeFields{Executable: executable, ConfigFile: selected}, recorded)
 	if err != nil || saved.Configured || saved.Reason != "model_not_configured" || saved.ConfigFile != selected || saved.ModelsSource != httpapi.ModelsSourceConfigFile ||
 		saved.ModelsFile != "" || len(saved.Models) != 2 || saved.Models[0].ID != "local/Local LLM" || saved.Models[0].Provider != "Local AI" || saved.Models[0].Default {
 		t.Fatalf("saving a file without a default model: %#v, %v", saved, err)
@@ -176,22 +176,22 @@ func TestManagedOpenCodeListsRegisteredModels(t *testing.T) {
 		}
 	}
 	// One of them is chosen; the name has a space.
-	saved, err = connection.Save(httpapi.OpenCodeFields{Executable: executable, ConfigFile: selected, Model: "local/Local LLM"})
+	saved, err = connection.Save(httpapi.OpenCodeFields{Executable: executable, ConfigFile: selected, Model: "local/Local LLM"}, recorded)
 	if err != nil || !saved.Configured || saved.EffectiveModel == nil || *saved.EffectiveModel != "local/Local LLM" {
 		t.Fatalf("choosing a registered model: %#v, %v", saved, err)
 	}
 	// A model name that is not valid is a reason of its own, not "not configured".
-	if bad, err := connection.Save(httpapi.OpenCodeFields{Executable: executable, ConfigFile: selected, Model: "local/Local LLM "}); !errors.Is(err, httpapi.ErrOpenCodeValidation) || bad.Reason != "model_name_invalid" {
+	if bad, err := connection.Save(httpapi.OpenCodeFields{Executable: executable, ConfigFile: selected, Model: "local/Local LLM "}, recorded); !errors.Is(err, httpapi.ErrOpenCodeValidation) || bad.Reason != "model_name_invalid" {
 		t.Fatalf("an invalid name: %#v, %v", bad, err)
 	}
 	// A name shaped like a credential is refused as well: a call record would
 	// refuse it, so saving it would end every review.
 	credential := "s" + "k-" + "proj-abc123def456"
-	if bad, err := connection.Save(httpapi.OpenCodeFields{Executable: executable, ConfigFile: selected, Model: "local/vendor/" + credential}); !errors.Is(err, httpapi.ErrOpenCodeValidation) || bad.Reason != "model_name_invalid" {
+	if bad, err := connection.Save(httpapi.OpenCodeFields{Executable: executable, ConfigFile: selected, Model: "local/vendor/" + credential}, recorded); !errors.Is(err, httpapi.ErrOpenCodeValidation) || bad.Reason != "model_name_invalid" {
 		t.Fatalf("a credential-shaped name: %#v, %v", bad, err)
 	}
 	// A file that cannot be read says so; it lists nothing.
-	if _, err := connection.Save(httpapi.OpenCodeFields{Executable: executable, ConfigFile: filepath.Join(home, "absent.json")}); err == nil {
+	if _, err := connection.Save(httpapi.OpenCodeFields{Executable: executable, ConfigFile: filepath.Join(home, "absent.json")}, recorded); err == nil {
 		t.Fatal("saved a file that does not exist")
 	}
 	broken := filepath.Join(home, "broken.json")

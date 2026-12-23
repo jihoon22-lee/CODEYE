@@ -31,7 +31,7 @@ function app(over: Record<string, (call: Call) => Response | undefined> = {}) {
     'GET /api/v1/setup': () => json(200, SETUP),
     'GET /api/v1/projects': () => json(200, { items: [], next_cursor: null }),
     'POST /api/v1/projects': () => json(201, REPO),
-    'PUT /api/v1/projects/p-repo/analysis': call => json(200, { ...REPO, analysis: call.body }),
+    'PATCH /api/v1/projects/p-repo/analysis': call => json(200, { ...REPO, analysis: { ...REPO.analysis, ...(call.body as object) } }),
     'POST /api/v1/projects/p-repo/runs': () => json(202, { id: 'run-p', status: 'queued', version: 1, url: '/api/v1/runs/run-p' }),
     'GET /api/v1/runs/run-p': () => json(200, { ...runView({ id: 'run-p', project_id: 'p-repo', status: 'running' }), pull_request: PR }),
     'GET /api/v1/projects/p-repo/schedules': () => json(200, { items: [], can_manage: true }),
@@ -60,7 +60,7 @@ describe('pull-request addresses', () => {
     await flush();
     const created = a.calls.find(c => c.method === 'POST' && c.url === '/api/v1/projects')!;
     expect(created.body).toMatchObject({ source: { kind: 'git', repository_url: 'https://github.com/acme/widget' } });
-    expect(a.calls.find(c => c.method === 'PUT')!.body).toMatchObject({ comment_on_pull_request: true, omit_comment_report_link: true });
+    expect(a.calls.find(c => c.method === 'PATCH')!.body).toEqual({ comment_on_pull_request: true, omit_comment_report_link: true });
     const run = a.calls.find(c => c.method === 'POST' && c.url === '/api/v1/projects/p-repo/runs')!;
     expect(run.body).toEqual({ profile: 'stages', source_policy: 'latest_at_acquire', scope: { kind: 'full' }, pull_request: { number: 7, comment: true } });
     // The run shows its pull request and comment state.
@@ -77,7 +77,7 @@ describe('pull-request addresses', () => {
     const run = a.calls.find(c => c.method === 'POST' && c.url === '/api/v1/projects/p-repo/runs')!;
     expect(run.body).toMatchObject({ pull_request: { number: 8 } });
     expect((run.body as { pull_request: object }).pull_request).not.toHaveProperty('comment');
-    expect(a.calls.some(c => c.method === 'PUT')).toBe(false);
+    expect(a.calls.some(c => c.url.endsWith('/analysis'))).toBe(false);
     expect(screen.getByText(t.pullRequest.errors.PULL_REQUEST_NOT_FOUND!, { exact: false })).toBeTruthy();
   });
 
@@ -90,7 +90,20 @@ describe('pull-request addresses', () => {
     fireEvent.change(screen.getByLabelText(t.pullRequest.inlineLabel), { target: { value: 'off' } });
     fireEvent.click(screen.getByRole('button', { name: t.quick.submit }));
     await flush();
-    expect(a.calls.find(c => c.method === 'PUT')!.body).toMatchObject({ comment_on_pull_request: true, inline_comment_limit: 0 });
+    expect(a.calls.find(c => c.method === 'PATCH')!.body).toEqual({ comment_on_pull_request: true, inline_comment_limit: 0 });
+  });
+
+  // TC-1882: a choice the project already has is not sent again.
+  it('sends only the pull-request choices the project does not have yet', async () => {
+    const a = renderApp(app({ 'POST /api/v1/projects': () => json(200, { ...REPO, analysis: { ...REPO.analysis, comment_on_pull_request: true } }) }));
+    await flush();
+    type(t.quick.field, 'https://github.com/acme/widget/pull/7');
+    fireEvent.click(screen.getByLabelText(t.pullRequest.commentBox));
+    fireEvent.change(screen.getByLabelText(t.pullRequest.inlineLabel), { target: { value: 'off' } });
+    fireEvent.click(screen.getByRole('button', { name: t.quick.submit }));
+    await flush();
+    expect(a.calls.filter(c => c.method === 'PATCH').map(c => c.body)).toEqual([{ inline_comment_limit: 0 }]);
+    expect(a.calls.find(c => c.url === '/api/v1/projects/p-repo/runs')!.body).toMatchObject({ pull_request: { number: 7, comment: true } });
   });
 
   it('shows what the line comments came to, with the reason and the review', async () => {

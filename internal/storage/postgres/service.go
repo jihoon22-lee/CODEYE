@@ -274,6 +274,16 @@ func (s *Store) SetServiceSettings(ctx context.Context, by Principal, p ServiceS
 	})
 }
 
+// RequireAdmin checks that by is an enabled administrator now (or the
+// operator). It changes and records nothing: a local installation operation
+// asks it before it starts working.
+func (s *Store) RequireAdmin(ctx context.Context, by Principal) error {
+	_, err := transaction(ctx, s, func(tx pgx.Tx) (struct{}, error) {
+		return struct{}{}, requireAdmin(ctx, tx, by)
+	})
+	return err
+}
+
 // RecordLocalSettingsOperation authorizes and audits a local installation
 // operation. Settings and probe work happen on the service machine outside
 // the transaction. The audit row records no paths or provider details.

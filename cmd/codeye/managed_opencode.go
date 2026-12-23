@@ -194,7 +194,7 @@ func servicePath(path, home string) (string, error) {
 	return filepath.Clean(path), nil
 }
 
-func (c *managedOpenCode) Save(fields httpapi.OpenCodeFields) (httpapi.OpenCodeSettings, error) {
+func (c *managedOpenCode) Save(fields httpapi.OpenCodeFields, record func() error) (httpapi.OpenCodeSettings, error) {
 	if !c.mutating.TryLock() {
 		return httpapi.OpenCodeSettings{}, httpapi.ErrOpenCodeBusy
 	}
@@ -226,7 +226,7 @@ func (c *managedOpenCode) Save(fields httpapi.OpenCodeFields) (httpapi.OpenCodeS
 	}
 	edit.DataDir = &dataDir
 	var view httpapi.OpenCodeSettings
-	cfg, err := instance.EditFileChecked(c.path, knownTools(), instance.ConfigEdit{OpenCode: &edit}, func(cfg *instance.Config) error {
+	cfg, err := instance.EditFileChecked(c.path, knownTools(), instance.ConfigEdit{OpenCode: &edit, Saved: record}, func(cfg *instance.Config) error {
 		if cfg.StateDir != c.layout.Root {
 			return httpapi.ErrOpenCodeValidation
 		}
@@ -241,6 +241,10 @@ func (c *managedOpenCode) Save(fields httpapi.OpenCodeFields) (httpapi.OpenCodeS
 		}
 		return nil
 	})
+	var unrecorded *instance.UnrecordedError
+	if errors.As(err, &unrecorded) {
+		return httpapi.OpenCodeSettings{}, err
+	}
 	if err != nil {
 		// The instance validator may describe operator-entered values. The
 		// HTTP adapter returns only stable reason codes.
@@ -250,7 +254,7 @@ func (c *managedOpenCode) Save(fields httpapi.OpenCodeFields) (httpapi.OpenCodeS
 	return view, nil
 }
 
-func (c *managedOpenCode) Probe(ctx context.Context) (httpapi.OpenCodeSettings, error) {
+func (c *managedOpenCode) Probe(ctx context.Context, record func() error) (httpapi.OpenCodeSettings, error) {
 	if !c.mutating.TryLock() {
 		return httpapi.OpenCodeSettings{}, httpapi.ErrOpenCodeBusy
 	}
@@ -266,6 +270,9 @@ func (c *managedOpenCode) Probe(ctx context.Context) (httpapi.OpenCodeSettings, 
 		return view, nil
 	}
 	identity := model.ProbeFingerprint()
+	if err := record(); err != nil {
+		return httpapi.OpenCodeSettings{}, &instance.UnrecordedError{Err: err}
+	}
 	// The admin check is the plain request; the tool round trip stays due
 	// for the next codeye up or codeye model probe.
 	result := probeModelPlain(ctx, model.Caller())

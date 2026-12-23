@@ -1113,6 +1113,12 @@ def check_openapi(file: Path) -> int:
     validator.validate(body["example"])
     for paths in ({}, {"other": ""}, {"python": None}):
         ensure(not validator.is_valid({"paths": paths}), "Invalid runtime path patch allowed")
+    choices, change = (document["components"]["schemas"][n] for n in ("AnalysisChoices", "AnalysisChoicesPatch"))
+    ensure(set(change["properties"]) == set(choices["properties"]), "A change of the analysis choices names every choice of the whole set")
+    validator = Draft202012Validator(change)
+    validator.validate(change["example"])
+    for body in ({}, {"other": True}, {"run_build_scripts": None}, {"inline_comment_limit": 51}):
+        ensure(not validator.is_valid(body), "Invalid change of the analysis choices allowed")
     return refs
 
 
