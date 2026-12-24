@@ -213,8 +213,8 @@ jobs:
   native-multinode:
     name: Linux / several nodes on one host
     runs-on: ubuntu-24.04
-    # The several-node smoke (scripts/multinode_smoke.py) took about two
-    # minutes on the WSL2 development host. It waits out real leases (30 s)
+    # The several-node smoke (scripts/multinode_smoke.py) takes about
+    # five minutes. It waits out real leases (180 s)
     # and runs in a job of its own. Without IPv6 loopback it falls back to
     # 127.0.0.1 and 127.0.0.2 (both paths pass on the development host).
     timeout-minutes: 15

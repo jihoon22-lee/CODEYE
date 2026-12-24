@@ -502,9 +502,14 @@ func (ag *Agent) heartbeatInterval() time.Duration {
 	return nodeproto.HeartbeatSeconds * time.Second
 }
 
-func (ag *Agent) leaseDuration() time.Duration {
+// leaseDuration is how long the controller keeps the lease without a renewal:
+// the length the lease itself names, else the one announced at enrollment.
+func (ag *Agent) leaseDuration(l nodeproto.Lease) time.Duration {
 	if ag.cfg.LeaseDuration > 0 {
 		return ag.cfg.LeaseDuration
+	}
+	if l.LeaseSeconds > 0 {
+		return time.Duration(l.LeaseSeconds) * time.Second
 	}
 	if ag.ident != nil && ag.ident.LeaseSeconds > 0 {
 		return time.Duration(ag.ident.LeaseSeconds) * time.Second

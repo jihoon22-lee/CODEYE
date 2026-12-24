@@ -40,7 +40,7 @@ func (ag *Agent) leaseLost(att *activeAttempt, why string) {
 // last successful renewal triggers lease loss even if the network hangs.
 func (ag *Agent) watch(ctx context.Context, w *workerProc, att *activeAttempt) {
 	interval := ag.heartbeatInterval()
-	limit := ag.leaseDuration() - ag.leaseMargin()
+	limit := ag.leaseDuration(att.lease) - ag.leaseMargin()
 	t := time.NewTicker(interval / 2)
 	defer t.Stop()
 	nextRenew := time.Now().Add(interval)
@@ -85,6 +85,20 @@ func (ag *Agent) watch(ctx context.Context, w *workerProc, att *activeAttempt) {
 		case IsStale(err):
 			ag.leaseLost(att, "stale_attempt")
 			return
+		}
+	}
+}
+
+// untilAnswered repeats an idempotent request of the attempt while the
+// controller does not answer. The attempt keeps its lease through such a
+// stall, so giving up earlier would lose it to a stall it survives. Once the
+// lease is lost only the first tries are made.
+func (ag *Agent) untilAnswered(att *activeAttempt, fn func() error) error {
+	end := time.Now().Add(ag.leaseDuration(att.lease))
+	for {
+		err := retry(ag.ctx, 6, fn)
+		if err == nil || permanent(err) || ag.ctx.Err() != nil || att.isStale() || !time.Now().Before(end) {
+			return err
 		}
 	}
 }

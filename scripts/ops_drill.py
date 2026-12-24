@@ -292,7 +292,7 @@ def drills(base, root, env, directory, records):
             children.remove(n1)
             t0 = time.monotonic()
             killed = kill_node(n1)
-            wait_status(rid, {"recovery_required"}, timeout=90)
+            wait_status(rid, {"recovery_required"}, timeout=240)
             t_rr = time.monotonic() - t0
             nodes = json.loads(cli("node", "list").stdout)["items"]
             seen = next(x for x in nodes if x["name"] == "n1")
@@ -309,14 +309,14 @@ def drills(base, root, env, directory, records):
                              "recover without --confirm-cleanup exit 2; with it: failed + new_run (audit operator_cli); new run finished on n2")
 
         # --- D3 DB 중단 ---------------------------------------------------------------------------------------
-        with drill("D3 DB 중단(짧게)", "작업 중 별도 cluster를 8초 멈춤(pg_ctl stop -m fast) 후 재시작") as r:
+        with drill("D3 DB 중단(짧게)", "작업 중 별도 cluster를 45초 멈춤(pg_ctl stop -m fast) 후 재시작. 작업은 멈춘 동안 끝남") as r:
             mode("db", "pause\n25\n")
             rid = session.enqueue(projects["db"])
             running_task(rid)
             cluster.stop()
             t0 = time.monotonic()
             ready_down, run_down = get("ready"), get(f"runs/{rid}", session)
-            time.sleep(8)
+            time.sleep(45)
             cluster.start()
             wait_for("ready 복귀", lambda: get("ready") == 200, children, timeout=60)
             back = time.monotonic() - t0
@@ -326,19 +326,19 @@ def drills(base, root, env, directory, records):
             assert q(f"SELECT number || ':' || epoch || ':' || status || ':' || cleanup_state FROM attempts WHERE run_id='{rid}'") == "1:1:released:confirmed"
             r["observed"] = f"ready {ready_down}, GET run {run_down} while down; ready again {back:.1f}s after stop; run {v['status']} with its first attempt (no lease loss)"
 
-        with drill("D3 DB 중단(lease보다 길게)", "작업 중 cluster를 40초 멈춤(lease 30s, agent 여유 20s)") as r:
-            mode("db2", "pause\n90\n")
+        with drill("D3 DB 중단(lease보다 길게)", "작업 중 cluster를 190초 멈춤(lease 180s, agent 여유 170s)") as r:
+            mode("db2", "pause\n400\n")
             rid = session.enqueue(projects["db2"])
             running_task(rid)
             attempt = q(f"SELECT id FROM attempts WHERE run_id='{rid}'")
             cluster.stop()
             t0 = time.monotonic()
             wait_for("agent lease_lost", lambda: any(e.get("code") == "lease_lost" and e.get("attempt_id") == attempt for e in events("n2")),
-                     children, timeout=40)
+                     children, timeout=200)
             t_lost = time.monotonic() - t0
             wait_for("작업 프로세스 정리", lambda: not [p for p in descendants(n2.pid) if Path(f"/proc/{p}/comm").exists()
                                                      and Path(f"/proc/{p}/comm").read_text().strip() == "sleep"], children, timeout=30)
-            remaining = 40 - (time.monotonic() - t0)
+            remaining = 190 - (time.monotonic() - t0)
             if remaining > 0:
                 time.sleep(remaining)
             assert n2.poll() is None, "agent가 DB 중단 중 종료함"

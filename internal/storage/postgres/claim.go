@@ -596,7 +596,7 @@ func claimCandidate(ctx context.Context, tx pgx.Tx, c candidate, node, worker st
 		return nil, false, err
 	}
 	resp := &nodeproto.ClaimResponse{
-		Lease: nodeproto.Lease{RunID: r.ID, AttemptID: a.ID, WorkerID: worker, LeaseEpoch: a.Epoch, ExpiresAt: a.ExpiresAt.UTC(),
+		Lease: nodeproto.Lease{RunID: r.ID, AttemptID: a.ID, WorkerID: worker, LeaseEpoch: a.Epoch, ExpiresAt: a.ExpiresAt.UTC(), LeaseSeconds: nodeproto.LeaseSeconds,
 			ProjectRevision: r.ProjectRevision, SnapshotID: r.SnapshotID, RunVersion: r.Version},
 		Job: claimedJob(&c, r.ProjectID),
 	}
