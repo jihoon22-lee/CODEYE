@@ -10,7 +10,7 @@ S2 노드 사망: agent와 그 worker·작업 프로세스 전부 SIGKILL → le
    complete 409·감사 기록 → 남은 프로세스 없음 확인 → 사용자 정리 확인(POST /runs/{id}/recover) → 다른 노드에서 완료 →
    죽은 agent 재시작(같은 상태) 뒤 다시 작업.
 S3 연결 끊김: 프록시 차단(분할) 동안 재배정 없음, agent lease_lost·정리 → 복구 뒤 늦은 결과 거절, run failed,
-   같은 노드가 다시 작업. lease 안의 짧은 SIGSTOP은 아무 일도 일으키지 않는다.
+   같은 노드가 다시 작업. lease 안의 45초 SIGSTOP은 그 사이 작업이 끝나도 아무 일도 일으키지 않는다.
 S4 drain: drain 중인 노드는 하던 일을 끝내고 새 일을 받지 않으며 autoscaler가 그 노드에 worker를 시작하지 않는다.
 S5 agent 갱신: drain → 종료 → 다시 빌드한 바이너리를 같은 신원·상태 디렉터리로 시작 → 재등록 없이 작업.
 시각은 이 호스트의 측정값이며 보장값이 아니다. 시험용 handler(-tags codeye_fixture)는 분석 결과가 아니다.
@@ -538,13 +538,13 @@ def scenarios(base, root, env):
         assert "sleep" in killed.values() and sum(1 for n in killed.values() if n == "codeye-fixture") >= 2, killed
         log(f"S2 SIGKILL alpha tree {sorted(set(killed.values()))} ({len(killed)} processes); S3 proxy cut for beta")
         wait_for("죽은 노드 프로세스 소멸", lambda: not any(alive(p) for p in killed), children, timeout=15)
-        # 끊긴 beta의 agent는 lease 여유(20s)에서 스스로 작업을 멈추고 정리한다.
-        wait_for("beta lease_lost", lambda: any(e.get("code") == "lease_lost" and e.get("attempt_id") == cut_attempt
-                                                for e in agent_events("beta")), children, timeout=40)
-        measured["S3 proxy cut → agent lease_lost (own watchdog)"] = time.monotonic() - t_fault
         wait_for("alpha stale", lambda: scalar("SELECT last_heartbeat_at < clock_timestamp() - interval '20 seconds' FROM nodes WHERE name='alpha'") == "t",
                  children, timeout=40)
         measured["S2 kill → node stale (20s rule)"] = time.monotonic() - t_fault
+        # 끊긴 beta의 agent는 lease 여유(170s)에서 스스로 작업을 멈추고 정리한다.
+        wait_for("beta lease_lost", lambda: any(e.get("code") == "lease_lost" and e.get("attempt_id") == cut_attempt
+                                                for e in agent_events("beta")), children, timeout=190)
+        measured["S3 proxy cut → agent lease_lost (own watchdog)"] = time.monotonic() - t_fault
         wait_for("lease 만료 → recovery_required", lambda: scalar(
             f"SELECT string_agg(status, ',' ORDER BY id) FROM attempts WHERE id IN ('{dead_attempt}','{cut_attempt}')") == "recovery_required,recovery_required",
             children, timeout=60)
@@ -612,21 +612,20 @@ def scenarios(base, root, env):
         r_b = session.enqueue(projects["b"])
         wait_status(r_b, {"partial", "completed"}, children)
         assert node_of(r_b) == "beta"
-        # lease 안의 짧은 정지(8s < 여유 20s): 같은 attempt가 그대로 끝난다.
+        # lease 안의 정지(45s < 여유 170s): 작업은 정지 중에 끝나고, 같은 attempt가 그대로 끝난다.
         (paths["b"] / "pause" / "codeye-fixture-mode").write_text("pause\n14\n")
         r_pause = session.enqueue(projects["pause"])
         beta = agents["beta"][0]
         # The task row can be running while its worker still waits for the
         # agent's acknowledgement. Pause only once the actual work has begun.
         wait_for("pause 작업 프로세스 실행", lambda: any(comm(pid) == "sleep" for pid in descendants(beta.pid)), children)
-        time.sleep(1)  # The worker gives the agent five seconds to acknowledge the start of that process.
         beta.send_signal(signal.SIGSTOP)
-        time.sleep(8)
+        time.sleep(45)
         beta.send_signal(signal.SIGCONT)
         wait_status(r_pause, {"partial", "completed"}, children, timeout=60)
         assert scalar(f"SELECT number || ':' || epoch || ':' || status || ':' || cleanup_state FROM attempts WHERE run_id='{r_pause}'") == "1:1:released:confirmed"
         assert not any(e.get("code") == "lease_lost" and e.get("attempt_id") != cut_attempt for e in agent_events("beta"))
-        log("S3 beta resumed claiming; an 8s SIGSTOP inside the lease changed nothing")
+        log("S3 beta resumed claiming; a 45s SIGSTOP inside the lease changed nothing")
 
         # 죽었던 alpha를 같은 상태로 다시 시작: 남은 journal을 정리 보고하고 다시 작업한다.
         t0 = time.monotonic()

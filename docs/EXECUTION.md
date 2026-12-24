@@ -820,7 +820,8 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 - 메시지 type: `hello`, `job`, `reply`, `stop_new_tasks`, `cancel`, `shutdown`, `ready`, `event`, `artifact`, `intent`, `process_started`, `process_ended`, `complete`, `idle`, `log`.
 - reply 오류 코드: `stale_attempt`, `conflict`, `unavailable`, `integrity_mismatch`, `invalid`.
 - intent 종류: `source_acquire_started`, `source_acquire_done`, `task_exec_started`. 취소 사유: `run_cancel_requested`, `lease_lost`, `agent_shutdown`.
-- journal 성격의 메시지(`intent`, `process_started`, `process_ended`)는 읽기 goroutine에서 fsync한 뒤 바로 답한다. HTTP가 필요한 `event`, `artifact`, `complete`는 워커별 순서 큐에서 처리한다. 그래서 실행기 `OnStarted`(5초 제한)가 업로드 뒤에서 기다리지 않는다.
+- journal 성격의 메시지(`intent`, `process_started`, `process_ended`)는 읽기 goroutine에서 fsync한 뒤 바로 답한다. HTTP가 필요한 `event`, `artifact`, `complete`는 워커별 순서 큐에서 처리한다. 그래서 실행기 `OnStarted`(60초 제한)가 업로드 뒤에서 기다리지 않는다.
+- 에이전트는 `event`, `artifact`, `complete`를 답을 받을 때까지 lease 길이만큼 되풀이해 보낸다. lease를 잃은 뒤에는 처음 여섯 번만 보낸다. 요청은 모두 멱등이다([A270](decisions/operations.md#여러-노드와-운영-수용)).
 - snapshot 위치는 IPC 전용 필드로 agent 비공개 cache(`snapshots.jsonl`)에만 기록하고 서버에는 보내지 않는다.
 
 ### 산출물 수용
@@ -987,7 +988,7 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 
 ### lease watchdog
 
-- 마지막 갱신 성공 시점(요청 전송 시각, monotonic)부터 lease − margin(기본 30 − 10초)이 지나면 `stop_new_tasks`와 `cancel{lease_lost}`를 보낸다. 409 `STALE_ATTEMPT`를 받아도 같다. 노드 wall clock은 믿지 않는다.
+- 마지막 갱신 성공 시점(요청 전송 시각, monotonic)부터 lease − margin(기본 180 − 10초)이 지나면 `stop_new_tasks`와 `cancel{lease_lost}`를 보낸다. 409 `STALE_ATTEMPT`를 받아도 같다. 노드 wall clock은 믿지 않는다.
 - 워커의 `complete`는 항상 보낸다. agent의 판단이 서버 lease보다 먼저 오므로 서버가 아직 받으면 `failed/lease_lost`로 끝난다. 409이면 실제 정리 결과를 heartbeat `cleanup_reports`로 보낸다.
 - 정리 보고는 수락되거나 최종 거부(`not_found`, `stale_attempt`, `invalid`, `uncertain_not_applied`)될 때까지 남긴다. `conflict`·`unavailable`(sweep 전이라 attempt가 아직 leased)은 heartbeat마다 최대 15분 다시 보낸다.
 - attempt heartbeat 응답의 `cancel_requested=true`와 `cancel_attempt` 명령은 사용자 취소로 전달한다.
@@ -1186,14 +1187,16 @@ claim 응답의 job:
 
 ### lease와 만료
 
-- lease는 30초, 노드·attempt heartbeat는 5초 간격이다. 이 값은 등록 응답으로 노드에 알린다. 갱신·만료 판단은 DB `clock_timestamp()`를 쓴다.
+- lease는 180초, 노드·attempt heartbeat는 5초 간격이다. 갱신·만료 판단은 DB `clock_timestamp()`를 쓴다.
+  - lease 길이는 lease마다 `lease_seconds`로 노드에 알린다. 노드는 등록 때 저장한 값보다 이 값을 따른다.
+  - 분석 하나가 몇 시간 걸리므로, 메모리가 모자란 컴퓨터가 1분쯤 답하지 못해도 하던 분석을 이어 갈 만큼 길게 둔다([A270](decisions/operations.md#여러-노드와-운영-수용)).
 - controller(`serve`)는 5초마다 만료된 lease를 `recovery_required`(cleanup `uncertain`)로 옮긴다. 한 번에 최대 100개다. 이때 예약은 유지한다. 만료 뒤 갱신·이벤트·완료는 409다.
 - `recovery_required` run은 자동으로 다시 `queued`가 되거나 다른 노드에 배정되지 않는다.
 - run 화면과 `codeye run status`는 원인을 둘로 나눠 보인다. 원인은 attempt에 완료 digest가 있는지로 정한다(A139).
   - 완료 보고 없이 lease가 만료됐으면 `lease_expired`다. 노드가 응답하지 않았다는 뜻이다.
   - 완료 보고가 `uncertain`이었으면 `cleanup_unconfirmed`와 그 까닭이다. 노드가 끝났지만 실행한 프로그램이 모두 끝났는지 확인하지 못했다는 뜻이다.
 - 소유 노드가 heartbeat `cleanup_reports`나 `/cleanup`으로 `confirmed` 정리 결과를 보고하면 attempt는 `released`가 되고 예약을 해제한다. run은 `failed`가 된다. 다만 작업을 모두 마친 attempt([완료와 정리](#완료와-정리))면 아래의 사람의 확인과 같이 결과로 끝난다. `uncertain` 보고는 정보로만 받고 상태를 바꾸지 않는다(`uncertain_not_applied`).
-- 네트워크 분할에서 이전 프로세스가 실제로 살아 있을 수 있다. fencing은 데이터 게시를 막을 뿐 OS 실행을 멈추지 않는다. 읽기 전용 검사도 중복 자원 비용이 생길 수 있다. 부작용이 있을 수 있는 build·test는 종료 증거가 없으면 `recovery_required`에서 운영자 판단이나 노드 복귀를 기다린다. 분할된 에이전트는 자기 watchdog(lease − 여유 = 20초)으로 작업을 먼저 멈추고, 연결이 돌아오면 정리 보고로 run을 `failed`로 끝낸다.
+- 네트워크 분할에서 이전 프로세스가 실제로 살아 있을 수 있다. fencing은 데이터 게시를 막을 뿐 OS 실행을 멈추지 않는다. 읽기 전용 검사도 중복 자원 비용이 생길 수 있다. 부작용이 있을 수 있는 build·test는 종료 증거가 없으면 `recovery_required`에서 운영자 판단이나 노드 복귀를 기다린다. 분할된 에이전트는 자기 watchdog(lease − 여유 = 170초)으로 작업을 먼저 멈추고, 연결이 돌아오면 정리 보고로 run을 `failed`로 끝낸다.
 - 노드가 돌아오지 않으면(사망·철회·복원 fence) 사람이 정리를 확인한다.
   - `POST /runs/{id}/recover` 또는 `codeye run recover --id RUN_ID --confirm-cleanup`이 attempt를 `released`·`confirmed`로 두고 예약을 푼다. API 본문은 `{"cleanup_confirmed": true}`이고 프로젝트 실행 권한이 필요하다. 이벤트는 `attempt.cleanup_confirmed`(사유 `operator_confirmed`), 감사는 `run.recovery_confirmed`다.
   - 그다음 run이 하는 일은 attempt에 따라 다르다. run 화면과 `codeye run status`가 확인 전에 `recovery.on_confirm`으로 미리 보인다.
@@ -1407,13 +1410,13 @@ codeye serve --reconcile-interval 5s
 |---|---|---|
 | 능력 배정 | root·Git host별로 맞는 노드만 run을 받는다. go가 없고 다른 기준 분석기만 있는 노드는 Go 작업을 `unsupported`(`tool_not_configured`)로 끝낸다(성공 아님). 도구가 없는 노드는 root를 맡아도 능력을 알리지 않는다 | — |
 | 대기와 시작 | 아무도 못 하는 run은 `no_capable_node`로 대기하고, 능력 있는 노드(local root, `--git-host`)가 등록되면 시작한다 | 등록 → claim 0.2초, Git 노드 등록 → 끝 5.8초 |
-| 노드 사망 | 에이전트·워커·작업 프로세스 트리를 SIGKILL. lease 만료로 `recovery_required`(cleanup `uncertain`), 다른 노드로 자동 재배정 없음. 죽은 노드 자격·옛 epoch의 complete는 409 `STALE_ATTEMPT`와 `attempt.stale_rejected` 감사. 사람이 정리를 확인하면 새 run이 다른 노드에서 끝나고, 그 뒤의 옛 complete도 409이며 새 결과는 바뀌지 않는다. 같은 상태로 다시 띄운 에이전트는 옛 attempt를 정리 보고하고 새 일을 받는다 | 사망 → 노드 stale 19초, 사망 → `recovery_required` 34초(lease 30초 + sweep 5초 주기) |
-| 연결 끊김 | 프록시 차단 동안 같은 run을 다른 노드가 실행하지 않는다. 에이전트가 lease 여유에서 작업을 멈추고(`lease_lost`) 연결이 돌아오면 정리 보고로 run이 `failed`, 늦은 complete는 409. 같은 노드가 다시 일을 받는다. lease 안의 8초 SIGSTOP은 아무 상태도 바꾸지 않는다 | 차단 → `lease_lost` 19초, 복구 → `failed` 1초 미만 |
+| 노드 사망 | 에이전트·워커·작업 프로세스 트리를 SIGKILL. lease 만료로 `recovery_required`(cleanup `uncertain`), 다른 노드로 자동 재배정 없음. 죽은 노드 자격·옛 epoch의 complete는 409 `STALE_ATTEMPT`와 `attempt.stale_rejected` 감사. 사람이 정리를 확인하면 새 run이 다른 노드에서 끝나고, 그 뒤의 옛 complete도 409이며 새 결과는 바뀌지 않는다. 같은 상태로 다시 띄운 에이전트는 옛 attempt를 정리 보고하고 새 일을 받는다 | 사망 → 노드 stale 19초, 사망 → `recovery_required` 179초(lease 180초 + sweep 5초 주기) |
+| 연결 끊김 | 프록시 차단 동안 같은 run을 다른 노드가 실행하지 않는다. 에이전트가 lease 여유에서 작업을 멈추고(`lease_lost`) 연결이 돌아오면 정리 보고로 run이 `failed`, 늦은 complete는 409. 같은 노드가 다시 일을 받는다. lease 안의 45초 SIGSTOP은 그 사이 작업이 끝나도 아무 상태도 바꾸지 않는다 | 차단 → `lease_lost` 169초, 복구 → `failed` 1초 미만 |
 | drain | SIGUSR1 뒤 하던 일은 첫 attempt로 끝나고, 새 run은 다른 노드가 없어 `no_capable_node`로 대기하며, 그 노드에 `start_worker`가 가지 않고, 에이전트는 종료 코드 0으로 끝난다 | drain → 종료 15초(작업 길이) |
 | 에이전트 갱신 | drain → 종료 → `-trimpath`로 다시 빌드한 바이너리(hash 다름)를 같은 상태 디렉터리로 시작. node ID·비밀값 같음, 등록 감사 없음, protocol `0.1`, 대기 run을 받아 끝낸다 | 다시 빌드 7.5초, 시작 → run 끝 5.2초 |
 
-- 전체 smoke는 이 호스트에서 약 2분이다(빌드 포함, `--smokes-only`).
-- 시각은 측정값이며 보장값이 아니다. 노드 stale 20초, lease 30초, sweep 5초, 에이전트 여유 10초가 결정한다.
+- 전체 smoke는 이 호스트에서 6분 30초쯤이다(빌드 포함, `--smokes-only`). 절반은 lease가 끝나기를 기다리는 시간이다.
+- 시각은 측정값이며 보장값이 아니다. 노드 stale 20초, lease 180초, sweep 5초, 에이전트 여유 10초가 결정한다.
 - **활성 controller는 하나다.** 두 controller를 같은 DB에 띄우는 구성은 지원하지 않는다(A51).
 
 ## 예약

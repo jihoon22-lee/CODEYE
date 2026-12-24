@@ -60,7 +60,7 @@
 | REQ-016,017,034 | API, REPORT | TC-26,98,99,390~393,395, TC-1070,1071,1073, TC-1075~1079,1081,1082,1087, TC-1774,1775,1788,1790,1792,1795 |
 | REQ-018,019 | ARCHITECTURE, EXECUTION | TC-21,24,440~443, TC-560~569, TC-571~589, TC-596~597, TC-1785,1786 |
 | REQ-020,021 | EXECUTION | TC-19,20 |
-| REQ-022,035 | ARCHITECTURE, EXECUTION, API | TC-18,21,22,23, TC-1605~1608, TC-1616, TC-1787,1789 |
+| REQ-022,035 | ARCHITECTURE, EXECUTION, API | TC-18,21,22,23, TC-1605~1608, TC-1616, TC-1787,1789, TC-1935 |
 | REQ-023 | EXECUTION | TC-25 |
 | REQ-024,025 | GITHUB | TC-27,28,29, TC-227~236, TC-257,258, TC-1758,1759,1768,1769,1771,1794 |
 | REQ-026 | REVIEW, OPERATIONS | TC-12,76,182,183,184,272,920~922,924~926,929,930,990,992,994, TC-1100~1109, TC-1130~1137,1139~1148, TC-1525~1531, TC-1550, TC-1584~1586,1592, TC-1605,1606,1609, TC-1611~1613,1616,1618,1619, TC-1630~1635,1638, TC-1797, TC-1807,1809 |
@@ -179,8 +179,8 @@ python3 scripts/test_postgres.py --web --nodes --scheduler --instance --web-serv
 - `--stages-pull-request`: 같은 가짜 upstream과 OpenCode 2.x, 가짜 GitHub(`scripts/fake_github.py`)으로 pull request 둘을 열세 단계로 분석하고 댓글까지 확인한다(TC-1773). 유료 호출도 실제 GitHub으로 가는 요청도 없다. 건너뛰는 조건은 `--stages`와 같다.
 - `--instance-model`: `codeye start`의 모델 설정과 웹에서 저장한 연결로 다시 분석하기(TC-184, TC-272). 실제 OpenCode(`~/.opencode/bin/opencode` 또는 `CODEYE_TEST_OPENCODE_BIN`)와 가짜 upstream을 쓰며 유료 호출이 없다. `CODEYE_SMOKE_REAL_MODEL_CREDENTIAL`에 0600 키 파일(`base_url` 없음)을 주면 그 키로 첫 부분(probe와 run 하나)만 실행한다(**실모델**, 비용 발생).
 - `--web-service`: 여러 사용자의 한 서비스(TC-263). `codeye up`을 loopback 별칭(`127.0.0.2`)의 `--plain-http`와 자체 서명 TLS로 한 번씩 띄우고 Chromium 두 context(관리자와 다른 사용자)로 시작 화면·폴더 허용·GitHub 연결·관리 화면을 확인한다. 세 번째로 `--listen 0.0.0.0:PORT --plain-http`만으로 띄워 듣는 주소가 아닌 `127.0.0.2`로 로그인과 POST, 받지 않는 Host의 안내와 그 명령을 확인한다(TC-264). 가짜 GitHub(`scripts/fake_github.py`)를 쓰며 웹 빌드·Chromium·`openssl`이 필요하다. Linux 전용이다.
-- `--multinode`: 별도 DB에서 한 호스트의 노드 신원 8개로 능력 배정·대기·노드 사망·분할·drain·에이전트 갱신(TC-250~254). 실제 go vet과 시험용 handler를 쓰고 `git`이 필요하다. ruff가 PATH에 없으면 "go 없는 노드"는 `--advertise-without-baseline`으로 띄운다. Linux 전용이며 약 2분 걸린다.
-- `--ops-drill`: 운영 훈련 D1~D9(TC-255). 자기 PostgreSQL cluster를 띄워 그것만 멈춘다(`pg_ctl` 필요). D1은 OpenCode가 없으면, D4는 ruff가 없으면 `NOT RUN`으로 기록한다. 약 18분(그중 D1이 13분) 걸려 CI에서는 실행하지 않는다.
+- `--multinode`: 별도 DB에서 한 호스트의 노드 신원 8개로 능력 배정·대기·노드 사망·분할·drain·에이전트 갱신(TC-250~254). 실제 go vet과 시험용 handler를 쓰고 `git`이 필요하다. ruff가 PATH에 없으면 "go 없는 노드"는 `--advertise-without-baseline`으로 띄운다. Linux 전용이며 6분 30초쯤 걸린다.
+- `--ops-drill`: 운영 훈련 D1~D9(TC-255). 자기 PostgreSQL cluster를 띄워 그것만 멈춘다(`pg_ctl` 필요). D1은 OpenCode가 없으면, D4는 ruff가 없으면 `NOT RUN`으로 기록한다. 약 27분(그중 D1이 13분) 걸려 CI에서는 실행하지 않는다.
 - `--smokes-only`: Go 시험을 건너뛰고 고른 smoke만 다시 돌린다. 이때 마지막 줄은 저장 통합 시험을 실행했다고 주장하지 않는다.
 
 ### 그 밖의 보조 검사
@@ -211,7 +211,7 @@ python3 scripts/offline_smoke.py --pack .codeye/pack/codeye-VERSION-linux-amd64.
 | Linux / browser, node and service smokes (ubuntu-24.04) | 35분 | 웹 빌드, Playwright Chromium 설치, `scripts/test_postgres.py --smokes-only --web --nodes --instance --web-service`(`--nodes`의 브라우저 확인은 `--web`과 같이 돌 때만 실행된다) |
 | Linux / scheduler smoke (ubuntu-24.04) | 20분 | `scripts/test_postgres.py --smokes-only --scheduler`(TC-71~75) |
 | Linux / formatting, contracts and build (ubuntu-24.04) | 25분 | 웹 빌드(`test_offline_pack.py`의 화면 검사용), `gofmt`·`go vet`, `scripts/ci_coverage.py --go`(아래), scripts 단위 시험(`test_ci_coverage.py`, 배포팩 `test_offline_pack.py`, 표시 검사 `test_stage_labels.py`·`test_mode_names.py`, 번호 검사 `test_doc_ids.py` 포함), `validate_bundle.py`, cleanup fixture 시험, CLI 빌드 |
-| Linux / several nodes on one host (ubuntu-24.04) | 15분 | `scripts/test_postgres.py --smokes-only --multinode`(TC-250~254). 약 2분 걸린다. 러너에는 ruff가 없어 "go 없는 노드"를 `--advertise-without-baseline`으로 띄운다. IPv6 loopback이 없으면 IPv4 loopback(`127.0.0.1`·`127.0.0.2`)으로 바꿔 실행한다 |
+| Linux / several nodes on one host (ubuntu-24.04) | 15분 | `scripts/test_postgres.py --smokes-only --multinode`(TC-250~254). 6분쯤 걸린다. 러너에는 ruff가 없어 "go 없는 노드"를 `--advertise-without-baseline`으로 띄운다. IPv6 loopback이 없으면 IPv4 loopback(`127.0.0.1`·`127.0.0.2`)으로 바꿔 실행한다 |
 | Windows / Go unit tests (windows-2025) | 25분 | `go test -count=1 -v ./...`, `go vet`, CLI 빌드만. DB 통합·smoke·실도구 시험은 없다 |
 | Web / tests and build (ubuntu-24.04) | 10분 | `npm ci`, `npm test`, `npm run build`, 빌드한 화면의 외부 주소 검사(`offline_pack.py check-web web/dist`) |
 

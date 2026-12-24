@@ -46,7 +46,9 @@ type Config struct {
 	Runner executor.Runner
 	// HelloTimeout bounds the wait for hello (default 30s).
 	HelloTimeout time.Duration
-	// ReplyTimeout bounds journal replies (intent/process_started, default 5s).
+	// ReplyTimeout bounds journal replies (intent/process_started). An agent
+	// that ends closes the connection, so the default (60s) only has to be
+	// longer than a machine under load may take to write the journal.
 	ReplyTimeout time.Duration
 }
 
@@ -83,7 +85,7 @@ func Main(ctx context.Context, cfg Config) int {
 		cfg.HelloTimeout = 30 * time.Second
 	}
 	if cfg.ReplyTimeout <= 0 {
-		cfg.ReplyTimeout = 5 * time.Second
+		cfg.ReplyTimeout = 60 * time.Second
 	}
 	if cfg.Stderr == nil {
 		cfg.Stderr = io.Discard

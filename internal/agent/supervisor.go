@@ -417,7 +417,7 @@ func (ag *Agent) forwardEvent(w *workerProc, v *workerproto.Event) {
 	var payload any = v.Payload
 	req := nodeproto.EventRequest{WorkerID: w.id, LeaseEpoch: v.Epoch, ClientEventID: v.ClientEventID, Kind: v.Kind, Payload: payload}
 	var raw json.RawMessage
-	err := retry(ag.ctx, 6, func() error {
+	err := ag.untilAnswered(att, func() error {
 		var e error
 		raw, e = ag.client.Event(ag.ctx, v.AttemptID, req)
 		return e
@@ -497,6 +497,21 @@ func within(root, p string) bool {
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
+// uploadArtifact sends the bytes and repeats transient answers, each time
+// with the whole body again: a retryable 503 can mean the controller's copy
+// was removed before it was recorded (another project's deletion or a
+// retention sweep removed the same content), so nothing on the controller is
+// assumed to hold the bytes already.
+func (ag *Agent) uploadArtifact(att *activeAttempt, clientID, workerID, role, media, sha string, body []byte) (nodeproto.ArtifactResponse, error) {
+	var resp nodeproto.ArtifactResponse
+	err := ag.untilAnswered(att, func() error {
+		var e error
+		resp, e = ag.client.PutArtifact(ag.ctx, att.lease.AttemptID, clientID, workerID, att.lease.LeaseEpoch, role, media, sha, body)
+		return e
+	})
+	return resp, err
+}
+
 func (ag *Agent) forwardArtifact(w *workerProc, v *workerproto.Artifact) {
 	att, code := ag.checkAttempt(w, v.AttemptID, v.Epoch)
 	if att == nil {
@@ -519,7 +534,7 @@ func (ag *Agent) forwardArtifact(w *workerProc, v *workerproto.Artifact) {
 		_ = w.conn.ReplyError(v.ID, workerproto.ErrIntegrityMismatch)
 		return
 	}
-	resp, err := uploadArtifact(ag.ctx, ag.client, v.AttemptID, v.ClientArtifactID, w.id, v.Epoch, v.Role, v.MediaType, sha, data)
+	resp, err := ag.uploadArtifact(att, v.ClientArtifactID, w.id, v.Role, v.MediaType, sha, data)
 	if err != nil {
 		ag.noteStale(att, err)
 		_ = w.conn.ReplyError(v.ID, replyCode(err))
@@ -565,7 +580,7 @@ func (ag *Agent) forwardComplete(w *workerProc, v *workerproto.Complete) {
 	}
 	// Always try: the local lease-margin watchdog may fire while the server
 	// lease is still valid; the controller decides staleness (409).
-	err := retry(ag.ctx, 6, func() error {
+	err := ag.untilAnswered(att, func() error {
 		_, e := ag.client.Complete(ag.ctx, v.AttemptID, req)
 		return e
 	})

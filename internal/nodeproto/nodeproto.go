@@ -23,7 +23,10 @@ const ProtocolVersion = "0.1"
 // Timing defaults the controller announces at enrollment.
 const (
 	HeartbeatSeconds = 5
-	LeaseSeconds     = 30
+	// LeaseSeconds is how long an attempt stays with its node without a
+	// renewal. An analysis runs for hours, and a machine short of memory can
+	// stop answering for a minute, so the lease outlasts such a stall.
+	LeaseSeconds = 180
 	// NodeStaleSeconds: a node whose last heartbeat is older than this gets no
 	// new claims (waiting_reason node_stale).
 	NodeStaleSeconds = 20
@@ -298,6 +301,10 @@ type Lease struct {
 	ProjectRevision int64     `json:"project_revision"`
 	SnapshotID      *string   `json:"snapshot_id"`
 	RunVersion      int64     `json:"run_version"`
+	// LeaseSeconds is the length of this lease and of each renewal. It counts
+	// before the length announced at enrollment, which a node stored once.
+	// Controllers that do not know the field omit it.
+	LeaseSeconds int `json:"lease_seconds,omitempty"`
 }
 
 // JobSource is the declared source. For kind "local" SourceRootID and

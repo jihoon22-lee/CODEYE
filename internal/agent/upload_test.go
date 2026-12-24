@@ -42,7 +42,8 @@ func TestUploadSendsTheBytesAgainAfterARetryableAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := uploadArtifact(t.Context(), c, "att", "client", "worker", 1, "stdout", "text/plain", sha, body)
+	ag := &Agent{ctx: t.Context(), client: c}
+	resp, err := ag.uploadArtifact(&activeAttempt{lease: nodeproto.Lease{AttemptID: "att", LeaseEpoch: 1}}, "client", "worker", "stdout", "text/plain", sha, body)
 	if err != nil || resp.ArtifactID != "a1" {
 		t.Fatalf("upload %+v %v", resp, err)
 	}

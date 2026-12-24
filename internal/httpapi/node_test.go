@@ -143,7 +143,7 @@ func TestNodeEnrollmentAuthenticationBoundaries(t *testing.T) {
 	r := e.node("POST", "/api/v1/nodes/enroll", body, nreq{}).want(t, 201, "")
 	var n nodeproto.EnrollResponse
 	_ = json.Unmarshal(r.raw, &n)
-	if !domain.ValidID(n.NodeID) || len(n.NodeSecret) != 43 || n.HeartbeatSeconds != 5 || n.LeaseSeconds != 30 {
+	if !domain.ValidID(n.NodeID) || len(n.NodeSecret) != 43 || n.HeartbeatSeconds != 5 || n.LeaseSeconds != nodeproto.LeaseSeconds {
 		t.Fatalf("enroll %s", r.raw)
 	}
 	e.node("POST", "/api/v1/nodes/enroll", body, nreq{}).want(t, 401, "UNAUTHENTICATED")
@@ -243,7 +243,7 @@ func TestNodeHTTPVerticalPathToFinalizing(t *testing.T) {
 	if err := json.Unmarshal(cl.raw, &claim); err != nil {
 		t.Fatal(err)
 	}
-	if claim.Lease.RunID != runID || claim.Lease.LeaseEpoch != 1 || claim.Job.Source.Kind != "local" || claim.Job.Source.SourceRootID != f.root.ID || strings.Contains(string(cl.raw), "/srv/work") {
+	if claim.Lease.RunID != runID || claim.Lease.LeaseEpoch != 1 || claim.Lease.LeaseSeconds != nodeproto.LeaseSeconds || claim.Job.Source.Kind != "local" || claim.Job.Source.SourceRootID != f.root.ID || strings.Contains(string(cl.raw), "/srv/work") {
 		t.Fatalf("claim %s", cl.raw)
 	}
 	again := e.node("POST", claimPath, nodeproto.ClaimRequest{WorkerID: workers[0]}, nreq{secret: n.NodeSecret, header: map[string]string{"Idempotency-Key": "c1"}}).want(t, 200, "")

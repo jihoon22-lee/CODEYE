@@ -21,7 +21,7 @@ scheduler:
   global_max_running: 2
   project_max_running: 1
   heartbeat_seconds: 5
-  lease_seconds: 30
+  lease_seconds: 180
   lease_safety_margin_seconds: 10
   default_overlap: coalesce_latest
   default_misfire: latest_once

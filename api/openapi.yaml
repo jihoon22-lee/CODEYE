@@ -2300,7 +2300,7 @@ paths:
                   node_secret: {type: string, minLength: 43, maxLength: 43}
                   pool_id: {type: string, format: uuid}
                   heartbeat_seconds: {type: integer, const: 5}
-                  lease_seconds: {type: integer, const: 30}
+                  lease_seconds: {type: integer, const: 180}
         '401': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
         default: {$ref: '#/components/responses/Error'}
@@ -2475,7 +2475,7 @@ paths:
       operationId: renewAttempt
       x-codeye-status: implemented
       security: [{NodeBearer: []}]
-      description: DB 시각으로 lease를 30초 연장한다. 다른 노드의 attempt는 404, 다른 worker·이전 epoch·만료·종료는 409 STALE_ATTEMPT.
+      description: DB 시각으로 lease를 180초 연장한다. 다른 노드의 attempt는 404, 다른 worker·이전 epoch·만료·종료는 409 STALE_ATTEMPT.
       requestBody:
         required: true
         content:
@@ -4711,6 +4711,7 @@ components:
         project_revision: {type: integer, minimum: 1}
         snapshot_id: {type: [string, 'null']}
         run_version: {type: integer, minimum: 1, description: claim 직후 run version}
+        lease_seconds: {type: integer, minimum: 1, description: 이 lease와 갱신의 길이(초). 노드는 등록 때 저장한 값보다 이 값을 따른다. 이전 controller는 보내지 않는다.}
     Job:
       type: object
       required: [profile, scope, source, snapshot, resources]

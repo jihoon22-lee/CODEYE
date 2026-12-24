@@ -255,9 +255,9 @@ def run(base, root, env):
         wait_status(stale, "running", children)
         attempt = scalar(f"SELECT id FROM attempts WHERE run_id='{stale}'")
         agent.send_signal(signal.SIGSTOP)
-        log("agent SIGSTOP; waiting for lease expiry (30s) and sweep")
+        log("agent SIGSTOP; waiting for lease expiry (180s) and sweep")
         wait_for("lease 만료 → recovery_required", lambda: scalar(
-            f"SELECT status FROM attempts WHERE id='{attempt}'") == "recovery_required", children, timeout=90)
+            f"SELECT status FROM attempts WHERE id='{attempt}'") == "recovery_required", children, timeout=240)
         agent.send_signal(signal.SIGCONT)
         wait_status(stale, "failed", children, timeout=90)
         row = scalar(f"SELECT status || ':' || cleanup_state || ':' || (completion_digest IS NULL) FROM attempts WHERE id='{attempt}'")
