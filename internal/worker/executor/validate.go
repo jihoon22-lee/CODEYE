@@ -16,7 +16,7 @@ const (
 	defaultStreamLimit = 1 << 20
 	maxStreamLimit     = 256 << 20
 	defaultGrace       = 2 * time.Second
-	defaultKillWait    = 10 * time.Second
+	defaultKillWait    = time.Minute
 	redactedMarker     = "[REDACTED]"
 )
 
