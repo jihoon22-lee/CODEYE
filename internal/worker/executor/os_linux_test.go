@@ -183,9 +183,17 @@ func TestKillAfterGraceWhenTermIgnored(t *testing.T) {
 	assertDead(t, readPidFile(t, filepath.Join(ws, "ignore")))
 }
 
+// shortenReapCheck keeps the test of a descendant that stays short.
+func shortenReapCheck(t *testing.T) {
+	old := reapCheckWindow
+	reapCheckWindow = time.Second
+	t.Cleanup(func() { reapCheckWindow = old })
+}
+
 func TestEscapedDescendantIsUncertain(t *testing.T) {
 	ws := newWorkspace(t)
 	spec := helperSpec(t, ws, "escape")
+	shortenReapCheck(t)
 	spec.Timeout = 3 * time.Second
 	spec.Grace = 200 * time.Millisecond
 	res := run(t, spec)
@@ -211,18 +219,13 @@ func TestEscapedDescendantIsUncertain(t *testing.T) {
 }
 
 // TC-1172: a descendant that left the session and group, seen through a
-// group member that outlived the main process, ends by itself a short moment
+// group member that outlived the main process, ends by itself three seconds
 // after that member was stopped. The bounded re-check after reaping sees it
 // gone, so cleanup is confirmed; the executor never signalled it.
 func TestEscapedDescendantThatEndsShortlyIsConfirmed(t *testing.T) {
 	ws := newWorkspace(t)
-	spec := helperSpec(t, ws, "escape-via-member", "300ms")
+	spec := helperSpec(t, ws, "escape-via-member", "3s")
 	spec.Grace = 200 * time.Millisecond
-	// The escapee is this test binary: built with the race detector it
-	// sleeps a second on exit, so the window is widened to keep "ended
-	// within the re-check" true whatever the build.
-	defer func(d time.Duration) { reapCheckWindow = d }(reapCheckWindow)
-	reapCheckWindow = 10 * time.Second
 	res := run(t, spec)
 	escapee := readPidFile(t, filepath.Join(ws, "escapee"))
 	defer syscall.Kill(escapee, syscall.SIGKILL)
@@ -242,6 +245,7 @@ func TestEscapedDescendantThatEndsShortlyIsConfirmed(t *testing.T) {
 func TestEscapedDescendantThatStaysIsUncertain(t *testing.T) {
 	ws := newWorkspace(t)
 	spec := helperSpec(t, ws, "escape-via-member", "forever")
+	shortenReapCheck(t)
 	spec.Grace = 200 * time.Millisecond
 	res := run(t, spec)
 	escapee := readPidFile(t, filepath.Join(ws, "escapee"))

@@ -251,7 +251,7 @@ func (r Result) RecoveryRequired() bool { return r.Cleanup == CleanupUncertain }
 // concurrent Runs.
 type Executor struct {
 	// KillWait bounds how long cleanup waits for the containment unit to
-	// become empty after a forced kill (default 10s).
+	// become empty after a forced kill (default 60s).
 	KillWait time.Duration
 }
 

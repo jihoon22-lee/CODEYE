@@ -527,11 +527,11 @@ if res.RecoveryRequired() { /* attempt를 recovery_required로 */ }
 
 - `Setsid`로 새 session·process group(sid = pgid = pid)을 만든다.
 - 주 프로세스는 `waitid(WNOWAIT)`로 종료만 관찰하고 reap하지 않는다. 그래서 PID·PGID 번호가 재사용되지 않은 상태에서 group에 신호를 보낸다.
-- 종료 순서: SIGTERM → grace(기본 2초) → SIGKILL 반복 → `/proc` 재조사. 고정된 PGID로의 TERM·KILL은 `/proc` 조사 성공 여부와 무관하게 먼저, 반복해서 보낸다.
+- 종료 순서: SIGTERM → grace(기본 2초) → SIGKILL 반복(최대 60초) → `/proc` 재조사. 고정된 PGID로의 TERM·KILL은 `/proc` 조사 성공 여부와 무관하게 먼저, 반복해서 보낸다.
 - `/proc`는 같은 session의 다른 group 구성원 탐색, 탈출 탐지, 비었음 확인에만 쓴다. `/proc` 디렉터리나 PID별 stat 읽기에서 ENOENT·ESRCH(이미 종료) 외 오류(EMFILE, EACCES 등)가 한 번이라도 나면 `proc_scan_failed`로 `uncertain`이다.
 - pgrp나 sid가 같은 살아 있는 프로세스가 없고 주 프로세스가 끝나야 `confirmed`다. reap 뒤 `kill(-pgid, 0)`이 ESRCH인지 다시 확인한다.
 - 주 프로세스가 정상 종료해도 group·session 구성원이 남으면 같은 절차로 종료하고 `LeftoverKilled`를 기록한다.
-- 트리에서 session·group을 떠난 자손(setsid 등)을 발견하면 종료하지 않고 PID와 starttime으로 생존을 확인한다. 이 확인은 주 프로세스를 reap한 뒤 group probe와 같은 1초 창 안에서 반복한다. 부모가 죽은 뒤 조금 늦게 스스로 끝나는 자손은 그 창 안에서 사라지면 `confirmed`이고, 창이 끝날 때도 살아 있으면 `escaped_descendant_alive`로 `uncertain`이다(A138). 탈출 후보가 없으면 group이 비는 즉시 끝나 기다림이 늘지 않는다. 그 자손이 출력 pipe를 쥐고 있으면 `output_pipe_held_open`도 남긴다.
+- 트리에서 session·group을 떠난 자손(setsid 등)을 발견하면 종료하지 않고 PID와 starttime으로 생존을 확인한다. 이 확인은 주 프로세스를 reap한 뒤 group probe와 같은 60초 창 안에서 반복한다. 부모가 죽은 뒤 늦게 스스로 끝나는 자손은 그 창 안에서 사라지면 `confirmed`이고, 창이 끝날 때도 살아 있으면 `escaped_descendant_alive`로 `uncertain`이다(A138, A271). 탈출 후보가 없으면 group이 비는 즉시 끝나 기다림이 늘지 않는다. 그 자손이 출력 pipe를 쥐고 있으면 `output_pipe_held_open`도 남긴다.
 - 부모가 먼저 죽은 뒤 setsid하고 fd를 닫은 daemon은 관찰할 수 없다. 그래서 `confirmed`는 "process group·session이 비었음"이지 "모든 자손이 없음"이 아니다.
 - 종료할 수 없는 상태(D state 등)의 주 프로세스는 reap 대기 goroutine이 남을 수 있고 결과는 `uncertain`이다.
 - 공유 서버에서 다른 사용자의 프로세스를 종료하지 않는다. PID 재사용을 고려하지 않은 kill은 금지한다.
