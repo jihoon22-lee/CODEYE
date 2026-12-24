@@ -180,7 +180,7 @@ python3 scripts/test_postgres.py --web --nodes --scheduler --instance --web-serv
 - `--instance-model`: `codeye start`의 모델 설정과 웹에서 저장한 연결로 다시 분석하기(TC-184, TC-272). 실제 OpenCode(`~/.opencode/bin/opencode` 또는 `CODEYE_TEST_OPENCODE_BIN`)와 가짜 upstream을 쓰며 유료 호출이 없다. `CODEYE_SMOKE_REAL_MODEL_CREDENTIAL`에 0600 키 파일(`base_url` 없음)을 주면 그 키로 첫 부분(probe와 run 하나)만 실행한다(**실모델**, 비용 발생).
 - `--web-service`: 여러 사용자의 한 서비스(TC-263). `codeye up`을 loopback 별칭(`127.0.0.2`)의 `--plain-http`와 자체 서명 TLS로 한 번씩 띄우고 Chromium 두 context(관리자와 다른 사용자)로 시작 화면·폴더 허용·GitHub 연결·관리 화면을 확인한다. 세 번째로 `--listen 0.0.0.0:PORT --plain-http`만으로 띄워 듣는 주소가 아닌 `127.0.0.2`로 로그인과 POST, 받지 않는 Host의 안내와 그 명령을 확인한다(TC-264). 가짜 GitHub(`scripts/fake_github.py`)를 쓰며 웹 빌드·Chromium·`openssl`이 필요하다. Linux 전용이다.
 - `--multinode`: 별도 DB에서 한 호스트의 노드 신원 8개로 능력 배정·대기·노드 사망·분할·drain·에이전트 갱신(TC-250~254). 실제 go vet과 시험용 handler를 쓰고 `git`이 필요하다. ruff가 PATH에 없으면 "go 없는 노드"는 `--advertise-without-baseline`으로 띄운다. Linux 전용이며 6분 30초쯤 걸린다.
-- `--ops-drill`: 운영 훈련 D1~D9(TC-255). 자기 PostgreSQL cluster를 띄워 그것만 멈춘다(`pg_ctl` 필요). D1은 OpenCode가 없으면, D4는 ruff가 없으면 `NOT RUN`으로 기록한다. 약 24분(그중 D1이 13분) 걸려 CI에서는 실행하지 않는다.
+- `--ops-drill`: 운영 훈련 D1~D9(TC-255). 자기 PostgreSQL cluster를 띄워 그것만 멈춘다(`pg_ctl` 필요). D1은 OpenCode가 없으면, D4는 ruff가 없으면 `NOT RUN`으로 기록한다. 약 27분(그중 D1이 13분) 걸려 CI에서는 실행하지 않는다.
 - `--smokes-only`: Go 시험을 건너뛰고 고른 smoke만 다시 돌린다. 이때 마지막 줄은 저장 통합 시험을 실행했다고 주장하지 않는다.
 
 ### 그 밖의 보조 검사

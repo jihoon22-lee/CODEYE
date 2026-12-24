@@ -132,7 +132,7 @@ jobs:
   linux-scheduler:
     name: Linux / scheduler smoke
     runs-on: ubuntu-24.04
-    # The scheduler smoke waits out real leases and took about 4 minutes.
+    # The scheduler smoke waits out real leases and takes about 7 minutes.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

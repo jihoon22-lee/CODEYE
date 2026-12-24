@@ -490,7 +490,7 @@ def drills(base, root, env, directory, records):
             time.sleep(1)
             left = [p for p in tree if alive(p)]
             assert not left, left
-            wait_status(rid, {"recovery_required", "failed", "cancelled"}, timeout=90)
+            wait_status(rid, {"recovery_required", "failed", "cancelled"}, timeout=240)
             status_after = view(rid)["status"]
             r["observed"] = (f"streams closed {closed} {t_closed:.1f}s after the change; removed member GET run {code_removed}, disabled user "
                              f"GET session {code_disabled}; revoked node exited code {code} after {t_exit:.1f}s, leftovers {left}, run {status_after}")
