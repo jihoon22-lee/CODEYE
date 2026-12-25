@@ -162,7 +162,9 @@ export function TestRunOverview({ results, id }: { results: NonNullable<Analysis
       suite += ' · ' + t.tests.part(task.part.number);
       directory = [directory, ...task.part.targets].filter(Boolean).join(' ') || null;
       total++;
-      if (task.cases && task.result !== 'unverified') {
+      const skippedOnly = task.status === 'unsupported' && task.reason === 'no_tests_executed' &&
+        task.cases?.passed === 0 && task.cases.failed === 0 && task.cases.skipped > 0;
+      if (task.cases && (task.result !== 'unverified' || skippedOnly)) {
         counted++;
         passed += task.cases.passed;
         failed += task.cases.failed;

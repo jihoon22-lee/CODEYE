@@ -153,9 +153,10 @@ func TestStageNamesSplitPackagesAndUnfinishedWork(t *testing.T) {
 	putTask(t, w, "test.go.p01", domain.StageTest, domain.TaskSucceeded, "", resultdoc.MediaType, resultdoc.Document{Runner: "go", Counts: resultdoc.Counts{Passed: 3, Skipped: 1}})
 	putTask(t, w, "test.go.p02", domain.StageTest, domain.TaskTimedOut, "timeout", resultdoc.MediaType, nil)
 	putTask(t, w, "test.go.p03", domain.StageTest, domain.TaskFailed, "test_command_failed", resultdoc.MediaType, resultdoc.Document{Runner: "go", Counts: resultdoc.Counts{Failed: 1}, Cases: []resultdoc.Case{{Status: "failed", Name: "TestNew"}}})
-	w.specs[1].Title = "Go 테스트 2/3 · ./api/..."
+	putTask(t, w, "test.go.p04", domain.StageTest, domain.TaskUnsupported, "no_tests_executed", resultdoc.MediaType, resultdoc.Document{Runner: "go", Counts: resultdoc.Counts{Skipped: 1}})
+	w.specs[1].Title = "Go 테스트 2/4 · ./api/..."
 	text := w.of("test").text()
-	for _, want := range []string{"Go 테스트 3묶음 중 집계 2 · 미집계 1 · 통과 3 · 실패 1 · 건너뜀 1", "실패 TestNew", "test.go.p02", "./api/..."} {
+	for _, want := range []string{"Go 테스트 4묶음 중 집계 3 · 미집계 1 · 통과 3 · 실패 1 · 건너뜀 2", "실패 TestNew", "test.go.p02", "./api/..."} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in %s", want, text)
 		}

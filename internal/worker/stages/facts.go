@@ -621,7 +621,8 @@ func (w *toolWork) tests(f *facts) {
 		var d resultdoc.Document
 		hasCases := t.artifact(resultdoc.MediaType, &d)
 		var counts *resultdoc.Counts
-		if hasCases && (t.result.Status == domain.TaskSucceeded || t.result.Status == domain.TaskFailed) {
+		if hasCases && (t.result.Status == domain.TaskSucceeded || t.result.Status == domain.TaskFailed ||
+			report.SkippedGoTests(t.result.Status, t.result.Reason, d.Counts)) {
 			counts = &d.Counts
 		}
 		part := parts.Add(t.spec.Key, counts)

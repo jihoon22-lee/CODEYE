@@ -88,6 +88,12 @@ type GoTestParts struct {
 	Cases          resultdoc.Counts
 }
 
+// SkippedGoTests distinguishes a completed, skip-only case document
+// from a missing result. Its task stays unsupported, never successful.
+func SkippedGoTests(status domain.TaskStatus, reason string, c resultdoc.Counts) bool {
+	return status == domain.TaskUnsupported && reason == "no_tests_executed" && c.Passed == 0 && c.Failed == 0 && c.Skipped > 0
+}
+
 // Add returns the part number, zero for a task outside a split module.
 func (p *GoTestParts) Add(key string, counts *resultdoc.Counts) int {
 	_, suffix, split := strings.Cut(key, ".p")
@@ -186,7 +192,8 @@ func (v secView) TestRunPart() secPart {
 			suite = summary.Runner
 		}
 		var counts *resultdoc.Counts
-		if execution.TestCases != nil && status != TestNotRun {
+		if execution.TestCases != nil && (status != TestNotRun ||
+			SkippedGoTests(domain.TaskStatus(task.Status), deref(task.Reason), execution.TestCases.Counts)) {
 			counts = &execution.TestCases.Counts
 		}
 		if part := parts.Add(task.Key, counts); part > 0 {

@@ -143,14 +143,20 @@ describe('existing test results', () => {
         exec.test_cases = { runner: 'go', counts: { passed: i * 2, failed: 1 - i, skipped: i } };
       }
     }
+    const second = doc.tasks.find((task: {key: string}) => task.key === 'test.go.m01.p02');
+    const execution = commands.find((e: {task_key: string}) => e.task_key === second.key);
+    const key = 'test.go.m01.p04';
+    doc.tasks.push({ ...second, key, status: 'unsupported', reason: 'no_tests_executed' });
+    doc.executions.push({ ...execution, task_key: key, argv: ['go', 'test', '-json', './part4/...'],
+      test_cases: { runner: 'go', counts: { passed: 0, failed: 0, skipped: 1 } } });
     const report = parseAnalysisReport(doc, doc.run_id);
-    expect(report.testResults?.tasks.map(x => x.result)).toEqual(['failed', 'passed', 'unverified']);
+    expect(report.testResults?.tasks.map(x => x.result)).toEqual(['failed', 'passed', 'unverified', 'unverified']);
     const { container } = render(<ReportDocument report={report} />);
     fireEvent.click(screen.getByRole('button', { name: t.reading.viewArea(t.reading.testsOutcome) }));
     const results = container.querySelector('.report-test-results')!;
-    expect(results.querySelector('summary')?.textContent).toContain('Go 테스트 3묶음 중 집계 2 · 미집계 1 · 통과 2 · 실패 1 · 건너뜀 1');
+    expect(results.querySelector('summary')?.textContent).toContain('Go 테스트 4묶음 중 집계 3 · 미집계 1 · 통과 2 · 실패 1 · 건너뜀 2');
     expect(results.textContent).toContain(failure.name);
-    for (const n of [1, 2, 3]) {
+    for (const n of [1, 2, 3, 4]) {
       expect(results.textContent).toContain('묶음 ' + n);
       expect(results.textContent).toContain('./part' + n + '/...');
     }

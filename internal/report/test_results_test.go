@@ -115,6 +115,13 @@ func TestSplitTestTotalsKeepPartialAndFailureDistinct(t *testing.T) {
 	if r.Coverage.TestStatus != TestFailed || !strings.Contains(part.Fold, "미집계 1 · 통과 6 · 실패 1 · 건너뜀 2") {
 		t.Fatalf("failed: %s", part.Fold)
 	}
+	r.Tasks = []Task{{Key: "test.go.p04", Status: "unsupported", Reason: new("no_tests_executed")}}
+	r.Executions = []Execution{{TaskKey: "test.go.p04", Name: "test.run", Status: "exited", Cleanup: "confirmed", ExitCode: new(0), TestCases: &TestCaseResults{Runner: "go", Counts: resultdoc.Counts{Skipped: 1}}}}
+	r.Coverage.TestStatus = overallTestStatus(r.Tasks, testExecutions(r.Executions))
+	part = secView{view: view{L: Korean, R: r}}.TestRunPart()
+	if r.Coverage.TestStatus != TestNotRun || !strings.Contains(part.Fold, "Go 테스트 1묶음 중 집계 1 · 미집계 0 · 통과 0 · 실패 0 · 건너뜀 1") {
+		t.Fatalf("all skipped: %s", part.Fold)
+	}
 	if got := goTestTargets([]string{"unshare", "go", "test", "-json", "-run", "Ignore", "./alpha/...", "./beta"}); got != "./alpha/... ./beta" {
 		t.Errorf("targets %q", got)
 	}
