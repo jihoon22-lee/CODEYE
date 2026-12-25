@@ -297,7 +297,16 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 		}
 		code = ended(reply.Reason)
 		if !goesOn(reply.Reason) {
-			break
+			// A late catalog can now serve the next message of this session.
+			// Spend only an ordinary follow-up, without reopening the session
+			// or retrying a missing tool server.
+			if reply.Reason != opencode.ReasonExplorationUnavailable || out.record.Messages != 1 ||
+				reply.SessionID == "" || !reply.StepDone || reply.Cleanup != executor.CleanupConfirmed || time.Until(end) < shortestMessage {
+				break
+			}
+			if listed, _ := server.ToolActivity(); listed.IsZero() {
+				break
+			}
 		}
 		text = goOnText
 	}

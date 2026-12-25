@@ -45,7 +45,7 @@
 | TC-1696 | 한 단계를 묶음으로 나눈 대화들. 하나가 끝맺지 못함 | 대화마다 자기 몫만 적고 서로의 문제를 본다. 상태는 모든 대화의 기록에서 정해진다 | REQ-055,056; [A213](../decisions/stages.md#분석-단계) |
 | TC-1697 | 앞 분석의 점검 목록을 받아 시작함. `removed`에 적은 항목 | 목록이 처음부터 차 있고 적은 항목만 빠진다 | REQ-058; [A213](../decisions/stages.md#분석-단계) |
 | TC-1698 | 웹 앱의 테스트 단계를 해당 없음으로 적음 | 기록이 거절된다 | REQ-055; [A213](../decisions/stages.md#분석-단계) |
-| TC-1699 | 세션 메시지마다 부른 쪽의 도구 서버를 씀. 끝냈다고 한 모델이 계속 말함 | 도구 서버의 주소가 메시지마다 전달되고, 끝낸 뒤의 말은 잠시 기다린 뒤 끊는다. 그 메시지는 답한 것으로 센다 | REQ-055; [A212](../decisions/stages.md#분석-단계) |
+| TC-1699 | 세션 메시지마다 부른 쪽의 도구 서버를 씀. 끝냈다고 한 모델이 계속 말함 | 매 메시지에 도구 서버의 주소를 전달한다. 처음 도구 목록을 준비하기 전에 한 번에 답하고 도구를 쓰지 않았으면 답 대신 탐색 불가를 남긴다. 시각이 불명확하거나 앞서 도구를 받았거나 실제로 부른 경우는 지연으로 판정하지 않는다. 목록이 뒤늦게 도착하고 같은 세션이 남아 있어야 기존 한도 안에서 이어 묻는다. 끝낸 뒤의 말은 잠시 기다린 뒤 끊는다. 그 메시지는 답한 것으로 센다 | REQ-055; [A212](../decisions/stages.md#분석-단계) |
 | TC-1700 | OpenCode 1.x, 읽지 못한 버전, 도구 호출을 확인하지 않은 모델 | 대화를 열기 전에 무엇이 모자란지 나온다 | REQ-026,055; [A214](../decisions/stages.md#분석-단계) |
 | TC-1701 | 끝냈다고 한 대화, 도구 목록을 묻지 않은 대화에 플랫폼에 없는 도구 요청이 있음 | 다른 끝과 똑같이 검사하고 `policy_blocked`가 된다 | REQ-011,026; [A197](../decisions/models.md#모델-연결과-호출) |
 | TC-1702 | 무효가 된 대화가 기록을 넣고, 바꾸고, 뺀 뒤 끝남 | 앞 대화가 남긴 기록이 원래대로 돌아온다 | REQ-056; [A213](../decisions/stages.md#분석-단계) |
@@ -165,7 +165,7 @@
 | `TestSharesFollowTheGuide`, `TestConversationsKeepToTheirShare`, `TestStatusOfManyConversations` | TC-1696 | 없음 |
 | `TestStoredChecklistIsFilledInAndTrimmed` | TC-1697 | 저장한 목록을 다음 분석에 주는 것 |
 | `TestComponentKindDecidesWhatApplies` | TC-1698 | 없음 |
-| `TestSessionMessageWithTheCallersToolServer`, `TestSessionMessageEndsAfterTheModelFinished` | TC-1699 | 없음 |
+| `TestSessionMessageWithTheCallersToolServer`, `TestAnswerBeforeFirstToolList`, `TestConversationWithALateToolList`, `TestSessionMessageEndsAfterTheModelFinished` | TC-1699 | 없음 |
 | `TestToolSessionsSaysWhatIsMissing` | TC-1700 | 없음 |
 | `TestFinishedSessionMessageIsScreenedForForeignRequests`, `TestUnlistedToolServerIsScreenedForForeignRequests` | TC-1701 | 없음 |
 | `TestDiscardedConversationLeavesNoRecord` | TC-1702 | 없음 |

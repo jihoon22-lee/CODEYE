@@ -54,8 +54,8 @@ const sessionTitle = "CODEYE stage"
 // closes itself (stagetools.Server).
 type ToolServer interface {
 	Endpoint() *executor.ToolEndpoint
-	// Listed reports whether the tool list was asked for.
-	Listed() bool
+	// ToolActivity covers the entire conversation, including earlier messages.
+	ToolActivity() (firstList time.Time, called bool)
 }
 
 // MaxServerBytes bounds Message.ServerBytes. JSON escapes and the frame of
@@ -346,6 +346,7 @@ func (s *Session) message(ctx context.Context, m Message) (reply Reply) {
 		defer close(ended)
 		go endAfterFinish(m, ended, stop)
 	}
+	started := time.Now()
 	run = s.runner.Run(ctx, spec)
 	steps.close()
 	out := run.Stdout.Data
@@ -369,7 +370,12 @@ func (s *Session) message(ctx context.Context, m Message) (reply Reply) {
 		}
 		return
 	}
-	if tools && !m.Server.Listed() && run.Status == executor.StatusExited && confirmed && reply.Reason == "" {
+	var listed time.Time
+	var called bool
+	if tools {
+		listed, called = m.Server.ToolActivity()
+	}
+	if tools && listed.IsZero() && run.Status == executor.StatusExited && confirmed && reply.Reason == "" {
 		reply.Reason = ReasonExplorationUnavailable
 		if foreignRequest(out, tools) {
 			reply.Reason = "policy_blocked"
@@ -422,6 +428,12 @@ func (s *Session) message(ctx context.Context, m Message) (reply Reply) {
 		// The answer belongs to another session than the one continued.
 		reply.Reason, reply.Text = invalidAnswer, ""
 	}
+	// A late catalog can arrive while the process is exiting. Check only
+	// single-step answers without tool calls. A later step may have used
+	// tools unavailable to the first one. Preserve errors and usage.
+	if tools && !called && reply.Steps == 1 && (reply.Reason == "" || reply.Reason == ReasonAnswerEmpty) && beforeCatalog(out, started, listed) {
+		reply.Text, reply.Reason = "", ReasonExplorationUnavailable
+	}
 	reply.Provider = errorFailure(out, reply.Reason)
 	reply.providerRepeated = watch.repeated()
 	if reply.capped() {
@@ -430,6 +442,18 @@ func (s *Session) message(ctx context.Context, m Message) (reply Reply) {
 		_, reply.Usage = stepsSeen(out)
 	}
 	return
+}
+
+// OpenCode and its loopback tool server share the machine's clock. Use
+// only an unambiguous ordering within this process. Older streams without
+// a usable millisecond timestamp retain the ordinary tool-list check.
+func beforeCatalog(raw []byte, started, listed time.Time) bool {
+	if !started.Before(listed) {
+		return false
+	}
+	first, _, _ := bytes.Cut(raw, []byte{'\n'})
+	ev := readEvent(first)
+	return ev.Type == "step_start" && ev.Timestamp >= started.UnixMilli() && ev.Timestamp < listed.UnixMilli()
 }
 
 // capped gives a message the provider stopped at its output cap its reason.

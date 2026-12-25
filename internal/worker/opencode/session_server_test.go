@@ -2,6 +2,7 @@ package opencode
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -10,12 +11,21 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 )
 
-type fakeServer struct{ listed bool }
+type fakeServer struct {
+	listed bool
+	first  time.Time
+	called bool
+}
 
 func (f *fakeServer) Endpoint() *executor.ToolEndpoint {
 	return &executor.ToolEndpoint{URL: "http://127.0.0.1:9/mcp", Token: strings.Repeat("a", 32)}
 }
-func (f *fakeServer) Listed() bool { return f.listed }
+func (f *fakeServer) ToolActivity() (time.Time, bool) {
+	if f.listed && f.first.IsZero() {
+		return time.Unix(1, 0), f.called
+	}
+	return f.first, f.called
+}
 
 // TC-1699: a session message takes the caller's own tool endpoint: each
 // message names it to the process, the event stream has room for what the
@@ -58,6 +68,48 @@ func TestSessionMessageWithTheCallersToolServer(t *testing.T) {
 	} {
 		if r := s.Send(t.Context(), m); r.Reason != "invalid_review_input" {
 			t.Errorf("%s: %+v", name, r)
+		}
+	}
+}
+
+// TC-1699: a tools/list request can finish between the model's answer and
+// process exit. Only a timed response known to predate the first catalog
+// can be classified from this evidence.
+func TestAnswerBeforeFirstToolList(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		lag    time.Duration
+		called bool
+		want   string
+	}{
+		{"late", time.Millisecond, false, ReasonExplorationUnavailable},
+		{"same millisecond", 0, false, ""},
+		{"earlier", -time.Second, false, ""},
+		{"used tools", time.Millisecond, true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := &fakeServer{called: tc.called}
+			s := stepSession(t, keyConfig(t), t.TempDir(), runnerFunc(func(ctx context.Context, spec executor.Spec) executor.Result {
+				if reflect.DeepEqual(spec.Args, []string{"--version"}) {
+					return successful(testRelease)
+				}
+				start := time.Now().UnixMilli()
+				server.first = time.UnixMilli(start).Add(tc.lag)
+				return successful(fmt.Sprintf("{\"timestamp\":%d,", start) + sessionEvents("ses_1", "done")[1:])
+			}))
+			got := s.Send(t.Context(), Message{Text: "read", Server: server, ServerBytes: 1 << 20})
+			if got.Reason != tc.want || got.SessionID != "ses_1" || got.Usage == nil || got.Usage.Input != 7 || got.Cleanup != executor.CleanupConfirmed ||
+				(tc.want != "" && got.Text != "") || (tc.want == "" && got.Text != "done") {
+				t.Fatalf("unexpected reply: %+v", got)
+			}
+		})
+	}
+	started := time.UnixMilli(10)
+	listed := time.UnixMilli(20)
+	for _, stamp := range []string{"0", "9", "20", "21", "null", `"late"`} {
+		raw := []byte(`{"type":"step_start","timestamp":` + stamp + `}`)
+		if beforeCatalog(raw, started, listed) {
+			t.Fatalf("cannot establish the order from %s", stamp)
 		}
 	}
 }
