@@ -30,7 +30,7 @@ func (ag *Agent) leaseLost(att *activeAttempt, why string) {
 	defer ag.mu.Unlock()
 	for _, w := range ag.workers {
 		if w.att == att {
-			go func() { _ = w.conn.Send(&workerproto.StopNewTasks{Reason: "lease_margin"}) }()
+			go ag.signalAttempt(w, att, &workerproto.StopNewTasks{Reason: "lease_margin"})
 			ag.sendCancelLocked(w, att, workerproto.CancelLeaseLost)
 		}
 	}
@@ -118,14 +118,60 @@ func (ag *Agent) claimIdle() {
 		w.registered = false // one claim per idle report; re-armed by the next heartbeat
 		w.claimInFlight = true
 		ag.claiming++
-		if w.claimKey == "" {
+		resuming := w.claimKey != ""
+		if !resuming {
 			// A key without a definitive answer is reused, so a claim that
 			// committed but whose response was lost is replayed, not leaked.
 			w.claimSeq++
 			w.claimKey = fmt.Sprintf("%s:%s-%d", w.id, ag.boot, w.claimSeq)
 		}
-		go ag.claimFor(w, w.claimKey)
+		go ag.claimFor(w, w.claimKey, resuming)
 	}
+}
+
+// Replaying a committed claim returns the original receipt, even if its
+// lease has since expired. Confirm ownership with the controller before
+// starting a job. The local watchdog must use the renewal send time.
+func (ag *Agent) confirmClaim(l nodeproto.Lease) (time.Time, bool, error) {
+	limit := ag.leaseDuration(l) - ag.leaseMargin()
+	sent := time.Now()
+	ctx, cancel := context.WithTimeout(ag.ctx, min(ag.heartbeatInterval(), limit))
+	ack, err := ag.client.AttemptHeartbeat(ctx, l.AttemptID, nodeproto.AttemptHeartbeatRequest{
+		WorkerID: l.WorkerID, LeaseEpoch: l.LeaseEpoch,
+	})
+	cancel()
+	if err == nil {
+		if ack.ExpiresAt.IsZero() {
+			return sent, false, errors.New("claim confirmation missing expiry")
+		}
+		if time.Since(sent) >= limit {
+			return sent, false, context.DeadlineExceeded
+		}
+		if !ack.CancelRequested {
+			return sent, true, nil
+		}
+		// A cancel received during the interruption needs no worker.
+		_, err = ag.client.Complete(ag.ctx, l.AttemptID, nodeproto.CompleteRequest{
+			WorkerID: l.WorkerID, LeaseEpoch: l.LeaseEpoch,
+			Outcome: nodeproto.OutcomeCancelled, CleanupState: nodeproto.CleanupConfirmed,
+		})
+	}
+	if IsStale(err) {
+		// This boot's outstanding key has not dispatched anything. Report
+		// that even if the expired attempt is still waiting for the sweep.
+		var known bool
+		ag.journal.With(func(j *Journal) { known = j.Attempts[l.AttemptID] != nil })
+		if known {
+			return sent, false, err
+		}
+		if e := ag.journal.Append(Record{Kind: RecCleanupPending, AttemptID: l.AttemptID, WorkerID: l.WorkerID,
+			Epoch: l.LeaseEpoch, CleanupState: nodeproto.CleanupConfirmed,
+			Method: nodeproto.MethodNoProcessStarted, VerifiedAt: time.Now().UTC()}); e != nil {
+			return sent, false, e
+		}
+		ag.heartbeatSoon()
+	}
+	return sent, false, err
 }
 
 // claimAnswered, set only by tests, runs after a claim answer carrying a
@@ -133,12 +179,23 @@ func (ag *Agent) claimIdle() {
 // a heartbeat still reports the worker idle.
 var claimAnswered func(workerID string)
 
-func (ag *Agent) claimFor(w *workerProc, key string) {
+func (ag *Agent) claimFor(w *workerProc, key string, resuming bool) {
+	// A transport error or 5xx may have lost only the receipt. The next
+	// registered idle claim must ask for it using exactly the same key.
+	keepKey := false
 	defer func() {
 		ag.mu.Lock()
 		ag.claiming--
+		if !keepKey {
+			w.claimKey = ""
+			w.cancelBeforeDispatch = ""
+		}
 		w.claimInFlight = false
+		drained := w.draining && w.state == nodeproto.WorkerIdle && w.att == nil && !ag.shutting && ag.workers[w.id] == w
 		ag.mu.Unlock()
+		if drained {
+			go ag.stopWorker(w)
+		}
 		ag.kick()
 	}()
 	sent := time.Now()
@@ -146,24 +203,22 @@ func (ag *Agent) claimFor(w *workerProc, key string) {
 	err := retry(ag.ctx, 5, func() error {
 		var e error
 		resp, e = ag.client.Claim(ag.ctx, w.id, key)
+		if e != nil {
+			resuming = true
+		}
 		return e
 	})
-	var ae *APIError
-	if err == nil || errors.As(err, &ae) {
-		// Definitive HTTP answer (200/204/4xx/5xx): the key is consumed.
-		ag.mu.Lock()
-		w.claimKey = ""
-		ag.mu.Unlock()
+	if err != nil {
+		keepKey = !permanent(err)
+		ag.log("warn", "claim_failed", "worker_id", w.id, "reply_code", replyCode(err))
+		return
 	}
-	if err != nil || resp == nil {
-		if err != nil {
-			ag.log("warn", "claim_failed", "worker_id", w.id, "reply_code", replyCode(err))
-		}
-		// Re-armed by the next heartbeat that reports the worker idle.
+	if resp == nil {
 		return
 	}
 	l := resp.Lease
-	if l.WorkerID != w.id || !domain.ValidID(l.AttemptID) {
+	if l.WorkerID != w.id || !domain.ValidID(l.AttemptID) || !domain.ValidID(l.RunID) || l.LeaseEpoch < 1 {
+		keepKey = true
 		ag.log("error", "claim_mismatch", "worker_id", w.id)
 		return
 	}
@@ -194,6 +249,20 @@ func (ag *Agent) claimFor(w *workerProc, key string) {
 		}
 		return
 	}
+	safeFor := ag.leaseDuration(l) - ag.leaseMargin()
+	if resuming || time.Since(sent) >= safeFor {
+		var live bool
+		sent, live, err = ag.confirmClaim(l)
+		if err != nil {
+			keepKey = !permanent(err)
+			ag.log("warn", "claim_confirmation_failed", "attempt_id", l.AttemptID, "reply_code", replyCode(err))
+			return
+		}
+		if !live {
+			ag.log("info", "claim_cancelled", "attempt_id", l.AttemptID)
+			return
+		}
+	}
 	att := &activeAttempt{lease: l, job: resp.Job, artifactIDs: map[string]string{}, lastRenew: sent}
 	if err := ag.journal.Append(Record{Kind: RecAttemptAssigned, AttemptID: l.AttemptID, WorkerID: w.id, RunID: l.RunID, Epoch: l.LeaseEpoch}); err != nil {
 		// Cannot journal: do not dispatch. Nothing ran, cleanup is confirmed.
@@ -201,15 +270,45 @@ func (ag *Agent) claimFor(w *workerProc, key string) {
 		_, _ = ag.client.Complete(ag.ctx, l.AttemptID, nodeproto.CompleteRequest{WorkerID: w.id, LeaseEpoch: l.LeaseEpoch, Outcome: nodeproto.OutcomeFailed, CleanupState: nodeproto.CleanupConfirmed, Reason: &reason})
 		return
 	}
+	// The cache measurements in buildJob can stall. Keep cancellation
+	// attached to the pending receipt until the job is ready to send.
+	job := ag.buildJob(att)
+	w.delivery.Lock()
+	// Either awaitExit sees an installed attempt or we observe that the
+	// worker has gone. Never start the watchdog on an unreachable worker.
+	ag.mu.Lock()
+	reason := ""
+	outcome := nodeproto.OutcomeFailed
+	switch {
+	case w.cancelBeforeDispatch == l.AttemptID:
+		reason, outcome = workerproto.CancelRunRequested, nodeproto.OutcomeCancelled
+	case ag.shutting:
+		reason = "agent_shutdown"
+	case ag.workers[w.id] != w:
+		reason = "worker_lost"
+	case time.Since(sent) >= safeFor:
+		// A stalled journal write can use up the watchdog margin too.
+		reason = "lease_margin"
+	}
+	if reason != "" {
+		ag.mu.Unlock()
+		w.delivery.Unlock()
+		ag.finishInterrupted(ag.ctx, l, nodeproto.CompleteRequest{
+			Outcome: outcome, CleanupState: nodeproto.CleanupConfirmed, Reason: &reason,
+		}, nodeproto.MethodNoProcessStarted)
+		ag.log("warn", "attempt_not_dispatched", "attempt_id", l.AttemptID, "reason", reason)
+		return
+	}
 	wctx, stop := context.WithCancel(ag.ctx)
 	att.stopWatch = stop
-	ag.mu.Lock()
 	w.att = att
 	w.state = nodeproto.WorkerBusy
 	ag.mu.Unlock()
 	ag.log("info", "attempt_claimed", "attempt_id", l.AttemptID, "worker_id", w.id, "run_id", l.RunID)
 	go ag.watch(wctx, w, att)
-	if err := w.conn.Send(ag.buildJob(att)); err != nil {
+	err = w.conn.Send(job)
+	w.delivery.Unlock()
+	if err != nil {
 		ag.log("warn", "job_dispatch_failed", "attempt_id", l.AttemptID)
 		_ = w.stdin.Close() // worker exit handling reconciles and completes
 	}

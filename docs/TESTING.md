@@ -60,7 +60,7 @@
 | REQ-016,017,034 | API, REPORT | TC-26,98,99,390~393,395, TC-1070,1071,1073, TC-1075~1079,1081,1082,1087, TC-1774,1775,1788,1790,1792,1795 |
 | REQ-018,019 | ARCHITECTURE, EXECUTION | TC-21,24,440~443, TC-560~569, TC-571~589, TC-596~597, TC-1785,1786, TC-1941 |
 | REQ-020,021 | EXECUTION | TC-19,20 |
-| REQ-022,035 | ARCHITECTURE, EXECUTION, API | TC-18,21,22,23, TC-1605~1608, TC-1616, TC-1787,1789, TC-1935, TC-1940 |
+| REQ-022,035 | ARCHITECTURE, EXECUTION, API | TC-18,21,22,23, TC-1605~1608, TC-1616, TC-1787,1789, TC-1935, TC-1940, TC-1944~1946 |
 | REQ-023 | EXECUTION | TC-25 |
 | REQ-024,025 | GITHUB | TC-27,28,29, TC-227~236, TC-257,258, TC-1758,1759,1768,1769,1771,1794 |
 | REQ-026 | REVIEW, OPERATIONS | TC-12,76,182,183,184,272,920~922,924~926,929,930,990,992,994, TC-1100~1109, TC-1130~1137,1139~1148, TC-1525~1531, TC-1550, TC-1584~1586,1592, TC-1605,1606,1609, TC-1611~1613,1616,1618,1619, TC-1630~1635,1638, TC-1797, TC-1807,1809 |
@@ -89,8 +89,8 @@
 | REQ-059 | REQUIREMENTS, REPORT, ROADMAP | TC-1667,1905,1907,1908,1913,1919,1920,1923,1925,1926 |
 | REQ-060 | REQUIREMENTS, REPORT, GUIDE, ROADMAP | TC-1668,1673, TC-1740~1754, TC-1766~1768,1772, TC-1776,1777,1794,1796,1901,1908~1912,1925,1928~1930,1932~1934,1936 |
 | REQ-061 | REQUIREMENTS, ROADMAP | TC-1669,1670,1920 |
-| NFR-001,009 | EXECUTION, OPERATIONS | TC-17,18,23, TC-1941,1943 |
-| NFR-002,003 | EXECUTION, API, OPERATIONS | TC-21,23,25,32, TC-1110~1121,1123,1126~1129, TC-1150~1169 |
+| NFR-001,009 | EXECUTION, OPERATIONS | TC-17,18,23, TC-1941,1943,1946 |
+| NFR-002,003 | EXECUTION, API, OPERATIONS | TC-21,23,25,32, TC-1110~1121,1123,1126~1129, TC-1150~1169, TC-1944,1945 |
 | NFR-004,005 | REPORT | TC-26, TC-1070~1085,1087,1088, TC-1751,1753,1754, [UI 성능](#고위험-시나리오) |
 | NFR-006,007 | ARCHITECTURE, SECURITY | TC-02,15,22,31,32,170,171, TC-1086, TC-1122,1125, TC-1155,1163, TC-1550, TC-1584,1585, TC-1611~1613, TC-1618,1619, TC-1630~1633, TC-1638, TC-1942 |
 | NFR-008,010 | REVIEW, EVALUATION | TC-11,12,24,33 |
@@ -221,7 +221,7 @@ python3 scripts/test_postgres.py --web --nodes --scheduler --instance --web-serv
 - `--instance-model`: `codeye start`의 모델 설정과 웹에서 저장한 연결로 다시 분석하기(TC-184, TC-272). 실제 OpenCode(`~/.opencode/bin/opencode` 또는 `CODEYE_TEST_OPENCODE_BIN`)와 가짜 upstream을 쓰며 유료 호출이 없다. `CODEYE_SMOKE_REAL_MODEL_CREDENTIAL`에 0600 키 파일(`base_url` 없음)을 주면 그 키로 첫 부분(probe와 run 하나)만 실행한다(**실모델**, 비용 발생).
 - `--web-service`: 여러 사용자의 한 서비스(TC-263). `codeye up`을 loopback 별칭(`127.0.0.2`)의 `--plain-http`와 자체 서명 TLS로 한 번씩 띄우고 Chromium 두 context(관리자와 다른 사용자)로 시작 화면·폴더 허용·GitHub 연결·관리 화면을 확인한다. 세 번째로 `--listen 0.0.0.0:PORT --plain-http`만으로 띄워 듣는 주소가 아닌 `127.0.0.2`로 로그인과 POST, 받지 않는 Host의 안내와 그 명령을 확인한다(TC-264). 가짜 GitHub(`scripts/fake_github.py`)를 쓰며 웹 빌드·Chromium·`openssl`이 필요하다. Linux 전용이다.
 - `--multinode`: 별도 DB에서 한 호스트의 노드 신원 8개로 능력 배정·대기·노드 사망·분할·drain·에이전트 갱신(TC-250~254). 실제 go vet과 시험용 handler를 쓰고 `git`이 필요하다. ruff가 PATH에 없으면 "go 없는 노드"는 `--advertise-without-baseline`으로 띄운다. Linux 전용이며 6분 30초쯤 걸린다.
-- `--ops-drill`: 운영 훈련 D1~D9(TC-255). 자기 PostgreSQL cluster를 띄워 그것만 멈춘다(`pg_ctl` 필요). D1은 OpenCode가 없으면, D4는 ruff가 없으면 `NOT RUN`으로 기록한다. 약 27분(그중 D1이 13분) 걸려 CI에서는 실행하지 않는다.
+- `--ops-drill`: 운영 훈련 D1~D9(TC-255)와 실행 중 controller 종료·재시작(TC-1945). 자기 PostgreSQL cluster를 띄워 그것만 멈춘다(`pg_ctl` 필요). D1은 OpenCode가 없으면, D4는 ruff가 없으면 `NOT RUN`으로 기록한다. 약 27분(그중 D1이 13분) 걸려 CI에서는 실행하지 않는다.
 - `--smokes-only`: Go 시험을 건너뛰고 고른 smoke만 다시 돌린다. 이때 마지막 줄은 저장 통합 시험을 실행했다고 주장하지 않는다.
 
 ### 그 밖의 보조 검사

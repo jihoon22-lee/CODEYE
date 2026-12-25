@@ -156,6 +156,9 @@ func TestTC490UnchangedScheduledRunIsSkipped(t *testing.T) {
 		t.Fatalf("second fire: %s", got)
 	}
 	r := e.skipped(o2)
+	if replay, err := e.s.ConfirmCleanupNode(e.ctx, e.n.id, o2); err != nil || replay.Status != domain.RunSkipped || replay.Version != r.Version {
+		t.Fatalf("skipped cleanup replay %s %v", replay.Status, err)
+	}
 	if r.Status != domain.RunSkipped || r.SnapshotID != nil {
 		t.Fatalf("skipped run: %+v", r)
 	}

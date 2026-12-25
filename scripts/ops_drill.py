@@ -6,6 +6,7 @@ DB 중단 훈련은 시험 harness의 PostgreSQL을 멈추지 않도록 이 스�
 시험용 handler(-tags codeye_fixture)는 분석 결과가 아니다.
 
 D1 모델 endpoint 실패      D2 노드 offline(운영자 CLI 정리 확인)   D3 DB 중단(짧게·lease보다 길게)
+실행 중 controller 강제 종료와 재시작
 D4 도구 버전 변경·사라짐   D5 작업 중 max workers 축소             D6 산출물 저장 상한
 D7 실행 중 백업 → 새 상태 복원 → recovery_required 정리 확인 → 새 run
 D8 권한 회수(구성원 제거·사용자 비활성화의 열린 SSE, 노드 token 회수)  D9 보존 정리(codeye start 설치)
@@ -326,6 +327,33 @@ def drills(base, root, env, directory, records):
             assert run_down == 503, run_down
             assert q(f"SELECT number || ':' || epoch || ':' || status || ':' || cleanup_state FROM attempts WHERE run_id='{rid}'") == "1:1:released:confirmed"
             r["observed"] = f"ready {ready_down}, GET run {run_down} while down; ready again {back:.1f}s after stop; run {v['status']} with its first attempt (no lease loss)"
+
+        with drill("실행 중 controller 강제 종료", "시험 controller만 종료하고 작업이 끝난 뒤 같은 DB와 주소로 다시 띄운다") as r:
+            mode("w1", "pause\n8\n")
+            rid = session.enqueue(projects["w1"])
+            running_task(rid)
+            attempt = q(f"SELECT id FROM attempts WHERE run_id='{rid}'")
+            ctl.kill()
+            stop(ctl, -signal.SIGKILL)
+            t0 = time.monotonic()
+            assert get("ready") is None, "controller가 멈추지 않음"
+            time.sleep(16)
+            ctl = controller()
+            wait_for("controller 재시작", lambda: get("ready") == 200, children, timeout=90)
+            ready = time.monotonic() - t0
+            v = wait_status(rid, {"partial", "completed"}, timeout=120)
+            report = session.request("GET", f"runs/{rid}/report?revision=1&include_code=true")
+            resumed = time.monotonic() - t0
+            assert report["tasks"] and v["report"]["revision"] == 1
+            assert q(f"SELECT number || ':' || epoch || ':' || status || ':' || cleanup_state FROM attempts WHERE run_id='{rid}'") == "1:1:released:confirmed"
+            counts = {
+                "attempts": n(f"SELECT count(*) FROM attempts WHERE run_id='{rid}'"),
+                "active": n(f"SELECT count(*) FROM capacity_reservations WHERE attempt_id='{attempt}' AND released_at IS NULL"),
+                "reports": n(f"SELECT count(*) FROM reports WHERE run_id='{rid}'"),
+                "published": n(f"SELECT count(*) FROM events WHERE run_id='{rid}' AND type='report.published'"),
+            }
+            assert counts == {"attempts": 1, "active": 0, "reports": 1, "published": 1}, counts
+            r["observed"] = f"ready {ready:.1f}s, published {resumed:.1f}s, run {v['status']}, {counts}"
 
         with drill("D3 DB 중단(lease보다 길게)", "작업 중 cluster를 190초 멈춤(lease 180s, agent 여유 170s)") as r:
             mode("db2", "pause\n400\n")

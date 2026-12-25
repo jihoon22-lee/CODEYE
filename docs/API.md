@@ -1094,12 +1094,12 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 |---|---|
 | `POST /nodes/enroll` | 운영자 CLI가 발급한 만료·1회용·철회 가능 등록 토큰(pool·승인 source root에 묶임)으로 등록하고 `node_secret`을 한 번 받는다. 서버는 hash만 저장한다. `protocol_version`은 서버가 지원하는 값(현재 `0.1`)과 정확히 같아야 하며, 다르면 422 `PROTOCOL_UNSUPPORTED`이고 작업을 주지 않는다. |
 | `POST /nodes/{id}/heartbeat` | 관측한 워커·능력·용량과 `last_command_sequence`를 보고하고 그 cursor 이후 명령을 받는다. |
-| `POST /nodes/{id}/claims` | idle 워커 ID와 `Idempotency-Key`로 작업을 요청한다. 응답은 `{lease, job}`이다. |
+| `POST /nodes/{id}/claims` | idle 워커 ID와 `Idempotency-Key`로 작업을 요청한다. 응답은 `{lease, job}`이다. 같은 키의 응답은 최초 배정이므로 다시 받았을 때는 실행 전 attempt heartbeat로 아직 소유하는지 확인한다. |
 | `POST /attempts/{id}/heartbeat` | node·worker·epoch로 lease를 연장하고 취소 요청 여부를 받는다. |
 | `POST /attempts/{id}/events` | `client_event_id`로 멱등. `snapshot_fixed`, `task_created`(선택 `stage`·`weight`), `task_status`(선택 `record_status`), `task_progress`(단계의 지금 대화 번호와 전체 수), `run_advance`, `inputs_identified`(소스 확보 뒤 `snapshot_fixed` 전에 attempt마다 한 번 보내는 분석 입력 digest. 응답의 `inputs_decision`이 `skip`이면 `basis_run_id`가 있고 워커는 결과 `skipped`로 끝낸다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)). 응답에 run 이벤트 순번과 version이 있다. |
 | `PUT /attempts/{id}/artifacts/{client_artifact_id}` | 크기·SHA-256 헤더와 바이트를 대조해 저장한다. `Content-Length`가 없으면 411, 불일치는 422 `INTEGRITY_MISMATCH`. 같은 재전송은 같은 201이다. 확정 직전에 파일이 제거됐으면 503 `UNAVAILABLE`(`retryable: true`)이고 같은 바이트를 다시 보낸다. |
 | `POST /attempts/{id}/complete` | epoch·정리 상태·결과 manifest를 확인하고 결과를 접수한다. 접수된 성공은 `finalizing`을 거쳐 보고서 게시에서 종결된다. 결과 `skipped`는 `inputs_identified`의 답이 `skip`이었던 attempt만 보낼 수 있고 run은 `skipped`가 된다. 선택 필드 `cleanup_notes`(`[{task_key?, code}]`, 최대 32개)는 `cleanup_state: "uncertain"`의 까닭이다. controller는 닫힌 목록 밖의 코드와 중복을 버리고 `confirmed`의 까닭은 적지 않으며, 그것 때문에 완료를 거절하지 않는다. 까닭이 있으면 완료 digest에 들어가고, 없으면 digest가 이전과 같다(A139). |
-| `POST /attempts/{id}/cleanup` | `recovery_required` attempt의 실제 정리 확인 |
+| `POST /attempts/{id}/cleanup` | `recovery_required` attempt의 실제 정리 확인. 이미 해제하고 확인한 attempt는 취소·건너뜀으로 끝난 뒤에도 같은 소유자의 재전송에 기존 상태를 돌려준다. |
 | `POST /nodes/{id}/snapshot-releases` | 보존 정리가 지우려는 snapshot 사본의 manifest digest(최대 200)를 묻는다. 끝나지 않은 run이 쓰는 것은 남기고, 나머지는 그 노드의 위치 기록을 같은 트랜잭션에서 지운 뒤 `released`로 돌려준다 |
 | `POST /nodes/{id}/retention-sweeps` | 노드가 끝낸 보존 정리 한 번의 결과(방식, 기준, 대상·지운 디렉터리 수와 바이트, 결과와 사유)를 남긴다. 202 |
 

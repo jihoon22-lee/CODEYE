@@ -12,8 +12,8 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
 )
 
-// beginDrain stops claims and worker starts; idle workers are stopped
-// now, busy ones when their attempt ends (they are marked draining).
+// beginDrain stops new claims and worker starts. A claim already sent can
+// still answer with a lease, so keep its worker until the answer is handled.
 func (ag *Agent) beginDrain() {
 	ag.mu.Lock()
 	defer ag.mu.Unlock()
@@ -23,7 +23,7 @@ func (ag *Agent) beginDrain() {
 	ag.draining = true
 	for _, w := range ag.workers {
 		w.draining = true
-		if w.att == nil {
+		if w.att == nil && !w.claimInFlight {
 			go ag.stopWorker(w)
 		}
 	}
@@ -84,8 +84,8 @@ func (ag *Agent) shutdown() error {
 	for time.Now().Before(deadline) {
 		busy := false
 		ag.mu.Lock()
-		if ag.starting > 0 {
-			busy = true // a start in flight registers its worker first
+		if ag.starting > 0 || ag.claiming > 0 {
+			busy = true // finish a worker start or an outstanding claim before closing its journal
 		}
 		for _, w := range ag.workers {
 			if w.att != nil {

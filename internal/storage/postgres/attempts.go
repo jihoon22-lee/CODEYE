@@ -469,7 +469,7 @@ func (s *Store) confirmCleanup(ctx context.Context, node string, o Ownership) (R
 		}
 		if a.Status == "released" && a.Cleanup == "confirmed" {
 			switch r.Status {
-			case domain.RunFailed, domain.RunFinalizing, domain.RunCompleted, domain.RunPartial:
+			case domain.RunFailed, domain.RunFinalizing, domain.RunCompleted, domain.RunPartial, domain.RunCancelled, domain.RunSkipped:
 				return r, nil // a replay after the run was settled
 			}
 		}
