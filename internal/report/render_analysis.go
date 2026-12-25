@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
 // The first part of a stages run's exports (docs/REPORT.md#분석-결과): the
@@ -40,7 +42,7 @@ func (v secView) analysisSections() []secBlock {
 	if v.R.Analysis == nil {
 		return nil
 	}
-	p := analysisPage{v: v, l: v.L, a: v.R.Analysis, findings: map[string]Finding{}, commands: map[string]AnalysisCommand{}, items: map[string]string{}, promises: map[string]string{}, stages: map[string]string{}}
+	p := analysisPage{v: v, l: v.L, a: v.R.Analysis, findings: map[string]Finding{}, commands: map[string]AnalysisCommand{}, items: map[string]string{}, promises: map[string]string{}, stages: map[string]string{}, statuses: map[string]string{}}
 	for _, f := range v.R.Findings {
 		p.findings[f.ID] = f
 	}
@@ -54,7 +56,7 @@ func (v secView) analysisSections() []secBlock {
 		p.promises[x.ID] = cmp.Or(said(x.Text), x.ID)
 	}
 	for _, s := range p.a.Stages {
-		p.stages[s.ID] = s.Title
+		p.stages[s.ID], p.statuses[s.ID] = s.Title, s.Status
 	}
 	out := []secBlock{p.opening(), p.results(), p.checklist(), p.stageTable()}
 	if len(p.a.Recipes) > 0 {
@@ -70,7 +72,7 @@ type analysisPage struct {
 	findings map[string]Finding
 	commands map[string]AnalysisCommand
 	// items, promises and stages are the names behind the ids.
-	items, promises, stages map[string]string
+	items, promises, stages, statuses map[string]string
 }
 
 func (p analysisPage) block(id string, parts ...secPart) secBlock {
@@ -135,6 +137,9 @@ func (p analysisPage) opening() secBlock {
 
 func (p analysisPage) problemCount(x AnalysisProblems) string {
 	out := tf(p.l, "analysis.count", x.Count)
+	if x.Folded > 0 && p.v.R.SharedPriorities() {
+		out += " · " + tf(p.l, "analysis.listed", x.Count-x.Folded)
+	}
 	for _, part := range []struct {
 		key string
 		n   int
@@ -155,6 +160,32 @@ func (p analysisPage) levels() string {
 func (p analysisPage) lookedAt(looked []AnalysisLookedAt) string {
 	var out []string
 	for _, x := range looked {
+		if p.v.R.SharedPriorities() && x.Done == 0 {
+			stage, unit, status := cmp.Or(p.stages[x.Stage], x.Stage), lab(p.l, "analysis.unit", x.Unit), p.statuses[x.Stage]
+			switch {
+			case x.Unit == lookedToolResults && x.Total == 0 && (status == StageDone || status == StageNotDone):
+				// A missing model record does not erase an independent
+				// count of results the platform could have handed over.
+				note := tf(p.l, "analysis.looked.none", stage, unit)
+				if status == StageNotDone {
+					note += " · " + p.l.Label("analysis.looked.no_judgement")
+				}
+				out = append(out, note)
+				continue
+			case status == StageNotDone && x.Unit == lookedToolResults:
+				out = append(out, tf(p.l, "analysis.looked.unread", stage, unit, x.Total, x.Total))
+				continue
+			case status == StageNotDone:
+				out = append(out, tf(p.l, "analysis.looked.not_run", stage))
+				continue
+			case status == StageNotApplicable || x.Total == 0 && status == StageDone:
+				out = append(out, tf(p.l, "analysis.looked.no_target", stage, unit))
+				continue
+			case x.Total == 0:
+				out = append(out, tf(p.l, "analysis.looked.unknown", stage, unit))
+				continue
+			}
+		}
 		if x.Total == 0 {
 			// Tools that found nothing are told apart from results nobody read.
 			if x.Unit == lookedToolResults {
@@ -556,9 +587,39 @@ func problemNotes(l Locale, r Report, f Finding) []secItem {
 			out = append(out, secItem{Label: l.Label("analysis.problem." + key), Text: text})
 		}
 	}
-	add("stage", stageTitle(r, x.Stage))
-	out = append(out, earlierNotes(l, f)...)
-	add("verdict_reason", x.VerdictReason)
+	names := []string{stageTitle(r, x.Stage)}
+	if r.SharedPriorities() && x.Earlier == nil {
+		for _, e := range f.Evidence {
+			if e.Kind != "tool" || e.ArtifactID == "" {
+				continue
+			}
+			for _, a := range r.Artifacts {
+				if a.ID == e.ArtifactID {
+					if stage, ok := strings.CutPrefix(deref(a.TaskKey), stagedoc.TaskPrefix); ok && stage != x.Stage {
+						names = append(names, stageTitle(r, stage))
+					}
+					break
+				}
+			}
+		}
+	}
+	add("stage", strings.Join(names, " · "))
+	out = append(out, earlierNotes(l, f, r.SharedPriorities())...)
+	if r.SharedPriorities() && x.Earlier != nil && x.Earlier.State == EarlierNotChecked {
+		add("before", x.VerdictReason)
+	} else {
+		add("verdict_reason", x.VerdictReason)
+	}
+	if r.SharedPriorities() && x.Earlier != nil && (x.Earlier.State == EarlierNotChecked || x.Verdict == VerdictUnconfirmed) {
+		if x.Earlier.State == EarlierNotChecked {
+			for _, stage := range r.Analysis.Stages {
+				if stage.ID == "recheck" {
+					add("verdict_reason", stage.Reason)
+				}
+			}
+		}
+		add("pending", l.Label("analysis.problem.pending_text"))
+	}
 	if x.Occurs != "" {
 		out = append(out, secItem{Label: l.Label("analysis.occurs"), Text: lab(l, "analysis.occurs", x.Occurs)})
 	}

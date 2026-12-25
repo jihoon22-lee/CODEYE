@@ -2,7 +2,7 @@
 import { excerptFits, parseSections, parseExcerpt, type Excerpt, type Sections } from './parseReportSections';
 import { diagnosticFindingTitle } from './locales/report-ko';
 import { providerErrors } from './providerErrors';
-import { parseProblem, parseStagedAnalysis, type Problem, type StagedAnalysis } from './analysis/model';
+import { parseProblem, parseStagedAnalysis, STAGE_IDS, type Problem, type StageID, type StagedAnalysis } from './analysis/model';
 
 export type Evidence = {
   id: string;
@@ -619,6 +619,23 @@ export function parseAnalysisReport(
   const includesCode = r.export != null && object(r.export).include_code === true;
   const expandedDocuments = builder18 && includesCode;
   const findings = array(r.findings, v => finding(v, expandedDocuments, builderVersion, includesCode));
+  // A new problem can be reported by multiple stages. Only actual
+  // record pointers link another stage, not a command it happened to use.
+  if (r.analysis != null && Array.isArray(r.artifacts)) {
+    const byTask = new Map(STAGE_IDS.map(stage => ['stage.' + stage, stage] as const));
+    const stages = new Map<string, StageID>();
+    for (const artifact of r.artifacts) {
+      const stage = byTask.get(artifact?.task_key);
+      if (stage && typeof artifact.id === 'string') stages.set(artifact.id, stage);
+    }
+    for (const { problem, evidence } of findings) {
+      if (!problem || problem.earlier) continue;
+      for (const e of evidence) {
+        const stage = e.kind === 'tool' && e.artifact && stages.get(e.artifact);
+        if (stage && stage !== problem.stage && !problem.alsoRecorded?.includes(stage)) (problem.alsoRecorded ??= []).push(stage);
+      }
+    }
+  }
   let unresolved = 0;
   const observations = array(r.observations, (v) => {
     const o = object(v),

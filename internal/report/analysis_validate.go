@@ -144,9 +144,33 @@ func validateAnalysis(r Report, x *rules) error {
 	linked := func(ids []string) bool {
 		return ids != nil && !slices.ContainsFunc(ids, func(id string) bool { return findings[id].Problem == nil })
 	}
-	for _, p := range a.Priorities {
-		if findings[p.FindingID].Problem == nil || p.Reason == "" {
+	chosen := map[string]int{}
+	for i, p := range a.Priorities {
+		f := findings[p.FindingID]
+		if f.Problem == nil || p.Reason == "" {
 			return invalidf("analysis priority %s is no problem", p.FindingID)
+		}
+		if r.SharedPriorities() && (chosen[p.FindingID] != 0 || !slices.Contains(a.Results.Of(f.Problem.ResultItem).FindingIDs, p.FindingID)) {
+			return invalidf("analysis priority %s is repeated or outside the list", p.FindingID)
+		}
+		chosen[p.FindingID] = i + 1
+	}
+	if r.SharedPriorities() && r.Overview != nil && r.Overview.Opening != nil {
+		last := 0
+		for _, id := range r.Summary.Priorities {
+			if chosen[id] <= last {
+				return invalidf("summary priorities differ from the order of analysis priorities")
+			}
+			last = chosen[id]
+		}
+		var problems []string
+		for _, id := range r.Overview.Opening.Actions {
+			if findings[id].Problem != nil {
+				problems = append(problems, id)
+			}
+		}
+		if !slices.Equal(problems, r.Summary.Priorities) {
+			return invalidf("analysis priorities differ between the opening and the summary")
 		}
 	}
 	levels := map[string]int{}

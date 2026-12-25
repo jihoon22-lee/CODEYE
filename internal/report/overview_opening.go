@@ -113,8 +113,23 @@ func checkFirst(r Report) []Finding {
 			return !improvement(p) && slices.Contains([]string{ValidationSupported, ValidationReproduced}, p.Validation)
 		})
 	}
+	// Only the analysis chooses the stage problems to read first. Tool
+	// results are independent, including any the model may not set aside.
+	shared := r.SharedPriorities()
+	rank := map[string]int{}
+	if shared {
+		for i, id := range r.Summary.Priorities {
+			rank[id] = i + 1
+		}
+	}
 	var list []Finding
 	for _, f := range r.Findings {
+		if shared && f.Problem != nil {
+			if rank[f.ID] != 0 {
+				list = append(list, f)
+			}
+			continue
+		}
 		if stands(f) || folded[f.ID] {
 			continue
 		}
@@ -125,6 +140,9 @@ func checkFirst(r Report) []Finding {
 		list = append(list, f)
 	}
 	slices.SortStableFunc(list, func(a, b Finding) int {
+		if shared && (rank[a.ID] != 0 || rank[b.ID] != 0) {
+			return cmp.Compare(cmp.Or(rank[a.ID], OpeningFirstMax+1), cmp.Or(rank[b.ID], OpeningFirstMax+1))
+		}
 		return cmp.Or(cmp.Compare(sevRank(b.Severity), sevRank(a.Severity)), cmp.Compare(ValidationClass(a), ValidationClass(b)))
 	})
 	seen := map[string]bool{}

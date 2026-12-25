@@ -514,7 +514,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 	case StatusFailed:
 		lim.add(LimRunFailed)
 	}
-	r.Summary = ComputeSummary(r.Findings, r.Observations)
+	r.Summary = r.withPriorities(ComputeSummary(r.Findings, r.Observations))
 	if in.PullRequest != nil {
 		note := NotePullRequestFocus
 		if stages != nil {
@@ -540,7 +540,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 	if r.Secrets != nil {
 		r.Secrets.WithheldDetections, r.Secrets.NotScannedFiles = secretNamedResults(r.Secrets.TaskKeys, states, manifest)
 	}
-	r.Summary = ComputeSummary(r.Findings, r.Observations)
+	r.Summary = r.withPriorities(ComputeSummary(r.Findings, r.Observations))
 	r.Summary.Areas = computeAreas(r)
 	overview := overviewOf(r)
 	r.Overview = &overview

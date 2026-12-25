@@ -292,7 +292,10 @@ def main() -> None:
     improvement = lambda d: d["analysis"]["results"]["improvement"]
     seldom = lambda d: next(f for f in d["findings"] if f["id"] == improvement(d)["finding_ids"][-1])
     ensure(improvement(stages)["folded"] == 2 and seldom(stages)["problem"]["occurs"] == "none", "The stages example folds no problem that is rare or does not happen now")
-    for name, edit in (("a count the list does not give", lambda d: d["analysis"]["results"]["error"].update(count=9)),
+    for name, edit in (("a summary with a different order", lambda d: d["summary"]["priorities"].reverse()),
+                       ("an opening with a different order", lambda d: d["overview"]["opening"]["actions"].reverse()),
+                       ("a repeated priority", lambda d: d["analysis"]["priorities"].append(d["analysis"]["priorities"][0])),
+                       ("a count the list does not give", lambda d: d["analysis"]["results"]["error"].update(count=9)),
                        ("a problem in no item", lambda d: d["analysis"]["results"]["vulnerability"].update(finding_ids=[], count=0)),
                        ("a wrong problem on the default list", lambda d: first(d, "wrong").pop("reference")),
                        ("an unconfirmed problem above confirmed ones", lambda d: d["analysis"]["results"]["error"]["finding_ids"].reverse()),
@@ -366,6 +369,11 @@ def main() -> None:
         bad = copy.deepcopy(staged_pull)
         edit(bad)
         expect_invalid("staged pull-request report with " + name, check_analysis_report, bad)
+    # Builder 44 used three different priority lists. Older revisions keep their order.
+    for name in ("report-stages", "report-stages-pull-request", "report-stages-continued"):
+        earlier = json.loads(gzip.decompress((ROOT / f"internal/report/testdata/builder44/{name}.json.gz").read_bytes()))
+        validators["report.schema.json"].validate(earlier)
+        check_analysis_report(earlier)
     # Reports builder 43 stored: their problems do not say how often they happen and their improvements have no verdict.
     for name in ("report-stages", "report-stages-pull-request"):
         earlier = json.loads(gzip.decompress((ROOT / f"internal/report/testdata/builder43/{name}.json.gz").read_bytes()))

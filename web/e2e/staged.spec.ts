@@ -49,6 +49,7 @@ for (const width of [390, 1440]) {
       const article = await report(page, 'run-staged');
       const card = article.locator('.an-card[data-item="improvement"]');
       await expect(card).toContainText('3건');
+      await expect(card).toContainText('펼쳐 둔 문제 1');
       await expect(card).toContainText('드물거나 지금은 생기지 않음 2');
       await card.getByRole('button').press('Enter');
       const fold = article.locator('details[data-problems="folded"]');

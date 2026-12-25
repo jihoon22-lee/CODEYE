@@ -198,7 +198,8 @@ func readOutputs(t *testing.T, raw []byte, others map[string]report.Report) map[
 func TestStoredReportsReadAsBefore(t *testing.T) {
 	const golden = "testdata/stored-outputs.json"
 	others := map[string]report.Report{}
-	for name, path := range map[string]string{"review": "../../examples/report.json", "stages": "../../examples/report-stages.json"} {
+	// Compare to a fixed published baseline even when the current example changes.
+	for name, path := range map[string]string{"review": "../../examples/report.json", "stages": "testdata/builder44/report-stages.json.gz"} {
 		body := published(t, storedReportBytes(t, path))
 		r, err := report.OpenStored(body, domain.Digest(body))
 		if err != nil {

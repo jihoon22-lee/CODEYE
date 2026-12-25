@@ -83,6 +83,8 @@ export type EarlierProblem = { state: string; foundRun: string; foundAt: string;
 // often it happens; a report from before the stages said so has none. earlier: only a problem an
 // earlier analysis found has it.
 export type Problem = {
+  // Additional stage records linked by tool evidence, derived from artifacts.
+  alsoRecorded?: StageID[];
   id: string; stage: StageID; item: string; recordedItem?: string; recordedSeverity?: string; occurs?: string;
   verdict?: string; verdictReason?: string; brokenPromise?: string; userHarm?: string;
   checklist?: string; promise?: string; commands: string[]; earlier?: EarlierProblem;
@@ -288,7 +290,6 @@ export function firstBy<T>(rows: T[], id: (row: T) => string): ReadonlyMap<strin
 
 // How a stage ended, for what an entry of looked_at says: a count, or that the stage did not run.
 export const stageStatus = (analysis: StagedAnalysis, id: StageID) => analysis.stages.find(s => s.id === id)?.status ?? '';
-export const stageDid = (analysis: StagedAnalysis, id: StageID) => !['not_done', 'not_applicable'].includes(stageStatus(analysis, id));
 // Nothing was looked at for an item: every stage that feeds it went through none of its things, and
 // not because there were none (a finished stage of a project without tool results).
 export const nothingLookedAt = (analysis: StagedAnalysis, looked: LookedAt[]) =>

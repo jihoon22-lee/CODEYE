@@ -98,7 +98,16 @@ describe('the first page of a staged report', () => {
     cleanup();
     for (const item of ['error', 'vulnerability', 'improvement']) for (const l of d.analysis.results[item].looked_at) l.total = 0;
     show(d);
-    expect(line()).toBe(`${t.stages.static_analysis}: 도구 결과 없음`);
+    expect(line()).toBe(`${t.stages.static_analysis}: 도구 결과 없음 · 판정 미실행`);
+    const stage = d.analysis.stages.find((x: {id: string}) => x.id === 'static_analysis');
+    for (const [status, expected] of [['done', '없음'], ['partial', '대상 수 확인 불가'], ['not_applicable', '대상 없음']]) {
+      cleanup();
+      stage.status = status;
+      stage.recorded = true;
+      show(d);
+      expect(line()).toBe(`${t.stages.static_analysis}: 도구 결과 ${expected}`);
+      expect(line()).not.toContain('0/0');
+    }
   });
 
   it('says an item was not looked at instead of a zero when no stage of it ran', () => {
@@ -232,10 +241,24 @@ describe('the pages of the items', () => {
   });
 
   // TC-1912
+  it('names each contributing stage once without turning unrelated commands into reports', () => {
+    const d = stagedReport(example);
+    const target = d.findings.find((f: {id: string}) => f.id === 'problem_test-create-loan-limit');
+    const source = d.artifacts.find((a: {task_key: string}) => a.task_key === 'stage.app');
+    target.evidence.push({id: 'joint', kind: 'tool', description: '단계가 남긴 기록입니다.', artifact_id: source.id});
+    show(d);
+    tab('에러');
+    expect(panel().querySelector(`[data-finding-id="${target.id}"]`)!.textContent).toContain(t.problem.foundIn([t.stages.test, t.stages.app].join(' · ')));
+  });
+
   it('has only the fold where every problem of an item is folded', () => {
     const d = stagedReport(example);
     d.analysis.results.improvement.folded = 3;
     show(d);
+    const numbers = within(card('improvement'));
+    expect(numbers.getByText(t.first.listed(0))).toBeTruthy();
+    expect(numbers.getByText(t.first.folded(3))).toBeTruthy();
+    expect(numbers.getByText(t.first.count(3))).toBeTruthy();
     tab('보강할 부분');
     expect(listed(panel().querySelector('[data-problems="folded"]')!)).toEqual(example.analysis.results.improvement.finding_ids);
     expect(panel().querySelector('[data-problems="confirmed"], .an-empty')).toBeNull();
@@ -436,6 +459,9 @@ describe('the report of an analysis that went on from the last one', () => {
       [FIXED, found], ['problem_review-import-books-partial-save', `이어짐 · 다시 확인함 · ${found}`]]);
     expect(story(NOT_CHECKED).textContent).toContain('지금 소스에 없는 위치 app/limits.py:3');
     expect(story(AGAIN).textContent).not.toContain('없는 위치');
+    expect(story(NOT_CHECKED).textContent).toContain(t.earlier.uncertain);
+    expect(row(NOT_CHECKED).closest('details')!.textContent).toContain(t.earlier.reason);
+    expect(story('problem_app-list-books-narrow-title-hidden').textContent).toContain(t.earlier.uncertain);
     tab('보강할 부분');
     expect(since(row('problem_review-list-books-page-over-end'))).toEqual([`이어짐 · 다시 따지지 않음 · ${found}`]);
     expect(story('problem_review-list-books-page-over-end').textContent).toContain('사람이 판정해 숨긴 문제라서 다시 따지지 않았습니다.');

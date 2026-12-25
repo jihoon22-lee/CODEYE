@@ -774,6 +774,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `observations[].related_locations` | C/C++ 도구가 원래 진단과 연결한 보조 위치·가정. 코드 미포함 응답은 위치와 유형을 남긴다. |
 | `metrics.go_package_dependencies` | Go 모듈의 import 관계와 줄 위치. 목록 조사가 끝나면 `unlisted_files`로 목록에 없던 후보 파일 수를 표시한다. |
 | `coverage.tools[].severity_table` | 생성기 22부터 그 도구 finding의 심각도를 정한 기본 심각도 표(`<규칙 팩>/<표 버전>`, 생성기 23부터 배포 코드가 아닌 경로를 낮추는 경로 규칙이 `+paths.1`처럼 붙는다). 표가 없으면 생략하고 finding은 `low`다. [기본 심각도](ANALYZERS.md#기본-심각도) |
+| `analysis.priorities` | 단계 보고서의 먼저 볼 문제와 이유다. [생성기 45부터](REPORT.md#folded-problems) 최대 일곱 개다. 그중 즉시 조치 대상인 앞의 다섯 개까지 같은 순서로 `summary.priorities`와 `overview.opening.actions`에 싣는다. 독립적인 도구 결과는 첫머리에 더 있을 수 있다. |
 | `overview.opening` | 생성기 29부터 필수. 종합 첫머리의 화면용 모델이다. `lead`(`actions`·`none_found`·`no_review_evidence`·`not_assessed`), `notes[]`(`code`와 필요할 때 `count`·`reason`·`scope`), 먼저 확인할 발견 ID `actions`, 알림 코드 `notices`, 비교 불일치 색인 `mismatches`, 조사 후보 ID `candidates`, 보조 발견 ID `secondary`, 범위 주의 코드 `coverage`, 남은 항목 `remaining_attention`·`remaining_priorities`를 담는다. 문장은 담지 않으며 Markdown·HTML·웹이 같은 모델을 그린다. 이전 리비전에는 없고 화면이 이전처럼 정한다. [먼저 확인할 항목의 배치](REPORT.md#조치-항목-우선-배치) |
 | `documents.documentation_gaps` | 공개 CLI 선언의 `source`와 이름을 검색한 안내 문서 `searched`를 함께 제공한다. 코드 미포함 응답은 `symbol`과 `default`를 생략하고 선언 위치와 검색 범위를 보존한다. |
 | `executions[].go_test_failures` | 실패한 Go 테스트의 선언 경로와 줄. 코드 포함 응답에는 확인한 테스트 이름도 들어간다. 배열이 없으면 실행 상태·종료 코드와 `coverage.test_status`를 읽는다. [예시](../examples/go-test-failures.json) |

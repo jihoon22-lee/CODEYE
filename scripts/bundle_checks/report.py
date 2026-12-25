@@ -528,6 +528,16 @@ def check_summary_counts(report: dict) -> None:
     ensure(summary["refuted_findings"] == refuted, "Refuted count mismatch")
     ensure(set(summary["priorities"]).issubset(ids), "Unknown summary priority")
     keys = dict((i, key) for key, i in ranked)
+    if report.get("analysis") and int(report["builder"]["version"]) >= 45:
+        by_id = {f["id"]: f for f in report["findings"]}
+        choices = [p["finding_id"] for p in report["analysis"]["priorities"]]
+        ensure(len(choices) == len(set(choices)) <= 7, "Repeated or too many analysis priorities")
+        actions = [i for i in choices if i in keys and by_id[i]["validation"] in ("supported", "reproduced")
+                   and not by_id[i].get("reference") and by_id[i]["severity"] != "info"][:5]
+        opening = report["overview"]["opening"]
+        ensure(actions == summary["priorities"] == [i for i in opening["actions"] if by_id.get(i, {}).get("problem")],
+               "The opening and summary must follow the analysis priorities")
+        return
     ensure(len(summary["priorities"]) == min(5, len(ranked)) and set(summary["priorities"]) <= set(keys) and
            sorted(keys[i] for i in summary["priorities"]) == [key for key, _ in ranked[:5]],
            "Summary priorities are not the best-ranked candidates")
@@ -1394,10 +1404,21 @@ def check_analysis_report(report: dict) -> None:
            not_done["not_applicable"] == [s["id"] for s in analysis["stages"] if s["status"] == "not_applicable"], "What was not done does not follow the stages")
     shown = {i for item in PROBLEM_ITEMS for i in results[item]["finding_ids"]}
     ensure({p["finding_id"] for p in analysis["priorities"]} <= shown, "A problem to see first is not listed")
+    # Stage counts include the original records of problems joined across
+    # stages. The resulting item and checklist count the one surviving card.
+    sources = {a["id"]: a.get("task_key") for a in report["artifacts"]}
+    records = []
+    for i, p in problems.items():
+        if "earlier" in p:
+            continue
+        records.append("stage." + p["stage"])
+        if int(report["builder"]["version"]) >= 45:
+            records.extend({sources[e["artifact_id"]] for e in findings[i]["evidence"]
+                            if e["kind"] == "tool" and sources.get(e.get("artifact_id")) not in (None, "stage." + p["stage"])})
     for stage in analysis["stages"]:
         own = [c for c in analysis["commands"] if c["stage"] == stage["id"]]
         ensure(stage["counts"]["commands"] == len(own) and stage["counts"]["screens"] == sum("artifact_id" in c.get("screen", {}) for c in own) and
-               stage["counts"]["problems"] == sum(p["stage"] == stage["id"] and "earlier" not in p for p in problems.values()), "Stage counts mismatch: " + stage["id"])
+               stage["counts"]["problems"] == records.count(stage["task_key"]), "Stage counts mismatch: " + stage["id"])
     cited = [c for p in problems.values() for c in p["commands"]] + [c for r in analysis["recipes"] for c in r["commands"]]
     linked = []
     for entry in analysis["checklist"]:
