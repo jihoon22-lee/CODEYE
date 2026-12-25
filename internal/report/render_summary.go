@@ -44,9 +44,33 @@ func RenderMarkdownAt(r Report, digest string, l Locale, detail string) []byte {
 	return buf.Bytes()
 }
 
-// WriteMarkdownAt lets verification exercise every output line without
-// retaining a second copy of the whole report.
+// TextLayout is the translated model for one report projection and detail
+// level. Its two writers render independently without retaining output.
+type TextLayout struct {
+	v secView
+}
+
+// PrepareText builds the shared model once. The caller owns the report
+// and locale and must leave them unchanged while using the layout.
+func PrepareText(r Report, digest string, l Locale, detail string) *TextLayout {
+	switch {
+	case !r.hasSections():
+		return &TextLayout{v: secView{view: newView(r, digest, l)}}
+	case detail == DetailFull:
+		v := withInsights(newSecView(r, digest, l))
+		v.buildProjectOpening()
+		return &TextLayout{v: v}
+	default:
+		return &TextLayout{v: newSummaryView(r, digest, l)}
+	}
+}
+
+// WriteMarkdownAt writes one Markdown export directly to w.
 func WriteMarkdownAt(w io.Writer, r Report, digest string, l Locale, detail string) error {
+	return PrepareText(r, digest, l, detail).WriteMarkdown(w)
+}
+
+func (layout *TextLayout) WriteMarkdown(w io.Writer) error {
 	var err error
 	write := func(s string) {
 		if err == nil {
@@ -60,12 +84,12 @@ func WriteMarkdownAt(w io.Writer, r Report, digest string, l Locale, detail stri
 		write("\n")
 	}
 	switch {
-	case !r.hasSections():
-		renderLegacyMarkdown(line, r, digest, l)
-	case detail == DetailFull:
-		renderMarkdownSections(line, r, digest, l)
+	case !layout.v.R.hasSections():
+		renderLegacyMarkdown(line, layout.v.view)
+	case layout.v.Summary:
+		renderMarkdownSummary(line, layout.v)
 	default:
-		renderMarkdownSummary(line, r, digest, l)
+		renderMarkdownSections(line, layout.v)
 	}
 	return err
 }
@@ -81,15 +105,14 @@ func RenderHTMLAt(r Report, digest string, l Locale, detail string) ([]byte, err
 
 // WriteHTMLAt executes the same templates for in-memory and discarded exports.
 func WriteHTMLAt(w io.Writer, r Report, digest string, l Locale, detail string) error {
-	if !r.hasSections() {
-		return htmlTemplate.Execute(w, newView(r, digest, l))
+	return PrepareText(r, digest, l, detail).WriteHTML(w)
+}
+
+func (layout *TextLayout) WriteHTML(w io.Writer) error {
+	if !layout.v.R.hasSections() {
+		return htmlTemplate.Execute(w, layout.v.view)
 	}
-	if detail != DetailFull {
-		return htmlSectionsTemplate.Execute(w, newSummaryView(r, digest, l))
-	}
-	v := withInsights(newSecView(r, digest, l))
-	v.buildProjectOpening()
-	return htmlSectionsTemplate.Execute(w, v)
+	return htmlSectionsTemplate.Execute(w, layout.v)
 }
 
 func (v secView) ReportStatus() string  { return lab(v.L, "report.status", v.R.Status) }
@@ -1275,8 +1298,8 @@ func (v *secView) dropDanglingLinks() {
 
 // --- Markdown ----------------------------------------------------------------
 
-func renderMarkdownSummary(p func(...string), r Report, digest string, l Locale) {
-	v := newSummaryView(r, digest, l)
+func renderMarkdownSummary(p func(...string), v secView) {
+	r, digest, l := v.R, v.Digest, v.L
 
 	if r.Project != nil {
 		p("# ", mdText(r.Project.Name))

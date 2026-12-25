@@ -104,6 +104,23 @@ type inspectionNote struct {
 
 func (t secTable) DetailColumns() int { return len(t.Head) + 1 }
 
+// PlainCells lets the template choose its cell markup once per table.
+// Values in both branches are still escaped by html/template.
+func (t *secTable) PlainCells() bool {
+	if t.TestResults {
+		return false
+	}
+	for _, row := range t.Rows {
+		for i := range row {
+			c := &row[i]
+			if c.Anchor != "" || c.URL != "" || c.Note != "" {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // secCard is one finding of the summary layout: its title and a few lines.
 type secCard struct {
 	ID, Title, State, Severity, Location, ShortLocation, Tone string
@@ -1066,9 +1083,8 @@ func (v secView) observationsPart(heading string, ids []string, obs map[string]O
 
 // --- Markdown ----------------------------------------------------------------
 
-func renderMarkdownSections(p func(...string), r Report, digest string, l Locale) {
-	v := withInsights(newSecView(r, digest, l))
-	v.buildProjectOpening()
+func renderMarkdownSections(p func(...string), v secView) {
+	r, digest, l := v.R, v.Digest, v.L
 
 	mdHeader(p, r, v.view, l)
 	mdAreaLine(p, v.KeyFacts())
@@ -1318,17 +1334,17 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{template "key_facts" .}}
 </header>
 {{template "reading_guide" .}}
-{{$l := .L}}{{range .Sections}}<section id="{{.ID}}" data-section="{{.ID}}" class="export-section">
+{{$l := .L}}{{$guides := .GuideLabels}}{{range .Sections}}<section id="{{.ID}}" data-section="{{.ID}}" class="export-section">
 <h2>{{.Title}}</h2>
 {{if eq .ID "overview"}}
-{{if $.Summary}}{{range .Parts}}{{template "part" (pair $l .)}}{{end}}{{end}}
+{{if $.Summary}}{{range .Parts}}{{template "part" (pair $l $guides .)}}{{end}}{{end}}
 {{template "action_coverage" $}}
 <div class="report-overview-cols">
 {{template "action_block" $}}
 {{template "finding_index" $}}
 <div class="report-overview-side">
 {{template "reading_overview" $}}
-{{if $.ReadsTests}}<div id="test-results" class="report-test-results" data-test-status="{{$.R.Coverage.TestStatus}}">{{template "part" (pair $l $.TestRunPart)}}</div>{{end}}
+{{if $.ReadsTests}}<div id="test-results" class="report-test-results" data-test-status="{{$.R.Coverage.TestStatus}}">{{template "part" (pair $l $guides $.TestRunPart)}}</div>{{end}}
 {{if not $.R.Analysis}}<details class="card report-disclosure">
 <summary>{{reportIcon "chevron-down"}} {{$l.Label "reading.context_details"}}</summary>
 {{template "decision" $}}
@@ -1336,15 +1352,15 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 </details>
 {{end}}<details class="card report-disclosure">
 <summary>{{reportIcon "chevron-down"}} {{$l.Label "opening.coverage_details"}}</summary>
-{{if $.Summary}}{{range $.OverviewDetail}}{{template "part" (pair $l .)}}{{end}}{{else}}{{range .Parts}}{{template "part" (pair $l .)}}{{end}}{{end}}
+{{if $.Summary}}{{range $.OverviewDetail}}{{template "part" (pair $l $guides .)}}{{end}}{{else}}{{range .Parts}}{{template "part" (pair $l $guides .)}}{{end}}{{end}}
 </details>
 </div>
 </div>
-{{else}}{{range .Parts}}{{template "part" (pair $l .)}}{{end}}{{end}}</section>
+{{else}}{{range .Parts}}{{template "part" (pair $l $guides .)}}{{end}}{{end}}</section>
 {{end}}<section id="appendix" class="export-section">
 <h2>{{.L.Label "section.appendix"}}</h2>
 {{if .Summary}}<details class="card report-disclosure"><summary>{{reportIcon "chevron-down"}} {{.L.Label "opening.run_details"}}</summary>
-{{range .Appendix}}{{template "part" (pair $l .)}}{{end}}</details>
+{{range .Appendix}}{{template "part" (pair $l $guides .)}}{{end}}</details>
 {{else}}<details class="export-guide"><summary>{{tf .L "export.section_guide" 1}}</summary><p>{{.L.Label "appendix.lead"}}</p></details>
 {{if not .R.Analysis}}<h3>{{.L.Label "ai_review"}}</h3>
 <p>상태: <code data-field="ai_review">{{.R.Coverage.AIReview.Status}}</code> {{with .R.Coverage.AIReview.Reason}}{{reasonHTML $l .}}{{end}}</p>
@@ -1374,7 +1390,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 <h3>{{.L.Label "limitations"}}</h3>
 <ul>{{range .Limitations}}<li>{{.}}</li>{{end}}</ul>
 {{end}}</section>
-{{template "part" (pair .L .FindingReferences)}}
+{{template "part" (pair .L $guides .FindingReferences)}}
 <details class="card report-disclosure"><summary>{{reportIcon "chevron-down"}} {{.L.Label "identity.technical"}}</summary>
 <div class="scroll"><table>
 {{range .Identity}}<tr><th scope="row">{{.Label}}</th><td>{{.Value}}</td></tr>{{end}}
@@ -1528,20 +1544,24 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{if .Cards}}<section class="report-group" data-tone="{{.Tone}}">
 <div class="report-group-title"><span class="report-group-mark">{{reportIcon (groupIcon .Tone)}}</span><h3>{{.Heading}}</h3>{{if .Model}}<p class="report-group-note" role="note">{{.Model}}</p>{{end}}</div>
 {{else if .Heading}}<h3{{if .Anchor}} id="{{.Anchor}}" tabindex="-1"{{end}}>{{.Heading}}</h3>
-{{end}}{{template "section_reading" $args}}{{with splitGuide $l .Paras}}{{range .Before}}<p>{{.}}</p>
+{{end}}{{if .Reading}}{{template "section_reading" $args}}{{end}}{{if .Paras}}{{with splitGuide $args.Guides .Paras}}{{range .Before}}<p>{{.}}</p>
 {{end}}{{if .Guide}}<details class="export-guide"><summary>{{tf $l "export.section_guide" (len .Guide)}}</summary>{{range .Guide}}<p>{{.}}</p>{{end}}</details>
 {{end}}{{range .After}}<p>{{.}}</p>
-{{end}}{{end}}{{if and .Model (not .Cards)}}<p class="model" role="note">{{.Model}}</p>
+{{end}}{{end}}{{end}}{{if and .Model (not .Cards)}}<p class="model" role="note">{{.Model}}</p>
 {{end}}{{if .Counts}}<table><tr><th>{{$l.Label "col.item"}}</th><th>{{$l.Label "col.count"}}</th></tr>
 {{range .Counts}}<tr><td>{{.Label}}</td><td data-count="{{.Name}}">{{.Value}}</td></tr>
 {{end}}</table>
 {{end}}{{if and .Table .Table.Rows}}<div class="scroll"><table{{if eq .Table.DetailGroup "metrics-detail"}} class="report-measurement-table"{{else if .Table.TestResults}} class="report-test-result-table"{{end}}>{{if .Table.TestResults}}<thead>{{end}}<tr>{{range .Table.Head}}<th scope="col">{{.}}</th>{{end}}{{if .Table.Details}}<th scope="col">{{$l.Label "inspection.detail_column"}}</th>{{end}}</tr>{{if .Table.TestResults}}</thead>{{end}}
-{{$t := .Table}}{{range $i, $row := $t.Rows}}<tr{{if $t.ObservationIDs}}{{with index $t.ObservationIDs $i}} id="{{.}}" data-observation="{{.}}"{{end}}{{end}}{{if $t.RowIDs}}{{with index $t.RowIDs $i}} id="{{.}}"{{end}}{{end}}>{{range $column, $cell := $row}}<td{{if $t.TestResults}} data-label="{{index $t.Head $column}}"{{end}}>{{if $t.TestResults}}<div class="report-cell-value">{{end}}{{if .Anchor}}<a href="#{{.Anchor}}">{{else if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{end}}{{if .Code}}<code>{{if $t.TestResults}}{{range $i, $segment := pathSegments .Text}}{{if $i}}<wbr>{{end}}{{$segment}}{{end}}{{with .Suffix}}<span class="report-test-line">{{.}}</span>{{end}}{{else}}{{.Text}}{{end}}</code>{{else}}{{.Text}}{{end}}{{if or .Anchor .URL}}</a>{{end}}{{if .Note}}{{if $t.NoteBelow}}<br>{{end}}<small class="report-test-detail">{{.Note}}</small>{{end}}{{if $t.TestResults}}</div>{{end}}</td>{{end}}{{if $t.Details}}<td><details class="report-row-toggle" name="{{$t.DetailGroup}}"><summary aria-controls="{{(index $t.Details $i).ID}}" aria-label="{{(index $t.Details $i).Label}}">{{$l.Label "inspection.open_detail"}}</summary></details></td>{{end}}</tr>
+{{$t := .Table}}{{$plain := $t.PlainCells -}}
+{{range $i, $row := $t.Rows}}<tr{{if $t.ObservationIDs}}{{with index $t.ObservationIDs $i}} id="{{.}}" data-observation="{{.}}"{{end}}{{end}}{{if $t.RowIDs}}{{with index $t.RowIDs $i}} id="{{.}}"{{end}}{{end}}>{{if $plain -}}
+{{range $row}}<td>{{if .Code}}<code>{{.Text}}</code>{{else}}{{.Text}}{{end}}</td>{{end}}{{else -}}
+{{range $column, $cell := $row}}<td{{if $t.TestResults}} data-label="{{index $t.Head $column}}"{{end}}>{{if $t.TestResults}}<div class="report-cell-value">{{end}}{{if .Anchor}}<a href="#{{.Anchor}}">{{else if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{end}}{{if .Code}}<code>{{if $t.TestResults}}{{range $i, $segment := pathSegments .Text}}{{if $i}}<wbr>{{end}}{{$segment}}{{end}}{{with .Suffix}}<span class="report-test-line">{{.}}</span>{{end}}{{else}}{{.Text}}{{end}}</code>{{else}}{{.Text}}{{end}}{{if or .Anchor .URL}}</a>{{end}}{{if .Note}}{{if $t.NoteBelow}}<br>{{end}}<small class="report-test-detail">{{.Note}}</small>{{end}}{{if $t.TestResults}}</div>{{end}}</td>{{end}}{{end -}}
+{{if $t.Details}}<td><details class="report-row-toggle" name="{{$t.DetailGroup}}"><summary aria-controls="{{(index $t.Details $i).ID}}" aria-label="{{(index $t.Details $i).Label}}">{{$l.Label "inspection.open_detail"}}</summary></details></td>{{end}}</tr>
 {{if $t.Details}}{{with index $t.Details $i}}<tr class="report-row-detail" id="{{.ID}}"><td colspan="{{$t.DetailColumns}}">
 {{template "inspection_detail" (inspectionPair $l .)}}</td></tr>{{end}}{{end}}
 {{end}}</table></div>
 {{end}}{{if .List}}<ul>{{range .List}}<li{{with .ObservationID}} id="{{.}}" data-observation="{{.}}"{{end}}>{{template "item" .}}</li>{{end}}</ul>
-{{end}}{{template "workflow_reading" .Workflow}}{{range .Sources}}{{template "citation" .}}{{end}}{{$states := .States}}{{$notes := .Notes}}{{range .Findings}}<section class="card export-full-finding" id="{{.ID}}" data-finding="{{.ID}}">
+{{end}}{{if .Workflow}}{{template "workflow_reading" .Workflow}}{{end}}{{range .Sources}}{{template "citation" .}}{{end}}{{$states := .States}}{{$notes := .Notes}}{{range .Findings}}<section class="card export-full-finding" id="{{.ID}}" data-finding="{{.ID}}">
 <h4>{{.Title}}</h4>
 <ul>
 <li>{{lab $l "category" .Category}} · {{tf $l "actions.severity" (lab $l "severity" .Severity)}} — {{.SeverityReason}}</li>
@@ -1581,7 +1601,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 <aside class="report-workbench-detail export-inspector" aria-label="{{$l.Label "col.evidence_state"}}" hidden></aside>
 </div></section>
 {{end}}{{if .ShowEmpty}}<p>{{.Empty}}</p>{{end}}
-{{range .Parts}}{{template "part" (pair $l .)}}{{end}}
+{{range .Parts}}{{template "part" (pair $l $args.Guides .)}}{{end}}
 {{if .Fold}}</details>{{end}}{{end}}{{end}}
 {{define "item"}}{{if .Label}}<strong>{{.Label}}</strong> {{end}}{{if .Link}}<a href="#{{.Link}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{range .Codes}} <code>{{.}}</code>{{end}}{{range .Sources}}{{template "citation" .}}{{end}}{{end}}
 {{define "citation"}}<div class="report-evidence">
@@ -1619,7 +1639,12 @@ type inspectionDetailArgs struct {
 	D secTableDetail
 }
 
+func newPartArgs(l Locale, guides map[string]bool, p secPart) partArgs {
+	return partArgs{L: l, Guides: guides, P: p}
+}
+
 type partArgs struct {
-	L Locale
-	P secPart
+	L      Locale
+	Guides map[string]bool
+	P      secPart
 }

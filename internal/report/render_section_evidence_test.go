@@ -1,9 +1,43 @@
 package report
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestExportGuideParagraphs(t *testing.T) {
+	labels := map[string]string{"static.lead": "lead", "measurement.meaning.rate": "rate", "unrelated": "data"}
+	v := secView{view: view{L: Locale{Labels: labels}}}
+	guides := v.GuideLabels()
+	part := splitGuide(guides, []string{"data", "lead", "middle", "rate", "tail"})
+	if !slices.Equal(part.Before, []string{"data"}) || !slices.Equal(part.Guide, []string{"lead", "rate"}) ||
+		!slices.Equal(part.After, []string{"middle", "tail"}) {
+		t.Fatalf("unexpected paragraph order: %+v", part)
+	}
+	other := splitGuide(secView{}.GuideLabels(), []string{"lead", "rate"})
+	if !slices.Equal(other.Before, []string{"lead", "rate"}) || len(other.Guide)+len(other.After) != 0 {
+		t.Fatalf("guide labels leaked across translations: %+v", other)
+	}
+}
+
+func TestExportPlainCells(t *testing.T) {
+	table := secTable{Rows: [][]secCell{{txt("name")}, {{Code: true, Text: "<sample>"}}}}
+	if !table.PlainCells() {
+		t.Fatal("plain text and code should use simple cells")
+	}
+	table.TestResults = true
+	if table.PlainCells() {
+		t.Fatal("test results must keep labels and path segments")
+	}
+	table.TestResults = false
+	for _, c := range []secCell{{Anchor: "project"}, {URL: "https://example.org"}, {Note: "details"}} {
+		table.Rows[1][0] = c
+		if table.PlainCells() {
+			t.Fatalf("would omit cell details: %+v", c)
+		}
+	}
+}
 
 func TestSectionEvidenceUsesContextualCitations(t *testing.T) {
 	const source = "https://github.com/example/billing.git"

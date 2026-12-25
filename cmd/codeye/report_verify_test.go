@@ -23,7 +23,7 @@ import (
 
 // pinnedBody is a stored revision of the report package's pinned examples,
 // as the database holds it (demo false).
-func pinnedBody(t *testing.T, builder, name string) []byte {
+func pinnedBody(t testing.TB, builder, name string) []byte {
 	t.Helper()
 	f, err := os.Open("../../internal/report/testdata/builder" + builder + "/" + name + ".gz")
 	if err != nil {
@@ -213,6 +213,40 @@ func auditRows(t *testing.T, pool *pgxpool.Pool) int {
 		t.Fatal(err)
 	}
 	return n
+}
+
+// Exercise a structured analysis with many tables independently of the
+// database and the large-string fixture in the operator benchmark.
+func BenchmarkVerifyAnalysisReport(b *testing.B) {
+	body := pinnedBody(b, "44", "report-stages.json")
+	rec := postgres.ReportRecord{Body: body, BodySHA256: domain.Digest(body)}
+	b.ReportAllocs()
+	b.SetBytes(int64(len(body)))
+	for b.Loop() {
+		if reason, format, _ := checkRevision(rec); reason != "" {
+			b.Fatalf("verify %s: %s", format, reason)
+		}
+	}
+}
+
+func TestVerifyExportPairs(t *testing.T) {
+	if len(verifyExports) != 12 {
+		t.Fatalf("got %d export combinations", len(verifyExports))
+	}
+	for i, ex := range verifyExports {
+		text := ex.format == report.FormatMarkdown || ex.format == report.FormatHTML
+		if !slices.Contains(report.Formats, ex.format) || !report.ValidDetail(ex.detail) ||
+			(!text && ex.detail != report.DetailSummary) || slices.Contains(verifyExports[:i], ex) {
+			t.Fatalf("invalid or duplicate export at %d: %+v", i, ex)
+		}
+		if ex.format == report.FormatMarkdown {
+			next := ex
+			next.format = report.FormatHTML
+			if i+1 == len(verifyExports) || verifyExports[i+1] != next {
+				t.Fatalf("missing matching HTML export after %+v", ex)
+			}
+		}
+	}
 }
 
 // TC-604..TC-608, TC-613: codeye report verify opens every stored revision

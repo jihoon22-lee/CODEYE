@@ -113,8 +113,8 @@ func RenderMarkdown(r Report, digest string, l Locale) []byte {
 	return RenderMarkdownAt(r, digest, l, DetailFull)
 }
 
-func renderLegacyMarkdown(p func(...string), r Report, digest string, l Locale) {
-	v := newView(r, digest, l)
+func renderLegacyMarkdown(p func(...string), v view) {
+	r, digest, l := v.R, v.Digest, v.L
 	mdHeader(p, r, v, l)
 	mdPart(p, v.ReadingGuide(), l)
 	p("## ", mdText(l.Label("summary")))
@@ -788,7 +788,7 @@ var htmlFuncs = template.FuncMap{
 	"unitsHTML":       unitsHTML,
 	"limitsHTML":      limitsHTML,
 	"artref":          artRef,
-	"pair":            func(l Locale, p secPart) partArgs { return partArgs{L: l, P: p} },
+	"pair":            newPartArgs,
 	"inspectionPair":  func(l Locale, d secTableDetail) inspectionDetailArgs { return inspectionDetailArgs{L: l, D: d} },
 	"tf":              tf,
 	"reportIcon":      reportIcon,
