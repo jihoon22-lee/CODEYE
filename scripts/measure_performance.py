@@ -11,6 +11,7 @@ import tempfile
 from test_postgres import ROOT, temporary_postgres
 
 CASES = {
+    "disk-full": ("internal/httpapi", "TestMeasureDiskFull"),
     "api": ("internal/httpapi", "TestMeasureAPI"),
     "contention": ("internal/httpapi", "TestMeasureContention"),
     "claims": ("internal/storage/postgres", "TestMeasureTrace"),
@@ -38,7 +39,11 @@ def main():
                        CODEYE_TEST_POOL_SIZE=str(args.pool), CODEYE_TEST_WRITERS=str(args.writers),
                        CODEYE_TEST_REVERSE=str(int(args.reverse)),
                        CODEYE_TEST_REVISION_MIB=str(args.size), CODEYE_TEST_CANCEL_COUNT=str(args.cancel_count))
-            result = subprocess.run(["go", "test", "-tags", "codeye_measure", "-count=1",
+            wrapper = []
+            if args.case == "disk-full":
+                env["CODEYE_TEST_TMPFS"] = "1"
+                wrapper = ["-exec", "unshare --user --map-root-user --mount --propagation private --"]
+            result = subprocess.run(["go", "test", *wrapper, "-tags", "codeye_measure", "-count=1",
                                      "-timeout=30m", "-run", f"^{test}$", "-v", f"./{package}"],
                                     env=env, cwd=ROOT, stdout=subprocess.PIPE, text=True)
             rows = []

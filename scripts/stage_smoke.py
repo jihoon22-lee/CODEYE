@@ -32,10 +32,10 @@ upstream(`fake_model_upstream.py`, `fake_stage_model.py`)이다. 모델 키도 �
 import hashlib
 import json
 import shutil
-import signal
 import subprocess
 import sys
 import time
+from contextlib import ExitStack
 from pathlib import Path
 from urllib.request import Request
 
@@ -355,6 +355,11 @@ def check_saved_list(root, session, state, project, first, source, ran, most_pic
 
 def run(base, root, env, probe_env):
     """Whether the smoke ran (False: no OpenCode 2.x)."""
+    with ExitStack() as cleanup:
+        return run_install(base, root, env, probe_env, cleanup)
+
+
+def run_install(base, root, env, probe_env, cleanup):
     opencode = opencode_binary()
     directory = base / "stages"
     directory.mkdir(mode=0o700)
@@ -382,7 +387,7 @@ def run(base, root, env, probe_env):
     before = tree(source)
     most_pictures = directory / "most-pictures"
     most_pictures.write_text("8")
-    fake, fake_port = fake_upstream(root, directory, "fake-stages", "normal", "--max-pictures-file", most_pictures)
+    fake_port = fake_upstream(cleanup, root, directory, "fake-stages", "normal", "--max-pictures-file", most_pictures)
     config = directory / "config.json"
     config.write_text(json.dumps({
         "schema_version": "0.1", "state_dir": str(state), "listen": f"127.0.0.1:{port}", "database": {"mode": "external"},
@@ -431,5 +436,3 @@ def run(base, root, env, probe_env):
     finally:
         if (state / "run/controller.json").exists() or (state / "run/agent.json").exists():
             subprocess.run([str(binary), "stop", "--config", str(config)], cwd=directory, env=run_env, capture_output=True, timeout=200)
-        fake.send_signal(signal.SIGTERM)
-        fake.wait(timeout=10)

@@ -27,6 +27,7 @@ from urllib.request import Request
 from instance_smoke import free_port
 from multinode_smoke import alive, descendants, kill_node
 from node_smoke import Session, wait_for
+from private_install import stop_child
 
 TERMINAL = {"partial", "completed", "failed", "cancelled", "recovery_required"}
 
@@ -674,8 +675,7 @@ def instance_drills(root, env, directory, binary, fixture, go, cluster, drill):
                     r["observed"] = (f"probe: {first_probe}; run {v['status']} in {t_run:.0f}s with {len(rep['findings'])} tool findings; "
                                      f"thirteen stages not done, {reasons}; Markdown states the reason")
                 finally:
-                    fake.send_signal(signal.SIGTERM)
-                    fake.wait(timeout=10)
+                    stop_child(fake)
     finally:
         for exe, cfg, db in launched:
             subprocess.run([str(exe), "stop", "--config", str(cfg)], cwd=directory,

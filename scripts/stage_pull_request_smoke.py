@@ -17,10 +17,10 @@ stage_smoke.py와 같은 가짜 upstream이다. 결과의 내용은 분석의 �
 import json
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import time
+from contextlib import ExitStack
 from pathlib import Path
 from uuid import uuid4
 
@@ -148,6 +148,11 @@ def check_fork(session, state, fake, run_id, project, work, saved):
 
 def run(base, root, env, probe_env):
     """Whether the smoke ran (False: no OpenCode 2.x)."""
+    with ExitStack() as cleanup:
+        return run_install(base, root, env, probe_env, cleanup)
+
+
+def run_install(base, root, env, probe_env, cleanup):
     opencode = opencode_binary()
     directory = base / "stages-pull-request"
     directory.mkdir(mode=0o700)
@@ -160,6 +165,7 @@ def run(base, root, env, probe_env):
     work, mirror, base_sha, head = repository(directory)
     token = "gh" + "p_smoke" + os.urandom(12).hex()
     fake = FakeGitHub(token, "codeye-bot", reviews=True)
+    cleanup.callback(fake.close)
     files = pull_files(work, base_sha, head)
     fake.add_pull(REPOSITORY, 7, base_sha=base_sha, head_sha=head, files=files, title="Show the title as it is")
     fake.add_pull(REPOSITORY, 8, base_sha=base_sha, head_sha=head, files=files, head_repo="someone/notes", title="The same, from a fork")
@@ -174,7 +180,7 @@ def run(base, root, env, probe_env):
         assert result.returncode == 0, f"{args[0]}: {(result.stdout + result.stderr)[-3000:]}"
 
     state, port = directory / "state", free_port()
-    model, model_port = fake_upstream(root, directory, "fake-stages", "normal")
+    model_port = fake_upstream(cleanup, root, directory, "fake-stages", "normal")
     config = directory / "config.json"
     config.write_text(json.dumps({
         "schema_version": "0.1", "state_dir": str(state), "listen": f"127.0.0.1:{port}", "database": {"mode": "external"},
@@ -211,6 +217,3 @@ def run(base, root, env, probe_env):
     finally:
         if (state / "run/controller.json").exists() or (state / "run/agent.json").exists():
             subprocess.run([str(binary), "stop", "--config", str(config)], cwd=directory, env=run_env, capture_output=True, timeout=200)
-        model.send_signal(signal.SIGTERM)
-        model.wait(timeout=10)
-        fake.close()

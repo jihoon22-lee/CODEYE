@@ -21,26 +21,28 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fake_stage_model as mock  # noqa: E402
 from instance_smoke import Session, free_port, wait_for  # noqa: E402
+from private_install import stop_child  # noqa: E402
 
 KEY = "sk-codeye-smoke-" + os.urandom(12).hex()
 REAL = os.environ.get("CODEYE_SMOKE_REAL_MODEL_CREDENTIAL", "")
 
 
-def fake_upstream(root, directory, name, mode, *more):
+def fake_upstream(cleanup, root, directory, name, mode, *more):
     ready = directory / f"{name}.json"
     process = subprocess.Popen([sys.executable, str(root / "scripts/fake_model_upstream.py"), "--ready-file", str(ready), "--mode", mode, *map(str, more)],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    cleanup.callback(stop_child, process)
     wait_for(f"fake upstream {name}", lambda: ready.exists() and ready.read_text().strip(), 30)
-    return process, json.loads(ready.read_text())["port"]
+    return json.loads(ready.read_text())["port"]
 
 
 # What a stage says when the provider refused the key (internal/worker/stages/conditions.go).
@@ -78,6 +80,11 @@ def opencode_major(opencode, directory):
 
 
 def run(base, root, env, probe_env):
+    with ExitStack() as cleanup:
+        return run_install(base, root, env, probe_env, cleanup)
+
+
+def run_install(base, root, env, probe_env, cleanup):
     global KEY
     if REAL:
         KEY = json.loads(Path(REAL).read_text())["api_key"]
@@ -105,11 +112,9 @@ def run(base, root, env, probe_env):
             raise RuntimeError(f"{' '.join(map(str, args[:2]))} 종료 코드 {result.returncode} (기대 {expect}): {text[-3000:]}")
         return result
 
-    fakes = []
     if not REAL:
-        good, good_port = fake_upstream(root, directory, "fake-ok", "normal")
-        bad, bad_port = fake_upstream(root, directory, "fake-401", "unauthorized")
-        fakes = [good, bad]
+        good_port = fake_upstream(cleanup, root, directory, "fake-ok", "normal")
+        bad_port = fake_upstream(cleanup, root, directory, "fake-401", "unauthorized")
     state = directory / "state"
     source = directory / "src"
     mock.write_project(source / "notes")
@@ -258,9 +263,6 @@ def run(base, root, env, probe_env):
     finally:
         if (state / "run/controller.json").exists() or (state / "run/agent.json").exists():
             subprocess.run([str(binary), "stop", "--config", str(cfg)], cwd=directory, env=run_env, capture_output=True, timeout=200)
-        for p in fakes:
-            p.send_signal(signal.SIGTERM)
-            p.wait(timeout=10)
 
 
 def stat_mode(path):

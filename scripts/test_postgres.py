@@ -237,7 +237,14 @@ def main(argv=None):
             raise SystemExit(f"필요한 Native 개발 도구가 PATH에 없습니다: {tool}")
     with tempfile.TemporaryDirectory(prefix="codeye-db-test-") as directory:
         base = Path(directory)
-        with temporary_postgres(base) as (url, env, probe_env):
+        from private_install import private_install
+        # 전체 디렉터리를 검색하지 않는다. 이 시험이 직접 빌드한 전용 파일만 정리한다.
+        programs = [base / "codeye", base / "stages-pull-request/codeye", base / "web-service-smoke/codeye",
+                    base / "multinode-smoke/codeye-fixture-updated"]
+        programs += [base / sub / "codeye-fixture" for sub in
+                     ("instance-smoke", "multinode-smoke", "scheduler-smoke", "node-smoke", "ops-drill")]
+        programs += [base / "instance-smoke" / sub / "codeye" for sub in ("managed", "pull", "paths")]
+        with temporary_postgres(base) as (url, env, probe_env), private_install(*programs):
             password = url.split(":", 2)[2].split("@", 1)[0]
             env["CODEYE_TEST_DATABASE_URL"] = url
             # --smokes-only: skip the Go suite to rerun only the selected smokes; the
