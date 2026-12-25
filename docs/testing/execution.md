@@ -10,7 +10,7 @@
 |---|---|---|---|
 | TC-01 | 설명 없는 Git/local 프로젝트 등록 | 필수 추가 문서 없이 요청 가능, 자동 탐색 및 추정 표시 | REQ-001,004,005 |
 | TC-05 | monorepo·문서 없음·문서 충돌·버전 불일치 | 모듈별 사실/추론·제약 기록, 가능한 분석 계속 | REQ-001,004,005 |
-| TC-36 | Native doctor 실행, 도구 없음·실패·출력 초과·timeout | OS/arch와 실제 버전만 기록, 실패/미검증 구분, bounded probe, secret 상속·원시 출력 노출 없음. 도구는 에이전트와 같은 탐색으로 찾고 JSON 보고서에 경로가 없다 | REQ-004,030; NFR-001,006 |
+| TC-36 | Native doctor 실행, 도구 없음·실패·출력 초과·timeout(`TestNativeRunner`, `TestProbeOutputBoundary`) | OS/arch와 실제 버전만 기록, 실패/미검증 구분, secret 상속·원시 출력 노출 없음. 여러 번 나눠 쓴 출력은 8,192바이트까지 그대로 받고 한 바이트라도 넘으면 앞의 8,192바이트만 보관하고 `output_limit`을 남긴다. 종료 코드 오류는 `probe_failed`, 제한시간이 지난 경우는 `recovery_required`다. 도구는 에이전트와 같은 탐색으로 찾고 JSON 보고서에 경로가 없다 | REQ-004,030; NFR-001,006 |
 | TC-37 | DB 미설정·정상·잘못된 인증·없는 DB·허용되지 않은 TLS 설정 | 인증 query 성공만 available, 고정 실패 reason, credential argv/결과 비노출, 설정 없는 네트워크 호출 없음 | REQ-030; NFR-006 |
 | TC-39 | 웹에서 doctor JSON 읽기, 손상·미지원 schema·중복 ID·파일 교체 | 실제 결과만 표시, 오류와 미검증을 성공으로 바꾸지 않음, 파일 서버 전송 없음, 최신 선택 유지 | REQ-013,030; NFR-006 |
 | TC-1880 | 꼭 필요한 검사가 실패한 진단(`doctor`의 `TestTextShowsBlockingChecksFirst`, `web/src/DoctorView.test.tsx`): `blocking`인 검사와 없어도 되는 도구가 함께 `unavailable`, `blocking`이 없는 파일 | 글 출력과 웹의 표가 `blocking`인 검사를 맨 앞에 표시와 함께 보이고, 웹은 그 개수를 먼저 말한다. 없어도 되는 도구에는 표시가 없고 나머지 순서와 JSON 보고서의 순서는 그대로다 | REQ-030 |
