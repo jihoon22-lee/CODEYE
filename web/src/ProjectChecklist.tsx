@@ -22,7 +22,7 @@ const FIELDS: readonly RecipeField[] = [...COMMANDS, ...NAME_LISTS];
 const TONES: Record<string, string> = { works: 'tone-ok', broken: 'tone-bad' };
 const named = (x: DraftItem) => x.saved?.name ?? x.name;
 
-type Problem = { kind: 'faults'; faults: ChecklistFault[] } | { kind: 'conflict' } | { kind: 'other'; error: ErrorText };
+type Problem = { kind: 'faults'; faults: ChecklistFault[] } | { kind: 'conflict'; kept?: boolean } | { kind: 'other'; error: ErrorText };
 
 export function ProjectChecklist({ api, project, runHref, onForbidden }: { api: Api; project: Project; runHref: (runId: string) => string; onForbidden: () => void }) {
   const [read, setRead] = useState<Checklist | null>(null);
@@ -30,7 +30,7 @@ export function ProjectChecklist({ api, project, runHref, onForbidden }: { api: 
   const [editing, setEditing] = useState<ReadonlySet<string>>(new Set());
   const [loadError, setLoadError] = useState<ErrorText | null>(null);
   const [loads, setLoads] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'save' | 'reload' | null>(null);
   const [saved, setSaved] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const added = useRef(0);
@@ -42,17 +42,25 @@ export function ProjectChecklist({ api, project, runHref, onForbidden }: { api: 
     latest.current = draftOf(next);
     setDraft(latest.current);
     setEditing(new Set());
+    setLoadError(null);
+    setSaved(false);
     setProblem(null);
   }
 
   useEffect(() => {
     const abort = new AbortController();
+    // The user agreed to discard only the edits present when they asked
+    // for a new revision. Never apply changes on top of an unknown base.
+    const requested = latest.current;
     api.getChecklist(project.id, abort.signal).then(next => {
       if (abort.signal.aborted) return;
-      show(next);
-      setLoadError(null);
+      setBusy(null);
+      if (latest.current === requested) show(next);
+      else setProblem({ kind: 'conflict', kept: true });
     }, e => {
-      if (!abort.signal.aborted) setLoadError(describeError(e));
+      if (abort.signal.aborted) return;
+      setBusy(null);
+      setLoadError(describeError(e));
     });
     return () => abort.abort();
   }, [api, project.id, loads]);
@@ -63,7 +71,7 @@ export function ProjectChecklist({ api, project, runHref, onForbidden }: { api: 
     latest.current = next;
     setDraft(next);
     setSaved(false);
-    setProblem(null);
+    setProblem(prev => prev?.kind === 'conflict' ? prev : null);
   }, []);
   const setItem = useCallback((key: string, part: Partial<DraftItem> | null) => {
     const d = latest.current;
@@ -77,7 +85,12 @@ export function ProjectChecklist({ api, project, runHref, onForbidden }: { api: 
   const startEditing = useCallback((key: string) => setEditing(prev => new Set([...prev, key])), []);
   const checked = useMemo(() => new Map((read?.last_analysis?.items ?? []).map(x => [x.id, x])), [read]);
 
-  const reload = () => setLoads(n => n + 1);
+  function reload() {
+    if (busy) return;
+    setBusy('reload');
+    setLoadError(null);
+    setLoads(n => n + 1);
+  }
   if (!read) {
     return <section className="panel" aria-labelledby="checklist-title">
       <Head />
@@ -98,7 +111,8 @@ export function ProjectChecklist({ api, project, runHref, onForbidden }: { api: 
 
   async function save() {
     if (busy || !read) return;
-    setBusy(true);
+    setBusy('save');
+    setLoadError(null);
     setProblem(null);
     try {
       const stored = await api.saveChecklist(project.id, editOf(read.revision, draft));
@@ -114,7 +128,7 @@ export function ProjectChecklist({ api, project, runHref, onForbidden }: { api: 
       else setProblem({ kind: 'other', error: describeError(e) });
       if (e instanceof ApiError && e.status === 403) onForbidden();
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
@@ -151,16 +165,16 @@ export function ProjectChecklist({ api, project, runHref, onForbidden }: { api: 
     {draft.recipes.map((r, i) => <RecipeView key={r.saved.component_id} recipe={r} index={i} manage={manage}
       editing={editing.has(`recipe ${r.saved.component_id}`)} invalid={invalid.get(r)} startEditing={startEditing} setRecipe={setRecipe} />)}
     {manage && (dirty || saved || problem) && <div className="checklist-save">
-      {problem?.kind === 'conflict' && <div role="alert" className="error"><p>{t.conflict}</p>
-        <button type="button" onClick={reload}>{t.readNewest}</button></div>}
+      {problem?.kind === 'conflict' && <div role="alert" className="error"><p>{problem.kept ? t.keptDuringReload : t.conflict}</p>
+        <button type="button" onClick={reload} disabled={!!busy} aria-busy={busy === 'reload'}>{busy === 'reload' ? t.loading : t.readNewest}</button></div>}
       {problem?.kind === 'faults' && <div role="alert" className="error"><p>{t.refused}</p>
         <ul>{refused.map((f, i) => <li key={i}>{t.fault(f.item ? named(f.item) : f.recipe ? f.recipe.saved.component_id : t.wholeList, fieldLabel(f), of(t.faults, f.reason))}</li>)}</ul></div>}
       {problem?.kind === 'other' && <ErrorNote error={problem.error} />}
       {loadError && <ErrorNote error={loadError} />}
       <div role="status">{saved && !dirty ? t.saved : ''}</div>
       {dirty && <div className="actions">
-        <button type="button" className="primary" onClick={() => void save()} disabled={busy} aria-busy={busy}>{busy ? t.saving : t.save}</button>
-        <button type="button" onClick={() => show(read)} disabled={busy}>{t.discard}</button>
+        <button type="button" className="primary" onClick={() => void save()} disabled={!!busy} aria-busy={busy === 'save'}>{busy === 'save' ? t.saving : t.save}</button>
+        <button type="button" onClick={() => show(read)} disabled={!!busy}>{t.discard}</button>
         <span className="small">{t.unsaved}</span>
       </div>}
     </div>}

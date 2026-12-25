@@ -254,6 +254,64 @@ describe('the project checklist', () => {
     expect(within(await item('로그인')).getByRole('button', { name: c.remove('로그인') })).toBeTruthy();
   });
 
+  it('keeps subsequent edits during a conflict reload until the user asks again', async () => {
+    let reply!: (response: Response) => void;
+    const waiting = new Promise<Response>(resolve => { reply = resolve; });
+    const newer = { ...saved, revision: 5, items: saved.items.map((x, i) => i ? x : { ...x, name: '새 이름' }) };
+    let reads = 0;
+    const { puts } = open(call => {
+      if (call.method === 'PUT') return apiError(409, 'CONFLICT');
+      if (++reads === 1) return json(200, saved);
+      return reads === 2 ? waiting : json(200, newer);
+    });
+    const signIn = await item('로그인');
+    fireEvent.click(button(signIn, c.edit('로그인')));
+    type(c.name, '처음 변경', signIn);
+    save();
+    fireEvent.click(await screen.findByRole('button', { name: c.readNewest }));
+    expect(screen.getByRole('button', { name: c.loading }).hasAttribute('disabled')).toBe(true);
+    type(c.name, '새로 적은 이름', signIn);
+    const web = await screen.findByRole('group', { name: 'web' });
+    fireEvent.click(button(web, c.edit('web')));
+    type(c.fields.start, 'npm run local', web);
+    save();
+    expect(puts()).toHaveLength(1);
+    expect(screen.getByRole('button', { name: c.discard }).hasAttribute('disabled')).toBe(true);
+    reply(json(200, newer));
+
+    await screen.findByText(c.keptDuringReload);
+    expect(screen.getByDisplayValue('새로 적은 이름')).toBeTruthy();
+    expect(screen.getByDisplayValue('npm run local')).toBeTruthy();
+    expect(screen.getByText(c.unsaved)).toBeTruthy();
+    expect(screen.queryByText(c.saved)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: c.readNewest }));
+    await item('새 이름');
+    expect(screen.queryByText(c.unsaved)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(reads).toBe(3);
+  });
+
+  it('retains the draft after a failed conflict reload and permits another read', async () => {
+    let reads = 0;
+    open(call => {
+      if (call.method === 'PUT') return apiError(409, 'CONFLICT');
+      if (++reads === 1) return json(200, saved);
+      if (reads === 2) return 'network';
+      return json(200, { ...saved, revision: 5, items: saved.items.slice(1) });
+    });
+    const row = await item('로그인');
+    fireEvent.click(button(row, c.edit('로그인')));
+    type(c.name, '보존한 이름', row);
+    save();
+    fireEvent.click(await screen.findByRole('button', { name: c.readNewest }));
+    const retry = await screen.findByRole('button', { name: c.readNewest });
+    expect(screen.getByDisplayValue('보존한 이름')).toBeTruthy();
+    expect(screen.getByText(c.unsaved)).toBeTruthy();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByDisplayValue('보존한 이름')).toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('starts a list before the first analysis', async () => {
     const empty = { revision: 0, created_at: null, author: null, items: [], removed: [], recipes: [], last_analysis: null };
     const { puts } = open(call => (call.method === 'PUT' ? json(200, saved) : json(200, empty)));
