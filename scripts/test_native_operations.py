@@ -12,7 +12,7 @@ from urllib.error import HTTPError
 
 import instance_model_smoke
 from private_install import private_install, stop_child
-from soak_native import SoakSession, check_db, compare, measure, run_once
+from soak_native import SoakSession, check_db, compare, measure, pressure, run_once
 
 
 class TestCleanup(unittest.TestCase):
@@ -106,6 +106,53 @@ class TestNativeSoak(unittest.TestCase):
                 session.enqueue("project")
             send.assert_called_once()
 
+    def test_status_wait_recovers_without_restarting_or_extending_other_requests(self):
+        with patch("soak_native.Session.request", return_value={"csrf_token": "test"}):
+            session = SoakSession(Path("."), "http://localhost", link="#launch=example")
+        terminal = {"status": "completed", "report": {"revision": 1}}
+        with patch("soak_native.Session.request", side_effect=[TimeoutError] * 4 + [terminal]) as send, \
+                patch("soak_native.time.sleep"), patch("soak_native.emit") as record:
+            self.assertEqual(session.finished("one", timeout=600), terminal)
+            self.assertEqual([c.args[:2] for c in send.call_args_list], [("GET", "runs/one")] * 5)
+            self.assertEqual([c.kwargs["attempt"] for c in record.call_args_list], [1, 2, 3, 4])
+            self.assertEqual(session.http_errors, 4)
+        with patch("soak_native.Session.request", side_effect=TimeoutError) as send, \
+                patch("soak_native.time.sleep"), patch("soak_native.emit"):
+            with self.assertRaises(RuntimeError):
+                session.request("GET", "runs/one/report")
+            self.assertEqual(send.call_count, 3)
+
+    def test_status_retries_are_bounded_by_original_wait(self):
+        with patch("soak_native.Session.request", return_value={"csrf_token": "test"}):
+            session = SoakSession(Path("."), "http://localhost", link="#launch=example")
+        clock = Mock()
+        clock.monotonic.return_value = 0
+
+        def advance(seconds):
+            clock.monotonic.return_value += seconds
+
+        clock.sleep.side_effect = advance
+        with patch("soak_native.Session.request", side_effect=TimeoutError) as send, \
+                patch("soak_native.time", clock), patch("soak_native.emit"):
+            with self.assertRaisesRegex(RuntimeError, "시간 초과"):
+                session.finished("one", timeout=9)
+            self.assertEqual([c.args[-1] for c in send.call_args_list], [9, 8, 6, 3])
+            self.assertEqual(clock.monotonic(), 9)
+            self.assertEqual(session.http_errors, 4)
+            with self.assertRaises(RuntimeError):
+                session.enqueue("project")
+            self.assertEqual(send.call_count, 7)
+            self.assertEqual(send.call_args_list[-1], send.call_args_list[-3])
+
+    def test_pressure_records_only_available_host_windows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(pressure(root), {})
+            (root / "cpu").write_text("some avg10=51.2 avg60=42.3 total=100\nfull avg10=0\n")
+            (root / "io").write_text("some avg10=4\nfull avg10=nan avg60=0\n")
+            (root / "memory").write_text("full invalid avg10=abc avg60=125\n")
+            self.assertEqual(pressure(root), {"cpu_some_avg10": 51.2, "cpu_some_avg60": 42.3, "io_full_avg60": 0})
+
     def test_probe_retry_does_not_repeat_analysis_or_hide_http_errors(self):
         session = Mock(http_errors=0)
 
@@ -123,7 +170,7 @@ class TestNativeSoak(unittest.TestCase):
         clock.sleep.side_effect = advance
         with patch("soak_native.time", clock), \
                 patch("soak_native.run_once", side_effect=once) as run, patch("soak_native.check_db", return_value=db), \
-                patch("soak_native.sample", return_value=({}, {}, {}, 0)), patch("soak_native.emit"):
+                patch("soak_native.sample", return_value=({}, {}, {}, 0, {})), patch("soak_native.emit"):
             result = measure(session, "project", None, None, {}, Mock(seconds=5, interval=5))
         run.assert_called_once()
         self.assertEqual((result["samples"], result["failures"], result["http_errors"], result["probe_retries"]), (1, 1, 1, 1))

@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 from http.client import IncompleteRead
+from itertools import count
 import json
 import os
 from pathlib import Path
@@ -46,6 +47,7 @@ def sample(binary, state):
         raise RuntimeError(f"유휴 워커가 한 개여야 합니다. 관측한 수 {len(workers)}")
     roles["worker"] = workers.pop()
     rss, swap, children = {}, {}, set()
+    details = {"anon_kib": {}, "file_kib": {}}
     for role, pid in roles.items():
         if not matches(pid, binary):
             raise RuntimeError(f"{role}의 프로세스가 바뀌었습니다")
@@ -53,27 +55,67 @@ def sample(binary, state):
         if role == "worker" and (proc / "cmdline").read_bytes().split(b"\0")[1] != b"worker":
             raise RuntimeError("워커를 확인할 수 없습니다")
         status = {row.split(":", 1)[0]: row.split()[1] for row in (proc / "status").read_text().splitlines()
-                  if row.startswith(("VmRSS:", "VmSwap:"))}
+                  if row.startswith(("VmRSS:", "VmSwap:", "RssAnon:", "RssFile:"))}
         rss[role], swap[role] = int(status["VmRSS"]), int(status["VmSwap"])
+        for key, field in (("anon_kib", "RssAnon"), ("file_kib", "RssFile")):
+            if field in status:
+                details[key][role] = int(status[field])
         for path in (proc / "task").glob("*/children"):
             try:
                 children.update(map(int, path.read_text().split()))
             except FileNotFoundError:
                 continue  # 수집 중 끝난 스레드
-    return roles, rss, swap, len(children - set(roles.values()))
+    return roles, rss, swap, len(children - set(roles.values())), details
+
+
+def pressure(root=Path("/proc/pressure")):
+    """Optional host context for the sample. Do not infer a zero from absent PSI."""
+    result = {}
+    for resource, mode in (("cpu", "some"), ("memory", "full"), ("io", "full")):
+        try:
+            lines = (root / resource).read_text().splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            if not line.startswith(mode + " "):
+                continue
+            fields = dict(entry.split("=", 1) for entry in line.split()[1:] if "=" in entry)
+            for key in ("avg10", "avg60"):
+                try:
+                    value = float(fields[key])
+                except (KeyError, ValueError):
+                    continue
+                if 0 <= value <= 100:
+                    result[f"{resource}_{mode}_{key}"] = value
+    return result
 
 
 class SoakSession(Session):
     """Continue past transient API errors, but fail every affected sample."""
 
     http_errors = 0
+    _poll_until = None
+
+    def finished(self, run_id, timeout=240):
+        # Only the status query is covered by the existing wait for this run.
+        self._poll_until = time.monotonic() + timeout
+        try:
+            return super().finished(run_id, timeout)
+        finally:
+            self._poll_until = None
 
     def request(self, method, path, payload=None, headers=None, raw=False, timeout=10):
         # Repeat the same request, never enqueue again with a fresh key.
         repeatable = method == "GET" or (method == "POST" and headers and headers.get("Idempotency-Key"))
-        for attempt in range(1, 4):
+        deadline = self._poll_until if method == "GET" else None
+        for attempt in count(1):
+            limit = timeout
+            if deadline is not None:
+                limit = min(timeout, deadline - time.monotonic())
+                if limit <= 0:
+                    raise RuntimeError("시험 실행 상태 조회 시간 초과")
             try:
-                return super().request(method, path, payload, headers, raw, timeout)
+                return super().request(method, path, payload, headers, raw, limit)
             except HTTPError as exc:
                 if exc.code not in (502, 503, 504):
                     raise
@@ -83,9 +125,12 @@ class SoakSession(Session):
                 reason = "transport"
             self.http_errors += 1
             emit(kind="http_error", method=method, attempt=attempt, reason=reason)
-            if not repeatable or attempt == 3:
+            if not repeatable or (deadline is None and attempt >= 3):
                 raise RuntimeError("시험 설치의 API 요청을 완료하지 못했습니다")
-            time.sleep(attempt)
+            delay = min(attempt, 5)
+            if deadline is not None:
+                delay = min(delay, max(0, deadline - time.monotonic()))
+            time.sleep(delay)
 
 
 def check_db(probe, number):
@@ -152,7 +197,8 @@ def measure(session, project, binary, state, probe, opts):
         http_errors = session.http_errors - prior_errors
         elapsed = time.monotonic() - began
         time.sleep(3)
-        roles, rss, swap, extra = sample(binary, state)
+        roles, rss, swap, extra, details = sample(binary, state)
+        psi = pressure()
         db = check_db(probe, len(rows) + 1)
         if rows and roles != rows[-1]["roles"]:
             restarts += 1
@@ -161,7 +207,8 @@ def measure(session, project, binary, state, probe, opts):
         failures += int(not ok)
         row = dict(kind="sample", number=len(rows) + 1, seconds=round(time.monotonic() - start, 3),
                    latency=round(elapsed, 3), status=status, missing=missing, roles=roles,
-                   rss_kib=rss, swap_kib=swap, extra_children=extra, http_errors=http_errors, ok=ok, **db)
+                   rss_kib=rss, swap_kib=swap, extra_children=extra, http_errors=http_errors, ok=ok,
+                   pressure=psi, **details, **db)
         rows.append(row)
         emit(**row)
         next_start = min(began + opts.interval, start + opts.seconds)
