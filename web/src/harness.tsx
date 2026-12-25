@@ -104,6 +104,15 @@ export const flush = async (times = 6) => {
   });
 };
 export const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+// Back, Forward and followed links change the address before popstate.
+// Wait for both React updates and any screen imported by the new route.
+export async function goTo(hash: string) {
+  window.history.replaceState(null, '', '/' + hash);
+  await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
+  await flush();
+}
+
 export const runCalls = (calls: Call[]) => calls.filter(c => c.method === 'GET' && c.url === '/api/v1/runs/run1');
 
 // Selecting the sample project may need to load the run tab before

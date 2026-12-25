@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
-import { act } from 'react';
-import { backend, flush, renderApp } from './harness';
+import { advance, backend, flush, goTo, renderApp } from './harness';
 import { analysisStagesKo } from './locales/analysis-stages-ko';
 import { ko as t } from './locales/ko';
 import { PROJECT, SESSION, apiError, json, runView } from './test-utils';
@@ -19,12 +18,6 @@ afterEach(() => {
 });
 
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
-// What the browser does on Back or Forward: the address changes, then popstate.
-const goTo = async (hash: string) => {
-  window.history.replaceState(null, '', '/' + hash);
-  await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
-  await flush();
-};
 
 const RUNS = {
   items: [
@@ -252,7 +245,7 @@ describe('opening a project by address', () => {
     await flush();
     expect(document.querySelector('ul.projects')!.textContent).toContain('removed-elsewhere');
     page = [running];
-    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    await advance(6000);
     await flush();
     expect(document.querySelector('ul.projects')!.textContent).not.toContain('removed-elsewhere');
   });
@@ -266,7 +259,7 @@ describe('a run address naming another project', () => {
     expect(document.title).not.toContain(t.runs.statusLabels.running!);
     const reads = () => calls.filter(c => c.url === '/api/v1/runs/runX').length;
     const before = reads();
-    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    await advance(30_000);
     expect(reads()).toBe(before);
   });
 });
@@ -534,7 +527,7 @@ describe('project management', () => {
     await flush();
     fireEvent.change(screen.getByLabelText(t.projectList.filterLabel), { target: { value: '결제' } });
     await flush();
-    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    await advance(400);
     await flush();
     fireEvent.click(screen.getByLabelText(t.projectList.archivedToggle));
     await flush();

@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
-import { act } from 'react';
 import sectioned from '../../examples/report.json';
-import { PROVIDERS, advance, backend, flush, openSample, openAccountMenu, renderApp, runCalls, startRun } from './harness';
+import { PROVIDERS, advance, backend, flush, goTo, openSample, openAccountMenu, renderApp, runCalls, startRun } from './harness';
 import { ko as t } from './locales/ko';
 import { runProgressKo as rp } from './locales/run-progress-ko';
 import { reportKo } from './locales/report-ko';
@@ -18,12 +17,6 @@ afterEach(() => {
 
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
-// What the browser does on Back or Forward or a followed link: the address changes, then popstate.
-const goTo = async (hash: string) => {
-  window.history.replaceState(null, '', '/' + hash);
-  await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
-  await flush();
-};
 
 async function openProject() {
   const app = renderApp();
