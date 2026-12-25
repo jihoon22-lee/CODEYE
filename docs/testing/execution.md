@@ -76,6 +76,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-63 | 워커 환경·IPC, 취소, journal·PID 재사용 | 노드 비밀값 제외, 취소 후 자손 종료, 복구 | REQ-015,022; TC-18,23 |
 | TC-64 | 고정 snapshot 재시도와 artifact 접수 | hash·크기·attempt 소유권에 묶인 artifact만 접수 | REQ-003,035; NFR-007 |
 | TC-65 | 기존 0002 DB 이행, Linux 실제 두 에이전트에서 취소 후 다음 run, Windows Job 소유자 종료 | 이행 성공, 다음 run 접수, Job 종료 | NFR-001,003,009 |
+| TC-1947 | 모의 CPU·메모리 대기 지표의 두 구간, 순간 급증, 누락·잘못된 값. 로컬 HTTP로 워커 4개가 새 배정·기존 응답 회수·시도 갱신을 요청한다. 임시 PostgreSQL에서 예산을 낮췄다가 복구한다. | 평소에는 유휴 워커별 요청 한 번, 지속 대기 시 보고당 신규 한 번 이하, 심한 대기와 실행 중인 작업이 함께 있으면 신규 요청이 없다. 기존 배정의 응답을 회수하고 갱신·취소할 수 있다. 워커를 중복 시작하지 않고 여유가 생기면 대기 작업을 배정한다. `TestPressureNeedsBothWindows`, `TestPressurePacesClaimsButNotRenewals`, `TestPressureLeavesExistingLeasesAndCancellationLive`, `TestPressureBudgetLimitsWorkerStarts` | REQ-018,020,021,022, NFR-009 |
 | TC-71 | 0→2→0, 호환 능력 probe, 유휴 시간·상하 쿨다운·warm minimum | 정책대로 증감 | REQ-020,021 |
 | TC-72 | busy 3개에서 max 1로 축소 | 완료까지 drain·새 claim 차단 | REQ-020,021,022 |
 | TC-73 | 전역·프로젝트·pool·노드 자원 상한. 스냅샷과 권한이 서로 다른 노드, 해석 불가 요청으로 가득 찬 첫 페이지, 자원이 모자라는 노드와 여유 있는 노드(`TestCandidateFilterKeepsSourceAndSnapshotOnTheSameNode`, `TestClaimPagesPastIncompatibleQueueHead`, `TestDemandAvoidsExhaustedNode`) | 공정 배정과 대기 사유. 같은 노드가 조건을 모두 갖춰야 한다. 첫 페이지 뒤의 호환 요청을 배정하고, 포화된 노드에 추가 워커를 띄우지 않는다 | REQ-016,018,019,020 |

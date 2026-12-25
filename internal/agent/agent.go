@@ -237,6 +237,10 @@ type Agent struct {
 	failures  int
 	lastStart time.Time
 
+	// Last successful heartbeat and the remaining allowance for new claims.
+	pressure    admissionPressure
+	freshClaims int
+
 	// Capability probe (autoscale): analysis handlers advertised by the most
 	// recent worker handshake (probe worker or a started worker).
 	probeHandlers []workerproto.HandlerInfo
