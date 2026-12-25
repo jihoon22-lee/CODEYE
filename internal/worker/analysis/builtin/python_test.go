@@ -20,10 +20,13 @@ func TestRuffOnlyNodeAdvertisesDeepReview(t *testing.T) {
 	if ruff == "" {
 		t.Skip("set CODEYE_TEST_RUFF to the ruff binary")
 	}
-	hs, missing := Handlers(context.Background(), Config{ProbeDir: t.TempDir(), Tools: map[string]string{"ruff": ruff}}, &executor.Executor{})
-	want := slices.Concat([]string{"go-vet:not_configured", "staticcheck:not_configured", "gofmt:not_configured"}, cppUnconfigured, []string{"mypy:not_configured", "pyright:not_configured", "bandit:not_configured"}, jsUnconfigured, rustUnconfigured, anyMissing)
-	if len(hs) != 1 || hs[0].Info().Name != pack.CompositeName || !slices.Equal(reasons(missing), want) {
+	cfg := Config{ProbeDir: t.TempDir(), Tools: map[string]string{"ruff": ruff}}
+	hs, missing, versions := HandlersWithVersions(t.Context(), cfg, &executor.Executor{})
+	if len(hs) != 1 || hs[0].Info().Name != pack.CompositeName || !slices.Equal(reasons(missing), unconfiguredExcept("ruff")) {
 		t.Fatalf("ruff only: %d handlers, missing %v", len(hs), reasons(missing))
+	}
+	if len(versions) != 1 || versions["ruff"] == "" {
+		t.Fatal("expected a version for Ruff alone")
 	}
 }
 

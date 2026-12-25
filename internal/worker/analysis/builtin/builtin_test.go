@@ -68,16 +68,45 @@ var (
 	javaUnconfigured   = []string{"pmd:not_configured", "spotbugs:not_configured"}
 )
 
-// withPacks appends the unconfigured C/C++, Python, JavaScript, Rust and
-// any-ecosystem members in catalog order (Go, C/C++, Python, JavaScript,
-// Rust, any).
+// withPacks appends the rest of the unconfigured analyzers in catalog order.
 func withPacks(r ...string) []string {
 	return slices.Concat(r, []string{"errcheck:not_configured"}, cppUnconfigured, pythonUnconfigured, jsUnconfigured, rustUnconfigured, javaUnconfigured, anyMissing)
 }
 
+// Start from the same explicit list as the empty node. A partial
+// installation must report every other analyzer, in the same order.
+func unconfiguredExcept(available ...string) []string {
+	all := withPacks("go-vet:not_configured", "staticcheck:not_configured", "gofmt:not_configured")
+	return slices.DeleteFunc(all, func(reason string) bool {
+		name, _, _ := strings.Cut(reason, ":")
+		return slices.Contains(available, name)
+	})
+}
+
+// Keep the partial-installation check active without the optional binaries.
+// The opt-in probes also cover an actual baseline and a node with only
+// optional analyzers.
+func TestPartialCatalogWithStubTools(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script tools")
+	}
+	dir := t.TempDir()
+	cfg := Config{ProbeDir: t.TempDir(), Tools: map[string]string{
+		"ruff":   fakeTool(t, dir, "ruff", "echo 'ruff 0.16.3'"),
+		"lizard": fakeTool(t, dir, "lizard", "echo '1.26.1'"),
+	}}
+	hs, missing, versions := HandlersWithVersions(t.Context(), cfg, &executor.Executor{})
+	if len(hs) != 1 || !slices.Equal(reasons(missing), unconfiguredExcept("ruff", "lizard")) {
+		t.Fatalf("partial installation: %d handlers, missing %v", len(hs), reasons(missing))
+	}
+	if len(versions) != 2 || versions["ruff"] != "0.16.3" || versions["lizard"] != "1.26.1" {
+		t.Fatalf("wrong versions for stub tools: %v", versions)
+	}
+}
+
 func TestHandlersAdvertiseOnlyProbedToolchains(t *testing.T) {
 	ctx := context.Background()
-	if hs, missing := Handlers(ctx, Config{}, &executor.Executor{}); len(hs) != 0 || !slices.Equal(reasons(missing), withPacks("go-vet:not_configured", "staticcheck:not_configured", "gofmt:not_configured")) {
+	if hs, missing := Handlers(ctx, Config{}, &executor.Executor{}); len(hs) != 0 || !slices.Equal(reasons(missing), unconfiguredExcept()) {
 		t.Fatalf("unconfigured: %d %+v", len(hs), missing)
 	}
 	if hs, missing := Handlers(ctx, Config{GoExecutable: "relative/go"}, &executor.Executor{}); len(hs) != 0 || missing[0].Reason != "invalid_config" {

@@ -114,20 +114,32 @@ func TestAnyEcosystemBuildReasons(t *testing.T) {
 	}
 }
 
-// With the real tools (CODEYE_TEST_LIZARD, CODEYE_TEST_JSCPD with
-// CODEYE_TEST_NODE, CODEYE_TEST_GITLEAKS) the startup probes make the
-// adapters members and nothing of the any ecosystem is reported missing.
+// These three analyzers are optional. Probe them on a node without a
+// language baseline. No Opengrep path is supplied here.
 func TestAnyEcosystemHandlersProbeRealTools(t *testing.T) {
-	tools := map[string]string{"lizard": os.Getenv("CODEYE_TEST_LIZARD"), "jscpd": os.Getenv("CODEYE_TEST_JSCPD"), "node": os.Getenv("CODEYE_TEST_NODE"), "gitleaks": os.Getenv("CODEYE_TEST_GITLEAKS")}
+	tools := map[string]string{
+		"lizard":   os.Getenv("CODEYE_TEST_LIZARD"),
+		"jscpd":    os.Getenv("CODEYE_TEST_JSCPD"),
+		"node":     os.Getenv("CODEYE_TEST_NODE"),
+		"gitleaks": os.Getenv("CODEYE_TEST_GITLEAKS"),
+	}
 	for k, v := range tools {
 		if v == "" {
 			t.Skipf("set CODEYE_TEST_LIZARD, CODEYE_TEST_JSCPD, CODEYE_TEST_NODE and CODEYE_TEST_GITLEAKS to probe the real any-ecosystem tools (%s missing)", k)
 		}
 	}
-	_, missing, _ := Composite(context.Background(), Config{ProbeDir: t.TempDir(), Tools: tools}, &executor.Executor{})
-	for _, m := range missing {
-		if anyTask(m.Name) || m.Name == "node" {
-			t.Fatalf("any-ecosystem tool not usable: %+v", m)
+	cfg := Config{ProbeDir: t.TempDir(), Tools: tools, AdvertiseWithoutBaseline: true}
+	hs, missing, versions := HandlersWithVersions(t.Context(), cfg, &executor.Executor{})
+	want := unconfiguredExcept(lizard.Name, jscpd.Name, gitleaks.Name)
+	if len(hs) != 1 || hs[0].Info().Name != pack.CompositeName || !slices.Equal(reasons(missing), want) {
+		t.Fatalf("optional tools: %d handlers, missing %v, want %v", len(hs), reasons(missing), want)
+	}
+	if len(versions) != len(tools) {
+		t.Fatalf("got %d versions for %d configured tools", len(versions), len(tools))
+	}
+	for name := range tools {
+		if versions[name] == "" {
+			t.Errorf("missing version for %s", name)
 		}
 	}
 }
