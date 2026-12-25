@@ -38,6 +38,7 @@ type testPlan struct {
 	// nodeReporter: a node-test script names its own --test-reporter, so
 	// the runner's output is whatever that reporter writes.
 	nodeReporter bool
+	cargoHome    string // verified cache for this module, or a fresh scratch home
 }
 
 func task(key, dir, title string, args ...string) testPlan {
@@ -121,7 +122,7 @@ func selectedPlans(job analysis.Job, splitGo bool) ([]testPlan, error) {
 		}
 	}
 	out = withOmissions(out, "python", omittedPython)
-	rustModules, omittedRust, err := rustpack.PlanModules(manifest, job.Scope)
+	rustModules, omittedRust, err := rustpack.PlanModules(job)
 	if err != nil {
 		return nil, err
 	}

@@ -270,7 +270,7 @@ func (h *Handler) plan(job analysis.Job) ([]planned, error) {
 }
 
 // Plan puts the dependency tasks in front of the inner plan. It reads only
-// the manifest and scope.
+// the manifest, scope and the immutable files used to determine module boundaries.
 func (h *Handler) Plan(ctx context.Context, job analysis.Job) ([]analysis.TaskSpec, error) {
 	inner, err := h.inner.Plan(ctx, job)
 	if err != nil {

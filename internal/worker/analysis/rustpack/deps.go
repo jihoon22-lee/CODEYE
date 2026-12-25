@@ -5,14 +5,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
-	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/deps/depdoc"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
 // Limitations of a run that read the crates this attempt's deps.rust task
@@ -30,61 +29,64 @@ const GeneratedLockfile = "Cargo.lock"
 // cargo check, clippy and deps.rust task keys share, and its directory.
 type Module struct {
 	Suffix, Dir string
+	Library     bool // a conventional src/lib.rs belonging to this module
 }
 
 // PlanModules lists the Cargo modules of the manifest and scope with
 // cargo check's planner (no placeholder: a snapshot without a module has
 // none).
-func PlanModules(m source.Manifest, scope domain.Scope) ([]Module, []string, error) {
-	pr, err := planModules(m, scope, CheckName, KindCheck.title())
+func PlanModules(job analysis.Job) ([]Module, []string, error) {
+	pr, err := planModules(job, CheckName, KindCheck.title())
 	if err != nil {
 		return nil, nil, err
 	}
 	kept, omitted := pack.SplitModules(pr.Modules, func(mod moduleTask) string { return mod.Dir })
 	out := make([]Module, 0, len(pr.Modules))
 	for _, mod := range kept {
-		out = append(out, Module{Suffix: strings.TrimPrefix(mod.Key, CheckName), Dir: mod.Dir})
+		library := slices.ContainsFunc(mod.Files, func(file string) bool { return file == "src/lib.rs" || strings.HasSuffix(file, "/src/lib.rs") })
+		out = append(out, Module{Suffix: strings.TrimPrefix(mod.Key, CheckName), Dir: mod.Dir, Library: library})
 	}
 	return out, omitted, nil
 }
 
-// prepared is what a cargo task takes from a usable deps.rust record.
-type prepared struct {
-	home       string // the fetched CARGO_HOME
-	limitation string
-	// lockfile is the generated Cargo.lock to put into the module
-	// directory of the workspace copy ("" when the snapshot has one).
-	lockfile string
-}
-
-// preparedCrates reads the record the deps.rust task of this attempt wrote
-// for the module and validates it again. ok is false without a usable
-// record: the task then runs exactly as without one (scratch CARGO_HOME).
-func (a *Analyzer) preparedCrates(job analysis.Job, key, name, moduleDir string) (prepared, bool) {
+// PrepareModule gives one offline Cargo command the cache and generated
+// lockfile of this exact attempt and module. Its caller defers the release
+// function until the command and its children have exited. A lockfile for
+// path-only crates is useful even when there was no cache to populate.
+func (a *Analyzer) PrepareModule(job analysis.Job, key, name, moduleDir string) (home, limitation string, release func(), err error) {
 	root := a.cfg.DependencyCacheRoot
 	if root == "" || !filepath.IsAbs(root) {
-		return prepared{}, false
+		return "", "", nil, nil
 	}
 	files := govet.IncludedFiles(job.Snapshot.Manifest)
 	want := depdoc.Expect{Snapshot: job.Snapshot.Digest, RunID: job.RunID, AttemptID: job.AttemptID,
 		Lookup: func(p string) (string, bool) { e, ok := files[p]; return e.SHA256, ok }}
 	depKey := depdoc.TaskKey("rust", strings.TrimPrefix(key, name))
 	rec, ok := depdoc.ReadForModule(job.Scratch, depKey, "rust", moduleDir, want)
-	if !ok || !rec.Usable() {
-		return prepared{}, false
+	if !ok {
+		return "", "", nil, nil
 	}
-	p := prepared{home: filepath.Join(root, filepath.FromSlash(*rec.Cache.Key)), limitation: LimDependenciesPrepared}
-	if rec.State != depdoc.StatePrepared {
-		p.limitation = LimDependenciesPartiallyPrepared
+	if rec.Usable() {
+		home = filepath.Join(root, filepath.FromSlash(*rec.Cache.Key))
+		limitation = LimDependenciesPrepared
+		if rec.State != depdoc.StatePrepared {
+			limitation = LimDependenciesPartiallyPrepared
+		}
+	} else if rec.State != depdoc.StateSkipped || rec.Reason == nil || *rec.Reason != depdoc.ReasonNoDependencies || !slices.Contains(rec.Limitations, depdoc.LimVersionsNotPinned) {
+		return "", "", nil, nil
 	}
 	if _, inSnapshot := files[govet.JoinRel(moduleDir, "Cargo.lock")]; !inSnapshot {
 		lock := filepath.Join(filepath.Dir(depdoc.Path(job.Scratch, depKey)), GeneratedLockfile)
-		if fi, err := os.Lstat(lock); err != nil || !fi.Mode().IsRegular() {
-			return prepared{}, false
+		if fi, statErr := os.Lstat(lock); statErr != nil || !fi.Mode().IsRegular() {
+			return "", "", nil, nil
 		}
-		p.lockfile = lock
+		dir := filepath.Join(job.Snapshot.WorkspaceDir, filepath.FromSlash(moduleDir))
+		release, err = placeLockfile(lock, dir)
+		if err != nil {
+			return "", "", nil, err
+		}
 	}
-	return p, true
+	return home, limitation, release, nil
 }
 
 // placeLockfile copies the generated Cargo.lock into the module directory

@@ -155,6 +155,16 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner 
 			}
 			toolchainNote = goTool.ToolchainLimitation()
 		}
+		if (key == "rust" || key == "rust-nextest") && h.rustTool != nil {
+			home, note, remove, err := h.rustTool.PrepareModule(job, p.spec.Key, "test."+key, p.dir)
+			if err != nil {
+				return pack.Failed(rustpack.ReasonWorkspaceDrift)
+			}
+			if remove != nil {
+				defer remove()
+			}
+			p.cargoHome, toolchainNote = home, note
+		}
 		spec, reason = h.commandWith(goTool, job, p, key, scratch, dir)
 	}
 	if reason == "scratch_unavailable" {

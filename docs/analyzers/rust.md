@@ -78,10 +78,11 @@ cargo는 작업 디렉터리의 조상마다 `.cargo/config.toml`(옛 이름 `.c
 
 ### Rust 계획
 
-- 모듈은 상위 디렉터리에 `Cargo.toml`이 없는 `Cargo.toml`의 디렉터리다. 가장 바깥인지는 조상의 `Cargo.toml` 유무로 판단한다.
-  - 가상 workspace와 멤버는 한 모듈이고 `--workspace`로 한 번에 실행한다. 멤버는 `coverage.units`(crate)로 보인다.
-  - `vendor`·`node_modules`·`target`도 제외한다.
-- 멤버가 아닌 중첩 crate는 빌드에 들어가지 않는다. 실행 뒤 처리 파일과 범위 파일의 차이가 `files_unlisted`와 `rust_files_not_compiled`로 보이며 깨끗한 것으로 세지 않는다.
+- [작업 공간과 별도 앱](../decisions/analyzers.md#분석기)(A276)마다 한 작업을 계획한다. 스냅샷에 고정한 `Cargo.toml`로 의존성 받기·검사·테스트가 같은 경계와 모듈 번호를 구한다. 계획할 때 Cargo를 실행하지 않는다.
+  - 상위가 작업 공간을 선언하지 않은 일반 패키지이면 그 안의 독립 패키지를 따로 실행한다. 하위가 자체 `[workspace]`를 선언해도 별도 대상이다.
+  - 작업 공간과 멤버는 `--workspace`로 함께 실행한다. `members`에 직접 적지 않은 경로 의존성도 멤버일 수 있다. `workspace.exclude`가 지정한 디렉터리나 그 아래는 분리하되, 멤버 경로를 직접 적었거나 하위의 `package.workspace`가 상위를 가리키면 분리하지 않는다. 제외 경로에 글로브를 적용하지 않는다.
+  - 각 소스는 가장 가까운 독립 루트에 한 번만 센다. 범위 밖의 중첩 앱은 상위의 검사 파일이나 린트 설정에 넣지 않는다. `vendor`·`node_modules`·`target`과 숨은 디렉터리·시험 자료를 건너뛴다.
+- 중첩을 확인할 때 읽는 설정은 한 파일 1 MiB, 계획 한 번에 32 MiB까지다. 설정을 읽거나 확인할 수 없거나 소속이 모호하면 기존의 상위 범위에 둔다. 읽히지 않은 소스는 `files_unlisted`와 `rust_files_not_compiled`로 남는다.
 - 경로 범위는 범위와 겹치는 모듈의 작업만 만든다.
   - cargo는 패키지 단위로만 범위를 줄이므로 모듈 전체를 컴파일한다. 범위 밖 진단은 버리고 `observations_outside_scope_omitted`를 남긴다.
   - 처리 파일과 `files_in_scope`도 범위 안만 센다.

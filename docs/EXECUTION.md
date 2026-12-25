@@ -36,7 +36,7 @@
 | Python | `test*.py`·`*_test.py`가 있는 모듈에서 pytest 설정·`conftest.py`·pytest 테스트 선언이 보이면 pytest와 JUnit XML을 사용한다. 다른 모듈은 `python -B -m unittest discover --verbose`를 쓴다. unittest가 테스트를 하나도 찾지 못해 `Ran 0 tests`·`NO TESTS RAN`과 종료 코드 5로 끝나면(Python 3.12 이상) pytest의 종료 코드 5와 같이 `no_tests_executed`다. pytest는 다른 Python 모듈의 하위 디렉터리를 제외하고 프로젝트의 수집 설정을 따른다. 두 방식 모두 준비된 해당 모듈의 site-packages를 읽을 수 있다. |
 | C/C++ | `enable_testing()` 또는 `include(CTest)`와 정적으로 확인할 수 있는 테스트 등록이 있는 CMake 프로젝트를 configure·build한 뒤 CTest를 실행한다. `add_subdirectory`로 포함된 하위 디렉터리는 상위 빌드와 함께 실행한다. 구성·빌드가 실패하면 `test_preparation_failed`이고 종료까지 도달한 CTest의 JUnit XML로 건수를 센다. |
 | Java | `src/test`·`src/integrationTest`의 Java 테스트를 포함하는 Maven reactor 또는 Gradle 빌드 루트를 한 번 실행한다. Maven은 오프라인 `verify`로 Surefire 테스트와 POM에 연결된 Failsafe 테스트를 실행한다. Gradle은 오프라인 `test`를 실행한다. 빌드 설정의 provider가 JUnit 4·5 또는 TestNG를 실행해 표준 XML을 써야 테스트를 확인할 수 있다. |
-| Rust | Cargo 모듈에서 `cargo test --workspace --offline`을 실행한다. `Cargo.lock`이 있으면 `--locked`를 추가한다. 모듈에 `.config/nextest.toml`이 있으면 nextest가 일반 테스트를 한 번 실행하고, 라이브러리 소스가 있으면 `cargo test --doc`이 문서 예제를 별도로 실행한다. 운영자가 설치한 `cargo-nextest`가 필요하며 nextest 재시도는 끈다. |
+| Rust | [Cargo 모듈](analyzers/rust.md#rust-계획)마다 `cargo test --workspace --offline`을 실행한다. 스냅샷이나 [같은 시도의 준비 작업](analyzers/dependencies.md#rust-의존성-받기)에 `Cargo.lock`이 있으면 `--locked`를 추가한다. 모듈에 `.config/nextest.toml`이 있으면 nextest가 일반 테스트를 한 번 실행하고, 라이브러리 소스가 있으면 `cargo test --doc`이 문서 예제를 별도로 실행한다. 운영자가 설치한 `cargo-nextest`가 필요하며 nextest 재시도는 끈다. |
 
 - Go 선택과 race를 설치에서 지정하는 필드는 `agent.tests.go_run`과 `agent.tests.go_race`다.
 - 예를 들어 `go_run: "^TestConfig$/^missing$"`은 선택한 패키지에서 `TestConfig/missing`을 요청한다.

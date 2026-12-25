@@ -435,14 +435,14 @@ func TestRuleConfig(t *testing.T) {
 		}
 	}
 	ws := fx.Job.Snapshot.WorkspaceDir
-	cfg, known, external := ruleConfig(KindCheck, entries, ".", ws, read)
+	cfg, known, external := ruleConfig(KindCheck, entries, moduleTask{Dir: "."}, ws, read)
 	if external {
 		t.Skip("the test directory has Cargo configuration in an ancestor")
 	}
 	if !known || !slices.Equal(list(cfg), []string{".cargo/config.toml", "Cargo.toml", "m/Cargo.toml"}) {
 		t.Fatalf("check config %v known %v", list(cfg), known)
 	}
-	cfg, known, _ = ruleConfig(KindClippy, entries, ".", ws, read)
+	cfg, known, _ = ruleConfig(KindClippy, entries, moduleTask{Dir: "."}, ws, read)
 	if !known || !slices.Equal(list(cfg), []string{".cargo/config.toml", "Cargo.toml", "clippy.toml", "m/Cargo.toml"}) {
 		t.Fatalf("clippy config %v", list(cfg))
 	}
@@ -452,9 +452,14 @@ func TestRuleConfig(t *testing.T) {
 		}
 	}
 	// Cargo configuration of an ancestor directory of the module is read too.
-	cfg, _, _ = ruleConfig(KindCheck, entries, "m", ws, read)
+	cfg, _, _ = ruleConfig(KindCheck, entries, moduleTask{Dir: "m"}, ws, read)
 	if !slices.Contains(list(cfg), ".cargo/config.toml") || !slices.Contains(list(cfg), "m/Cargo.toml") || slices.Contains(list(cfg), "Cargo.toml") {
 		t.Fatalf("module config %v", list(cfg))
+	}
+	outer := moduleTask{Dir: ".", Roots: cargoRoots{".": true, "m": true}}
+	cfg, _, _ = ruleConfig(KindClippy, entries, outer, ws, read)
+	if slices.Contains(list(cfg), "m/Cargo.toml") || !slices.Contains(list(cfg), "clippy.toml") {
+		t.Fatalf("independent app's lints leaked into parent: %v", list(cfg))
 	}
 	// Configuration outside the snapshot makes the context unknown.
 	if err := os.MkdirAll(filepath.Join(base, ".cargo"), 0o755); err != nil {
@@ -463,7 +468,7 @@ func TestRuleConfig(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(base, ".cargo", "config.toml"), []byte("[build]\nrustflags = [\"-A\", \"warnings\"]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, known, external := ruleConfig(KindCheck, entries, ".", ws, read); known || !external {
+	if _, known, external := ruleConfig(KindCheck, entries, moduleTask{Dir: "."}, ws, read); known || !external {
 		t.Fatalf("external cargo config: known %v external %v", known, external)
 	}
 }
