@@ -14,6 +14,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/python"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/deps/depdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/goplan"
 )
 
 func (h *Handler) command(job analysis.Job, p testPlan, key, scratch, dir string) (executor.Spec, string) {
@@ -30,17 +31,20 @@ func (h *Handler) commandWith(goTool *govet.Handler, job analysis.Job, p testPla
 		if goTool == nil {
 			return executor.Spec{}, toolUnavailable
 		}
-		cache, _, _ := goTool.ModuleCache(job, p.spec.Key, goKey, p.dir)
+		parent, _, split := strings.Cut(p.spec.Key, ".p")
+		cache, _, _ := goTool.ModuleCache(job, parent, goKey, p.dir)
 		if cache == "" {
 			cache = filepath.Join(scratch, "mod-cache")
 		}
-		env := goTool.Env(filepath.Join(scratch, "go-cache"), filepath.Join(scratch, "gopath"), cache)
+		buildCache := filepath.Join(scratch, "go-cache")
+		if split {
+			// The parts of one module can reuse compilation, never test
+			// results (-count=1). Keep this inside the attempt's test area.
+			buildCache = filepath.Join(job.Scratch, "tests", parent+"-go-cache")
+		}
+		env := goTool.Env(buildCache, filepath.Join(scratch, "gopath"), cache)
 		if err := govet.DisableTelemetry(env, filepath.Join(scratch, "config")); err != nil {
 			return executor.Spec{}, "scratch_unavailable"
-		}
-		args := append([]string{"test", "-json", "-vet=off", "-count=1", "-timeout=9m"}, p.args...)
-		if h.tools.GoTestRun != "" {
-			args = append(args, "-run", h.tools.GoTestRun)
 		}
 		if h.tools.GoRace {
 			cc := findTool(toolPath, "cc")
@@ -49,9 +53,8 @@ func (h *Handler) commandWith(goTool *govet.Handler, job analysis.Job, p testPla
 			}
 			env["CGO_ENABLED"], env["CC"] = "1", cc
 			env["PATH"] = joinPath([]string{filepath.Dir(goTool.Executable())}, toolPath)
-			args = append(args, "-race")
 		}
-		return executor.Spec{Executable: goTool.Executable(), Args: args, Env: env}, ""
+		return executor.Spec{Executable: goTool.Executable(), Args: goplan.Arguments(p.args, h.tools.GoTestRun, h.tools.GoRace), Env: env}, ""
 	case isJavaScript(key):
 		if h.tools.Node == "" || h.tools.Npm == "" {
 			return executor.Spec{}, toolUnavailable

@@ -169,7 +169,7 @@ func goTestDeclarations(ctx context.Context, snapshot, workspace *os.Root, dir s
 				delete(found, name)
 				continue
 			}
-			if valid, dot := goTestSignature(fn, file); valid && sourceexcerpt.SafePath(e.Path) && unconditionalTestFile(e.Path, file) {
+			if valid, dot := goTestSignature(fn, file); valid && sourceexcerpt.SafePath(e.Path) && unconditionalGoFile(e.Path, file) {
 				found[name] = goTestDeclaration{e.Path, e.SHA256, positions.PositionFor(fn.Name.Pos(), false).Line}
 				if dot {
 					dotPackages[name] = file.Name.Name
@@ -286,7 +286,7 @@ func goTestSignature(fn *ast.FuncDecl, file *ast.File) (valid, dot bool) {
 
 // Match the filename without a host OS or architecture, then reject explicit
 // build constraints. Other visible variants still count toward ambiguity.
-func unconditionalTestFile(name string, file *ast.File) bool {
+func unconditionalGoFile(name string, file *ast.File) bool {
 	for _, group := range file.Comments {
 		if group.Pos() > file.Package {
 			break

@@ -1,0 +1,23 @@
+{
+  "schema_version": "0.1",
+  "run_id": "0195f3a0-0000-7000-8000-000000000101",
+  "attempt_id": "0195f3a0-0000-7000-8000-000000000102",
+  "snapshot_manifest_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "task_key": "test.go.m02.p03",
+  "stdout_sha256": "ef8801afa7a5aa8b3861fc1f45d5e16ec2c01d3aa9e8e424e51b3c370c24d030",
+  "runner": "go",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "counts": {
+    "passed": 0,
+    "failed": 1,
+    "skipped": 0
+  },
+  "cases": [
+    {
+      "name": "TestAnswer",
+      "status": "failed",
+      "path": "pkg/answer_test.go",
+      "line": 5
+    }
+  ]
+}

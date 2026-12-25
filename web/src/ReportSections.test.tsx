@@ -124,6 +124,39 @@ describe('existing test results', () => {
     expect(within(table).queryByText('test.go')).toBeNull();
   });
 
+  it('adds only finished package results, keeping a timeout and a failing declaration in view', () => {
+    const doc = testReport();
+    doc.builder.version = '19';
+    const commands = doc.executions.filter((x: { name: string }) => x.name === 'test.run');
+    for (const [i, key] of ['test.go', 'test.go.m02', 'test.python'].entries()) {
+      const part = 'test.go.m01.p0' + (i + 1);
+      const task = doc.tasks.find((x: {key: string}) => x.key === key);
+      const exec = commands.find((x: {task_key: string}) => x.task_key === key);
+      task.key = exec.task_key = part;
+      exec.argv = ['unshare', '[REDACTED]', 'test', '-json', '-race', './part' + (i + 1) + '/...'];
+      if (i === 2) {
+        task.status = exec.status = 'timed_out';
+        task.reason = 'timeout';
+        exec.exit_code = null;
+      } else {
+        exec.stdout_truncated = exec.stderr_truncated = false;
+        exec.test_cases = { runner: 'go', counts: { passed: i * 2, failed: 1 - i, skipped: i } };
+      }
+    }
+    const report = parseAnalysisReport(doc, doc.run_id);
+    expect(report.testResults?.tasks.map(x => x.result)).toEqual(['failed', 'passed', 'unverified']);
+    const { container } = render(<ReportDocument report={report} />);
+    fireEvent.click(screen.getByRole('button', { name: t.reading.viewArea(t.reading.testsOutcome) }));
+    const results = container.querySelector('.report-test-results')!;
+    expect(results.querySelector('summary')?.textContent).toContain('Go 테스트 3묶음 중 집계 2 · 미집계 1 · 통과 2 · 실패 1 · 건너뜀 1');
+    expect(results.textContent).toContain(failure.name);
+    for (const n of [1, 2, 3]) {
+      expect(results.textContent).toContain('묶음 ' + n);
+      expect(results.textContent).toContain('./part' + n + '/...');
+    }
+    expect(results.textContent).not.toContain('[REDACTED]');
+  });
+
   it('shows command metadata once for multiple failed tests in a single suite', () => {
     const doc = testReport();
     const execution = doc.executions.find((e: Record<string, unknown>) => e.task_key === 'test.go');

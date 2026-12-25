@@ -154,9 +154,21 @@ function TestDeclaration({ path, line }: GoTestFailure) {
 export function TestRunOverview({ results, id }: { results: NonNullable<AnalysisReport['testResults']>; id: string }) {
   const reasons = new Set(results.tasks.map(task => task.reason));
   const reason = results.status === 'not_run' && reasons.size === 1 ? [...reasons][0] : null;
+  let total = 0, counted = 0, passed = 0, failed = 0, skipped = 0;
   const rows = results.tasks.flatMap(task => {
-    const suite = task.cases?.runner ?? label(t.tests.suites, task.key.split('.')[1]);
-    const directory = task.directory && task.directory !== '.' ? task.directory : null;
+    let suite = task.cases?.runner ?? label(t.tests.suites, task.key.split('.')[1]);
+    let directory = task.directory && task.directory !== '.' ? task.directory : null;
+    if (task.part) {
+      suite += ' · ' + t.tests.part(task.part.number);
+      directory = [directory, ...task.part.targets].filter(Boolean).join(' ') || null;
+      total++;
+      if (task.cases && task.result !== 'unverified') {
+        counted++;
+        passed += task.cases.passed;
+        failed += task.cases.failed;
+        skipped += task.cases.skipped;
+      }
+    }
     const taskStatus = task.result !== 'unverified' ? label(t.tests.statuses, task.result) :
       task.status === 'succeeded' ? t.tests.unverified : label(s.taskStatus, task.status);
     const exit = task.exit === null ? null : t.tests.commandExit(task.exit);
@@ -191,6 +203,8 @@ export function TestRunOverview({ results, id }: { results: NonNullable<Analysis
   });
   return <details id={id} className="report-reading-records report-test-results" data-test-status={results.status} aria-label={t.tests.heading}>
     <summary>{testResultSummary(results)}
+      {total > 0 && <small className="report-test-reason">{t.tests.parts(total, counted)}
+        {counted > 0 && ' · ' + t.tests.caseCounts(passed, failed, skipped)}</small>}
       {reason && <small className="report-test-reason">{explainReason(reason)}</small>}
     </summary>
     <Table head={[t.tests.test, t.tests.declaration, s.col.status]} rows={rows} />

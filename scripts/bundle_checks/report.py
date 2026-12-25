@@ -43,6 +43,10 @@ def check_go_test_failure_contracts(validators: dict, base: dict) -> int:
     sidecar = json_file(ROOT / "examples/go-test-failures.json")
     check_sidecar = validators["go-test-failures.schema.json"].validate
     check_sidecar(sidecar)
+    for key in ("test.go.p01", "test.go.m02.p08"):
+        check_sidecar(sidecar | {"task_key": key})
+    for key in ("test.go.p00", "test.go.p09", "test.go.p01.m01", "test.python.p01"):
+        expect_invalid("invalid Go package group " + key, check_sidecar, sidecar | {"task_key": key})
     failure = sidecar["failures"][0]
     for key, value in (("test", "TestAnswer/child"), ("path", "../answer_test.go"), ("line", 0), ("byte_end", 8388609)):
         expect_invalid("invalid Go test sidecar " + key, check_sidecar, sidecar | {"failures": [failure | {key: value}]})
@@ -74,6 +78,11 @@ def check_go_test_failure_contracts(validators: dict, base: dict) -> int:
                                 "decoder": media + ";schema_version=0.1"})
     check_report_schema = validators["report.schema.json"].validate
     check_report_schema(report)
+    grouped = copy.deepcopy(report)
+    group = "test.go.m02.p03"
+    grouped["tasks"][-1]["key"] = grouped["executions"][-1]["task_key"] = grouped["artifacts"][-1]["task_key"] = group
+    grouped["executions"][-1]["id"] = group + "/test.run"
+    check_report_schema(grouped)
     for key, value in (("exit_code", 0), ("stdout_truncated", True), ("name", "test.isolation"), ("task_key", "test.python")):
         bad = copy.deepcopy(report)
         bad["executions"][-1][key] = value
@@ -88,7 +97,7 @@ def check_go_test_failure_contracts(validators: dict, base: dict) -> int:
     check_report_schema(bad)
     bad["export"]["include_code"] = True
     expect_invalid("code-inclusive Go test failure has no name", check_report_schema, bad)
-    return 11
+    return 15
 
 
 def check_document_excerpt_contracts(validators: dict, base: dict) -> int:

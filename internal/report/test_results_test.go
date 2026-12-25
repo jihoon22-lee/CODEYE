@@ -8,6 +8,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/resultdoc"
 )
 
 func TestWithTestsReportRequiresAcceptedExecution(t *testing.T) {
@@ -83,5 +84,41 @@ func TestWithTestsReportRequiresAcceptedExecution(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSplitTestTotalsKeepPartialAndFailureDistinct(t *testing.T) {
+	r := Report{}
+	r.Inputs.Profile = domain.ProfileWithTests
+	r.Coverage.TestStatus = TestPartial
+	r.Tasks = []Task{
+		{Key: "test.go.p01", Status: "succeeded"},
+		{Key: "test.go.p02", Status: "timed_out", Reason: new("timeout")},
+		{Key: "test.go.p03", Status: "succeeded"},
+	}
+	for _, k := range []string{"test.go.p01", "test.go.p03"} {
+		r.Executions = append(r.Executions, Execution{TaskKey: k, Name: "test.run", Status: "exited", Cleanup: "confirmed", ExitCode: new(0), Cwd: ".",
+			Argv:      []string{"go", "test", "-json", "-race", "./books/..."},
+			TestCases: &TestCaseResults{Runner: "go", Counts: resultdoc.Counts{Passed: 3, Skipped: 1}}})
+	}
+	if got := overallTestStatus(r.Tasks, testExecutions(r.Executions)); got != TestPartial {
+		t.Fatal(got)
+	}
+	part := secView{view: view{L: Korean, R: r}}.TestRunPart()
+	if !strings.Contains(part.Fold, "Go 테스트 3묶음 중 집계 2 · 미집계 1 · 통과 6 · 실패 0 · 건너뜀 2") || len(part.Table.Rows) != 3 {
+		t.Fatalf("partial: %v", part)
+	}
+	r.Tasks[2].Status = "failed"
+	r.Executions[1].TestCases.Counts.Failed = 1
+	r.Coverage.TestStatus = overallTestStatus(r.Tasks, testExecutions(r.Executions))
+	part = secView{view: view{L: Korean, R: r}}.TestRunPart()
+	if r.Coverage.TestStatus != TestFailed || !strings.Contains(part.Fold, "미집계 1 · 통과 6 · 실패 1 · 건너뜀 2") {
+		t.Fatalf("failed: %s", part.Fold)
+	}
+	if got := goTestTargets([]string{"unshare", "go", "test", "-json", "-run", "Ignore", "./alpha/...", "./beta"}); got != "./alpha/... ./beta" {
+		t.Errorf("targets %q", got)
+	}
+	if got := goTestTargets([]string{"./../outside"}); got != "" {
+		t.Fatal(got)
 	}
 }

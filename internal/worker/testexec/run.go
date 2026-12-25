@@ -76,7 +76,7 @@ func (h *Handler) Plan(ctx context.Context, job analysis.Job) ([]analysis.TaskSp
 	if err != nil {
 		return nil, err
 	}
-	p, err := plans(job)
+	p, err := selectedPlans(job, h.tools.GoTestRun == "")
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +100,13 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, spec analysis.TaskS
 	if _, reason := analysis.ModuleOmission(spec.Key); !job.AllowRepositoryCode && reason == "" {
 		return unsupported(pack.RepositoryCodeReason(job))
 	}
-	list, err := plans(job)
+	var list []testPlan
+	var err error
+	if spec.Key == goKey || strings.HasPrefix(spec.Key, goKey+".") {
+		list, err = goPlans(job, govet.IncludedFiles(job.Snapshot.Manifest), h.tools.GoTestRun == "")
+	} else {
+		list, err = selectedPlans(job, h.tools.GoTestRun == "")
+	}
 	if err != nil {
 		return pack.Failed(analysis.ReasonHandlerError)
 	}

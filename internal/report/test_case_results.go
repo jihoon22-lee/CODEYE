@@ -19,10 +19,14 @@ type TestCaseResults struct {
 
 const testResultDecoder = resultdoc.MediaType + ";schema_version=0.1"
 
-func (in Input) testCases(task *taskState, e Execution, arts map[string]ArtifactRef, sources *SourceIndex) (*TestCaseResults, string) {
+func (in Input) testCases(task *taskState, e Execution, arts map[string]ArtifactRef, sources *SourceIndex, tests *goTests) (*TestCaseResults, string) {
+	if task.manifest == nil {
+		return nil, ""
+	}
+	run := uniqueTestRun(task.manifest.Executions)
 	if !RunsTests(in.Run.Profile) || in.Attempt.Cleanup != "confirmed" || task.facts.Stage != string(domain.StageTest) ||
 		!testTaskKey(e.TaskKey) || e.Name != "test.run" || !confirmedTestExit(e) || e.StdoutTruncated || e.StderrTruncated ||
-		task.facts.Status != string(task.manifest.Status) || uniqueTestRun(task.manifest.Executions) == nil {
+		task.facts.Status != string(task.manifest.Status) || run == nil {
 		return nil, ""
 	}
 	var sidecar ArtifactRef
@@ -43,12 +47,22 @@ func (in Input) testCases(task *taskState, e Execution, arts map[string]Artifact
 	if !matchesTestArtifact(sidecar, raw) || out.Role != analysis.RoleStdout || errout.Role != analysis.RoleStderr {
 		return nil, ""
 	}
+	lookup := func(path string) bool { _, found := sources.Lookup(path); return found }
+	split := splitGoTest(e.TaskKey)
+	if split {
+		plan, ok := tests.selection(e.TaskKey, run.Command)
+		if !ok {
+			return nil, ""
+		}
+		allowed := tests.locations(plan)
+		lookup = func(path string) bool { _, found := allowed[path]; return found }
+	}
 	doc, err := resultdoc.Decode(raw, resultdoc.Expect{
 		RunID: in.Run.ID, AttemptID: in.Attempt.ID, Snapshot: in.Snapshot.ManifestDigest, TaskKey: e.TaskKey,
 		StdoutSHA256: out.SHA256, StderrSHA256: errout.SHA256,
-		Lookup: func(path string) bool { _, found := sources.Lookup(path); return found },
+		Lookup: lookup,
 	})
-	if err != nil {
+	if err != nil || split && doc.Runner != "go" {
 		return nil, ""
 	}
 	return &TestCaseResults{Runner: doc.Runner, Counts: doc.Counts, Cases: doc.Cases}, sidecar.ID

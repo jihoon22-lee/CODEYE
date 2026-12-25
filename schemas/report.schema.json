@@ -582,7 +582,7 @@
       },
       "if": {"required": ["go_test_failures"]},
       "then": {"properties": {
-        "task_key": {"pattern": "^test\\.go(?:\\.m[0-9]{2,})?$"}, "name": {"const": "test.run"},
+        "task_key": {"pattern": "^test\\.go(?:\\.m[0-9]{2,})?(?:\\.p0[1-8])?$"}, "name": {"const": "test.run"},
         "status": {"const": "exited"}, "cleanup": {"const": "confirmed"}, "exit_code": {"type": "integer", "minimum": 1},
         "started_at": {"type": "string"}, "ended_at": {"type": "string"}, "stdout_artifact_id": {"type": "string", "minLength": 1},
         "stdout_truncated": {"const": false}, "stderr_truncated": {"const": false}
@@ -895,9 +895,9 @@
          "builder": {"properties": {"version": {"pattern": "^(1[89]|[2-9][0-9]|[1-9][0-9]{2,})$"}}},
          "inputs": {"required": ["profile"], "properties": {"profile": {"enum": ["with-tests", "stages"]}}},
          "coverage": {"properties": {"test_status": {"const": "failed"}}},
-         "tasks": {"contains": {"required": ["key"], "properties": {"key": {"pattern": "^test\\.go(?:\\.m[0-9]{2,})?$"}, "status": {"const": "failed"}, "reason": {"enum": ["test_command_failed", "test_dependencies_unavailable"]}}}},
+         "tasks": {"contains": {"required": ["key"], "properties": {"key": {"pattern": "^test\\.go(?:\\.m[0-9]{2,})?(?:\\.p0[1-8])?$"}, "status": {"const": "failed"}, "reason": {"enum": ["test_command_failed", "test_dependencies_unavailable"]}}}},
          "attempt": {"properties": {"cleanup_state": {"const": "confirmed"}}},
-         "artifacts": {"contains": {"required": ["decoder", "task_key"], "properties": {"decoder": {"const": "application/vnd.codeye.go-test-failures+json;schema_version=0.1"}, "role": {"const": "other"}, "media_type": {"const": "application/vnd.codeye.go-test-failures+json"}, "task_key": {"pattern": "^test\\.go(?:\\.m[0-9]{2,})?$"}}}}
+         "artifacts": {"contains": {"required": ["decoder", "task_key"], "properties": {"decoder": {"const": "application/vnd.codeye.go-test-failures+json;schema_version=0.1"}, "role": {"const": "other"}, "media_type": {"const": "application/vnd.codeye.go-test-failures+json"}, "task_key": {"pattern": "^test\\.go(?:\\.m[0-9]{2,})?(?:\\.p0[1-8])?$"}}}}
        },
        "if": {"properties": {"export": {"properties": {"include_code": {"const": true}}}}},
        "then": {"properties": {"executions": {"items": {"properties": {"go_test_failures": {"items": {"required": ["name"]}}}}}}},

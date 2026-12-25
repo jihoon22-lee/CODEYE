@@ -9,22 +9,56 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/resultdoc"
 )
 
-func TestCaseResultsRequireMatchingExecutionAndHideNames(t *testing.T) {
-	f := newTestFailureFixture(t)
+func caseFixture(t *testing.T, key string) (*testFailureFixture, *resultdoc.Document) {
+	t.Helper()
+	f := goTestFailureForTask(t, key)
 	errout := ArtifactRef{ID: domain.NewID(), Role: analysis.RoleStderr, MediaType: "text/plain", RunID: f.in.Run.ID, AttemptID: f.in.Attempt.ID, SHA256: domain.Digest(nil)}
 	f.in.Artifacts = append(f.in.Artifacts, errout)
 	f.manifest.Tasks[0].Executions[1].StderrArtifactID = &errout.ID
-	doc := resultdoc.Document{SchemaVersion: resultdoc.Version, RunID: f.in.Run.ID, AttemptID: f.in.Attempt.ID, Snapshot: f.in.Snapshot.ManifestDigest, TaskKey: "test.go", Runner: "go",
+	doc := resultdoc.Document{SchemaVersion: resultdoc.Version, RunID: f.in.Run.ID, AttemptID: f.in.Attempt.ID, Snapshot: f.in.Snapshot.ManifestDigest, TaskKey: key, Runner: "go",
 		StdoutSHA256: f.log.SHA256, StderrSHA256: errout.SHA256, Counts: resultdoc.Counts{Failed: 1}, Cases: []resultdoc.Case{{Name: "TestDistinctCase", Path: testFailureFixturePath, Line: 3, Status: resultdoc.Failed}}}
-	setSidecar := func() {
-		raw := canonical(t, doc)
-		data := ArtifactRef{ID: domain.NewID(), RunID: doc.RunID, AttemptID: doc.AttemptID, Role: "other", MediaType: resultdoc.MediaType, SHA256: domain.Digest(raw), SizeBytes: int64(len(raw))}
-		f.in.Artifacts = append(f.in.Artifacts, data)
-		f.in.Bodies[data.ID] = raw
-		f.manifest.Tasks[0].Artifacts = []analysis.ManifestArtifact{{ArtifactID: data.ID, Role: data.Role, MediaType: data.MediaType, SHA256: data.SHA256, SizeBytes: data.SizeBytes}}
-		f.setManifest(t, f.manifest)
+	return f, &doc
+}
+
+func (f *testFailureFixture) bindCases(t *testing.T, doc *resultdoc.Document) {
+	t.Helper()
+	raw := canonical(t, doc)
+	data := ArtifactRef{ID: domain.NewID(), RunID: doc.RunID, AttemptID: doc.AttemptID, Role: "other", MediaType: resultdoc.MediaType, SHA256: domain.Digest(raw), SizeBytes: int64(len(raw))}
+	f.in.Artifacts = append(f.in.Artifacts, data)
+	f.in.Bodies[data.ID] = raw
+	f.manifest.Tasks[0].Artifacts = []analysis.ManifestArtifact{{ArtifactID: data.ID, Role: data.Role, MediaType: data.MediaType, SHA256: data.SHA256, SizeBytes: data.SizeBytes}}
+	f.setManifest(t, f.manifest)
+}
+
+func TestSplitCaseDocumentsMatchTheirExecution(t *testing.T) {
+	const key = "test.go.p04"
+	for _, tc := range []struct {
+		label, pattern, path, runner string
+		accepted                     bool
+	}{
+		{"matches", "./pkg/...", testFailureFixturePath, "go", true},
+		{"wrong file", "./pkg/...", "elsewhere/out_test.go", "go", false},
+		{"wrong selection", "./...", testFailureFixturePath, "go", false},
+		{"wrong runner", "./pkg/...", testFailureFixturePath, "pytest", false},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			f, doc := caseFixture(t, key)
+			cmd := &f.manifest.Tasks[0].Executions[1].Command
+			cmd.Argv = append(cmd.Argv[:4], "-vet=off", "-count=1", "-timeout=9m", tc.pattern)
+			doc.Cases[0].Path, doc.Runner = tc.path, tc.runner
+			f.bindCases(t, doc)
+			r := build(t, f.in, DefaultRegistry())
+			got := testExecutions(r.Executions)[key].TestCases
+			if (got != nil) != tc.accepted || r.Coverage.TestStatus != TestFailed {
+				t.Fatalf("cases %+v, status %s", got, r.Coverage.TestStatus)
+			}
+		})
 	}
-	setSidecar()
+}
+
+func TestCaseResultsRequireMatchingExecutionAndHideNames(t *testing.T) {
+	f, doc := caseFixture(t, "test.go")
+	f.bindCases(t, doc)
 	report, err := Build(f.in, DefaultRegistry())
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +76,7 @@ func TestCaseResultsRequireMatchingExecutionAndHideNames(t *testing.T) {
 		t.Fatal("redaction mutated stored report")
 	}
 	doc.StderrSHA256 = domain.Digest([]byte("unrelated stream"))
-	setSidecar()
+	f.bindCases(t, doc)
 	rejected, err := Build(f.in, DefaultRegistry())
 	if err != nil || testExecutions(rejected.Executions)["test.go"].TestCases != nil {
 		t.Fatalf("mismatched stream accepted: %v", err)

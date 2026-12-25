@@ -25,7 +25,7 @@ const (
 var (
 	invalid    = errors.New("invalid Go test failure evidence")
 	hex64      = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	goTaskKey  = regexp.MustCompile(`^test\.go(?:\.m[0-9]{2,})?$`)
+	goTaskKey  = regexp.MustCompile(`^test\.go(?:\.m[0-9]{2,})?(?:\.p0[1-8])?$`)
 	importPath = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~+/-]{0,511}$`)
 )
 
