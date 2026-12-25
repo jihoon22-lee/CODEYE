@@ -1261,6 +1261,8 @@ codeye restore --config "$HOME/.config/codeye/restored.json" --from /mnt/backup/
 
 ## 장애 대응 runbook
 
+**워커가 비어 있는데 배정이 늦을 때**. `logs/agent.log`에 `admission_pressure`가 있으면 마지막 `mode`와 그 상태로 바뀔 때의 예산 `cpu_cores`를 확인한다. `paced`의 예산은 실행 중인 작업 수에 따라 바뀔 수 있다. `paced`에서는 배정 속도를 낮추고 `single`에서는 진행 중인 작업이 모두 끝나야 새 배정을 받는다. 자원 대기가 줄면 자동으로 풀리며 상태가 바뀔 때만 로그를 남긴다. 다른 프로그램도 같은 머신의 대기에 영향을 준다. [배정 기준](EXECUTION.md#대기-시간에-따른-배정-조절)을 확인하고 필요하면 함께 실행하는 작업 수를 줄인다.
+
 **워커가 준비되지 않을 때**([A278](decisions/execution.md#소스와-실행)). `logs/agent.log`에서 `worker_start_failed`·`capability_probe_failed`의 `worker_id`, `reason`, `startup_ms`를 본다. `startup_ms`는 준비 시도부터 결과를 반환하기까지의 밀리초이며 실패 뒤 종료를 기다린 시간도 포함한다. 성공은 `worker_ready`·`capability_probe`에 같은 단위로 남는다.
 
 | 사유 | 확인할 곳 |

@@ -103,8 +103,9 @@ func (ag *Agent) untilAnswered(att *activeAttempt, fn func() error) error {
 	}
 }
 
-// claimIdle starts a claim for each idle, controller-registered worker that
-// advertised at least one handler. A worker without handlers never claims.
+// claimIdle asks for work only for registered idle workers with handlers.
+// Under pressure limit new claims before they contend with renewals, but
+// allow retrieval of an outstanding receipt even at zero spare capacity.
 func (ag *Agent) claimIdle() {
 	ag.mu.Lock()
 	defer ag.mu.Unlock()
@@ -115,10 +116,16 @@ func (ag *Agent) claimIdle() {
 		if w.state != nodeproto.WorkerIdle || w.att != nil || w.claimInFlight || w.draining || !w.registered || len(w.handlers) == 0 {
 			continue
 		}
+		resuming := w.claimKey != ""
+		if !resuming && ag.pressure != normalLoad {
+			if ag.freshClaims == 0 {
+				continue
+			}
+			ag.freshClaims--
+		}
 		w.registered = false // one claim per idle report; re-armed by the next heartbeat
 		w.claimInFlight = true
 		ag.claiming++
-		resuming := w.claimKey != ""
 		if !resuming {
 			// A key without a definitive answer is reused, so a claim that
 			// committed but whose response was lost is replayed, not leaked.

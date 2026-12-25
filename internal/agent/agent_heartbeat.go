@@ -162,6 +162,11 @@ func (ag *Agent) capabilities() []string {
 }
 
 func (ag *Agent) heartbeat(ctx context.Context) error {
+	return ag.heartbeatWithPressure(ctx, hostPressure())
+}
+
+func (ag *Agent) heartbeatWithPressure(ctx context.Context, pressure admissionPressure) error {
+	active := 0
 	ag.mu.Lock()
 	observed := make([]nodeproto.ObservedWorker, 0, len(ag.workers))
 	reportedIdle := map[string]bool{}
@@ -172,6 +177,7 @@ func (ag *Agent) heartbeat(ctx context.Context) error {
 		}
 		ow := nodeproto.ObservedWorker{ID: w.id, State: state}
 		if w.att != nil {
+			active++
 			id := w.att.lease.AttemptID
 			ow.AttemptID = &id
 			ow.State = nodeproto.WorkerBusy
@@ -193,7 +199,8 @@ func (ag *Agent) heartbeat(ctx context.Context) error {
 	})
 	sort.Slice(reports, func(a, b int) bool { return reports[a].AttemptID < reports[b].AttemptID })
 	mem, disk := hostCapacity(ag.cfg.StateDir)
-	req := nodeproto.NodeHeartbeatRequest{ProtocolVersion: nodeproto.ProtocolVersion, ObservedWorkers: observed, Capacity: nodeproto.Capacity{CPUCores: float64(runtime.NumCPU()), MemoryAvailableBytes: mem, DiskAvailableBytes: disk}, Capabilities: ag.capabilities(), LastCommandSequence: last, CleanupReports: reports}
+	budget := pressure.budget(runtime.NumCPU(), active)
+	req := nodeproto.NodeHeartbeatRequest{ProtocolVersion: nodeproto.ProtocolVersion, ObservedWorkers: observed, Capacity: nodeproto.Capacity{CPUCores: float64(budget), MemoryAvailableBytes: mem, DiskAvailableBytes: disk}, Capabilities: ag.capabilities(), LastCommandSequence: last, CleanupReports: reports}
 	if req.CleanupReports == nil {
 		req.CleanupReports = []nodeproto.CleanupReport{}
 	}
@@ -218,6 +225,10 @@ func (ag *Agent) heartbeat(ctx context.Context) error {
 		return err
 	}
 	ag.mu.Lock()
+	previous := ag.pressure
+	ag.pressure = pressure
+	// A claim still awaiting its receipt may already own a reservation.
+	ag.freshClaims = max(0, budget-active-ag.claiming)
 	for _, w := range ag.workers {
 		if reportedIdle[w.id] && w.state == nodeproto.WorkerIdle && w.att == nil && !w.claimInFlight {
 			// The controller now knows this worker idle and may lease to it. A
@@ -225,10 +236,15 @@ func (ag *Agent) heartbeat(ctx context.Context) error {
 			w.registered = true
 		}
 	}
-	ag.mu.Unlock()
-	ag.mu.Lock()
 	ag.recoveryAnswers.sent(req.OperatorRecoveryResults)
 	ag.mu.Unlock()
+	if previous != pressure {
+		mode := string(pressure)
+		if pressure == normalLoad {
+			mode = "normal"
+		}
+		ag.log("info", "admission_pressure", "mode", mode, "cpu_cores", fmt.Sprint(budget))
+	}
 	// The controller has the acknowledgements: the journal may now forget a
 	// closed attempt whose working copy is gone (compaction). A record that
 	// cannot be written is logged and tried again at the next heartbeat.

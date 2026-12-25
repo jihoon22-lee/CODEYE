@@ -567,3 +567,72 @@ func TestDemandWaitsForArtifactQuota(t *testing.T) {
 		t.Fatalf("after quota released: %+v", got)
 	}
 }
+
+// A smaller admission budget must hold additional work without fencing or
+// dropping attempts that are already running.
+func TestPressureLeavesExistingLeasesAndCancellationLive(t *testing.T) {
+	e := newNodeEnv(t)
+	e.projectLimit(3)
+	n := e.enroll("node", e.root.ID)
+	e.idle(n)
+	first := e.enqueue("first", fullRun)
+	next := e.enqueue("second", fullRun)
+	claim := e.claimOK(n, n.workers[0], "first-claim")
+	if first.ID != claim.Lease.RunID {
+		t.Fatal("first run not claimed")
+	}
+	in := hb(n.workers[1:], "idle", capable(e.root.ID))
+	in.ObservedWorkers = append(in.ObservedWorkers, nodeproto.ObservedWorker{ID: n.workers[0], State: nodeproto.WorkerBusy, AttemptID: &claim.Lease.AttemptID})
+	in.Capacity.CPUCores = 1
+	e.beat(n, in)
+	e.noClaim(n, n.workers[1], "pressure")
+	if got := e.claimOK(n, n.workers[0], "first-claim"); got.Lease.AttemptID != claim.Lease.AttemptID {
+		t.Fatal("pressure lost a receipt")
+	}
+	o := owner(n, claim)
+	if ack, err := e.s.RenewAttempt(e.ctx, n.id, o); err != nil || ack.CancelRequested {
+		t.Fatalf("renew: %+v %v", ack, err)
+	}
+	if _, _, err := e.s.CancelRun(e.ctx, e.user, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ack, err := e.s.RenewAttempt(e.ctx, n.id, o); err != nil || !ack.CancelRequested {
+		t.Fatalf("cancel: %+v %v", ack, err)
+	}
+	if _, err := e.s.CompleteAttempt(e.ctx, n.id, o, Completion{Outcome: nodeproto.OutcomeCancelled, Cleanup: nodeproto.CleanupConfirmed}); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(n)
+	again := e.claimOK(n, n.workers[1], "after")
+	if again.Lease.RunID != next.ID {
+		t.Fatal("queued run not resumed")
+	}
+	e.finish(n, again)
+	if e.count("SELECT count(*) FROM capacity_reservations WHERE released_at IS NULL") != 0 {
+		t.Fatal("leaked reservation")
+	}
+}
+
+func TestPressureBudgetLimitsWorkerStarts(t *testing.T) {
+	e := newNodeEnv(t)
+	e.projectLimit(3)
+	e.policy(PoolPolicyUpdate{MinWorkers: intp(0), MaxWorkers: intp(3), ScaleUpCooldownSeconds: intp(0)})
+	n := e.enroll("node", e.root.ID)
+	in := hb(nil, "", capable(e.root.ID))
+	in.WorkerScaling, in.MaxWorkers = nodeproto.ScalingController, 3
+	in.Capacity.CPUCores = 1
+	e.beat(n, in)
+	e.enqueue("first", fullRun)
+	e.enqueue("second", fullRun)
+	if starts := kinds(e.reconcile().Actions)[nodeproto.CommandStartWorker]; len(starts) != 1 {
+		t.Fatalf("pressure started %d workers", len(starts))
+	}
+	if actions := e.reconcile().Actions; len(actions) != 0 {
+		t.Fatalf("duplicate start: %v", actions)
+	}
+	in.Capacity.CPUCores = 3
+	e.beat(n, in)
+	if starts := kinds(e.reconcile().Actions)[nodeproto.CommandStartWorker]; len(starts) != 1 {
+		t.Fatalf("recovery started %d additional workers", len(starts))
+	}
+}

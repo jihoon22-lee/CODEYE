@@ -2346,7 +2346,8 @@ paths:
                   additionalProperties: false
                   required: [cpu_cores, memory_available_bytes, disk_available_bytes]
                   description: >-
-                    cpu_cores는 정책 예산(활성 예약 합을 뺀다). memory/disk는 OS 관측 여유이며 마지막 heartbeat 이후
+                    cpu_cores는 정책 예산(활성 예약 합을 뺀다). Linux 노드는 CPU·메모리 대기가 지속될 때 예산을 낮출 수 있다.
+                    memory/disk는 OS 관측 여유이며 마지막 heartbeat 이후
                     생긴 예약만 뺀다(이중 계산 없음).
                   properties:
                     cpu_cores: {type: number, minimum: 0, maximum: 4096}

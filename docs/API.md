@@ -1093,7 +1093,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | 경로 | 요약 |
 |---|---|
 | `POST /nodes/enroll` | 운영자 CLI가 발급한 만료·1회용·철회 가능 등록 토큰(pool·승인 source root에 묶임)으로 등록하고 `node_secret`을 한 번 받는다. 서버는 hash만 저장한다. `protocol_version`은 서버가 지원하는 값(현재 `0.1`)과 정확히 같아야 하며, 다르면 422 `PROTOCOL_UNSUPPORTED`이고 작업을 주지 않는다. |
-| `POST /nodes/{id}/heartbeat` | 관측한 워커·능력·용량과 `last_command_sequence`를 보고하고 그 cursor 이후 명령을 받는다. |
+| `POST /nodes/{id}/heartbeat` | 관측한 워커·능력·용량과 `last_command_sequence`를 보고하고 그 cursor 이후 명령을 받는다. `capacity.cpu_cores`는 [대기 시간에 따라 줄일 수 있는 배정 예산](EXECUTION.md#대기-시간에-따른-배정-조절)이다. |
 | `POST /nodes/{id}/claims` | idle 워커 ID와 `Idempotency-Key`로 작업을 요청한다. 응답은 `{lease, job}`이다. 같은 키의 응답은 최초 배정이므로 다시 받았을 때는 실행 전 attempt heartbeat로 아직 소유하는지 확인한다. |
 | `POST /attempts/{id}/heartbeat` | node·worker·epoch로 lease를 연장하고 취소 요청 여부를 받는다. |
 | `POST /attempts/{id}/events` | `client_event_id`로 멱등. `snapshot_fixed`, `task_created`(선택 `stage`·`weight`), `task_status`(선택 `record_status`), `task_progress`(단계의 지금 대화 번호와 전체 수), `run_advance`, `inputs_identified`(소스 확보 뒤 `snapshot_fixed` 전에 attempt마다 한 번 보내는 분석 입력 digest. 응답의 `inputs_decision`이 `skip`이면 `basis_run_id`가 있고 워커는 결과 `skipped`로 끝낸다. [입력이 같은 예약 실행의 생략](EXECUTION.md#입력이-같은-예약-실행의-생략)). 응답에 run 이벤트 순번과 version이 있다. |
