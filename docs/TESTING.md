@@ -173,6 +173,7 @@ go test ./...
 | `CODEYE_TEST_CPPCHECK`, `CODEYE_TEST_CLANG_TIDY` | C/C++ 팩 |
 | `CODEYE_TEST_RUFF`, `CODEYE_TEST_MYPY`, `CODEYE_TEST_PYRIGHT`, `CODEYE_TEST_BANDIT` | Python 팩 |
 | `CODEYE_TEST_NODE`, `CODEYE_TEST_ESLINT`, `CODEYE_TEST_TSC` | 공유 node toolchain probe, JS/TS 팩, pyright·jscpd |
+| `CODEYE_TEST_JS_MODULES`, `CODEYE_TEST_CHROME` | Jest·Vitest·Playwright를 설치한 `node_modules`의 절대 경로다. Node와 npm은 PATH에서 찾는다. Chromium 실행 파일도 지정하면 Playwright가 격리된 loopback에서 연 시험 페이지를 실제로 읽는다(TC-279·1492). |
 | `CODEYE_TEST_CARGO`, `CODEYE_TEST_CLIPPY`, `CODEYE_TEST_TOOLPATH` | Rust 팩(`CODEYE_TEST_TOOLPATH`에 링커 `cc`) |
 | `CODEYE_TEST_JAVA`, `CODEYE_TEST_PMD`, `CODEYE_TEST_SPOTBUGS` | 설치한 Java 실행 파일과 분석기 JAR의 절대 경로(TC-277) |
 | `CODEYE_TEST_JAVA_EXTERNAL_JAR` | 실제 Commons Lang 3.17.0 JAR로 Maven·Gradle 정적 클래스패스 연동 시험(TC-277) |

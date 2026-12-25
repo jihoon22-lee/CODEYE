@@ -78,7 +78,7 @@ JS/TS·Python·Rust·Java·CMake에서 모듈이나 빌드 루트 전체가 필�
   - 재시작 복구가 이전 워커의 프로세스가 하나도 남지 않았음을 확인한 때에만 새 워커를 띄우기 전에 `t/` 아래를 모두 지운다.
   - 확인한 때란 journal이 온전하고, 실행 중으로 남은 워커를 끝냈음을 확인했고, 끝나지 않은 attempt와 끝난 attempt의 정리가 모두 확인되었거나 운영자가 확인한 때다.
   - 하나라도 불확실하면 남기고 로그에 `recovery_test_temp_kept`를 쓴다. 그 뒤의 재시작 복구가 다시 확인해 지운다.
-- 테스트가 받는 `TMPDIR`은 에이전트 상태 디렉터리(설치에서는 `<state_dir>/agent`, 심볼릭 링크를 푼 경로)보다 최대 23바이트 길다. 107바이트에서 그 길이를 뺀 만큼이 테스트가 temp 아래에 만드는 소켓 경로의 몫이다. 상태 디렉터리가 깊어 몫이 모자라면 그 테스트는 프로젝트의 실패처럼 `test_command_failed`로 남고 출력에 `AF_UNIX path too long`이 보인다.
+- 테스트가 받는 `TMPDIR`은 에이전트 상태 디렉터리(설치에서는 `<state_dir>/agent`, 심볼릭 링크를 푼 경로)보다 최대 23바이트 길다. 107바이트에서 그 길이를 뺀 만큼이 테스트가 temp 아래에 만드는 소켓 경로의 몫이다. 상태 디렉터리가 깊어 몫이 모자라면 그 테스트는 프로젝트의 실패처럼 `test_command_failed`로 남고 출력에 `AF_UNIX path too long`이 보인다. Chromium이 `SingletonSocket`을 만들 때는 `Socket path too long`으로 나타날 수 있다. 이 경우 심볼릭 링크를 푼 에이전트 상태 디렉터리의 길이와 소켓 이름에 필요한 길이를 바이트 단위로 확인한다. 노드를 새로 구성할 때는 상태 디렉터리를 짧은 경로에 둔다.
 - 실패한 테스트 명령의 출력이 노드에 없는 것을 도구 자신의 문구로 말하면 사유를 바꾼다. 상태는 `failed` 그대로다. 결과가 없는 `go test`의 `go: … requires go >= X (running go Y; GOTOOLCHAIN=local)`는 `toolchain_unavailable`, 통과한 테스트가 없는 Playwright의 `browserType.launch: Executable doesn't exist at …/ms-playwright/…`는 `test_tool_unavailable`이다.
 - 파일과 파일 경로의 UNIX 소켓은 여전히 실행 계정 권한 범위에서 접근 가능하므로 신뢰한 소스에만 실행을 허용한다.
 - 실행 환경에 브라우저·데이터베이스·외부 서비스 등 별도 테스트 구성요소를 설치하거나 시작하는 기능은 제공 범위 밖이다.

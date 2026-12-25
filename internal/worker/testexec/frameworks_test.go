@@ -293,7 +293,12 @@ func TestNpmFrameworkReporters(t *testing.T) {
 		t.Skip("set CODEYE_TEST_JS_MODULES to the npm node_modules with Jest, Vitest and Playwright installed")
 	}
 	node, npm := availableTool(t, "node"), availableTool(t, "npm")
-	cfg := Config{Node: node, Npm: npm, ToolPath: joinPath([]string{filepath.Join(modules, ".bin")}, filepath.SplitList(os.Getenv("PATH")))}
+	// Chromium creates its SingletonSocket below TMPDIR. Use the same
+	// per-worker temp arrangement as the agent for all three runners.
+	cfg := Config{
+		Node: node, Npm: npm, TempRoot: workerTempForTest(t),
+		ToolPath: joinPath([]string{filepath.Join(modules, ".bin")}, filepath.SplitList(os.Getenv("PATH"))),
+	}
 	for _, framework := range []struct{ name, script, body string }{
 		{"jest", "jest --runInBand", "test('confirmed', () => expect(2).toBe(2));\n"},
 		{"vitest", "vitest run --globals", "test('confirmed', () => expect(2).toBe(2));\n"},
