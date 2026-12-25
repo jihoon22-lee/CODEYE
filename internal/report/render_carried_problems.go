@@ -113,7 +113,7 @@ func (p analysisPage) fixedTable(ids []string) *secTable {
 // earlierNotes are the lines of a problem an earlier analysis found: which one
 // and when, what became of it, and the analysis its verdict is of where this
 // one did not argue it again.
-func earlierNotes(l Locale, f Finding) []secItem {
+func earlierNotes(l Locale, f Finding, includeUnsettled bool) []secItem {
 	e := f.Problem.Earlier
 	if e == nil {
 		return nil
@@ -123,7 +123,7 @@ func earlierNotes(l Locale, f Finding) []secItem {
 		{Label: l.Label("analysis.problem.found_at"), Text: minuteOf(e.FoundAt) + " · " + run, Codes: []string{e.FoundRunID}},
 		{Label: l.Label("analysis.earlier"), Text: earlierText(l, f)},
 	}
-	if shownEarlier(f) {
+	if shownEarlier(f) || includeUnsettled && f.Problem.Verdict == VerdictUnconfirmed {
 		if len(e.Commands) > 0 {
 			run = l.Label("analysis.field.command_id") + " " + strings.Join(e.Commands, ", ") + " · " + run
 		}

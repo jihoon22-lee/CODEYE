@@ -114,14 +114,14 @@ func TestCommentsLeaveSeldomProblemsToTheReport(t *testing.T) {
 	}
 	in := Input{ProjectID: project, RunID: runA, Version: 100, Pin: pin(headA, true), Report: &r, PublicOrigin: "https://codeye.example"}
 	body := Render(in)
-	if !strings.Contains(body, "| 에러 | 3건(그중 1개는 드물거나 지금은 생기지 않는다) |") || !strings.Contains(body, "| 문서와 구현 차이 | 1건 |") || strings.Contains(body, limit) || !strings.Contains(body, "3. **[") || strings.Contains(body, "4. **[") {
+	if !strings.Contains(body, "| 에러 | 3건(그중 1개는 드물거나 지금은 생기지 않는다) · 펼쳐 둔 문제 2개 |") || !strings.Contains(body, "| 문서와 구현 차이 | 1건 |") || strings.Contains(body, limit) || !strings.Contains(body, "3. **[") || strings.Contains(body, "4. **[") {
 		t.Errorf("the comment of a folded problem:\n%s", body)
 	}
 
 	// One that nobody could confirm is counted beside the folded one.
 	x.Unconfirmed = 1
 	r.Findings[slices.IndexFunc(r.Findings, func(f report.Finding) bool { return f.ID == x.FindingIDs[1] })].Problem.Verdict = report.VerdictUnconfirmed
-	if body = Render(in); !strings.Contains(body, "| 에러 | 3건(그중 1개는 드물거나 지금은 생기지 않는다) · 확인 못 함 1건 |") {
+	if body = Render(in); !strings.Contains(body, "| 에러 | 3건(그중 1개는 드물거나 지금은 생기지 않는다) · 펼쳐 둔 문제 2개 · 확인 못 함 1건 |") {
 		t.Errorf("with an unconfirmed one:\n%s", body)
 	}
 

@@ -13,7 +13,7 @@ import { IssueBadge, ReportPath, ReportPreview, sourceLocation, type ReportHisto
 import { CommandRefs } from './Commands';
 import { State, stageTitle, useAnalysis, type Tone } from './context';
 import { EarlierNotes, Since } from './Earlier';
-import { nothingLookedAt, stageDid, stageStatus, toolResultsUnread, type DocPromise, type Lines, type LookedAt, type ProblemItem, type StagedAnalysis } from './model';
+import { nothingLookedAt, stageStatus, toolResultsUnread, type DocPromise, type Lines, type LookedAt, type ProblemItem, type StagedAnalysis } from './model';
 
 const p = t.problem;
 const VERDICT_TONES: Record<string, Tone> = { reproduced: 'ok', confirmed_by_code: 'ok', unconfirmed: 'muted', wrong: 'muted', fixed: 'ok' };
@@ -37,12 +37,20 @@ export function Severity({ value }: { value: string }) {
 
 function lookedText(analysis: StagedAnalysis, l: LookedAt): string {
   const status = stageStatus(analysis, l.stage);
-  // Tool results are there or not whether a stage read them.
-  if (l.unit === 'tool_results' && l.total === 0) return t.lookedEmpty(stageTitle(l.stage), label(t.units, l.unit));
-  if (l.unit === 'tool_results' && l.done === 0 && !stageDid(analysis, l.stage)) return t.lookedUnread(stageTitle(l.stage), label(t.units, l.unit), l.total);
-  if (l.done === 0 && (!stageDid(analysis, l.stage) || l.total === 0 && status !== 'done')) return t.lookedNone(stageTitle(l.stage), label(t.stageStatus, status));
+  const stage = stageTitle(l.stage);
   const unit = label(t.units, l.unit);
-  return l.total === 0 ? t.lookedEmpty(stageTitle(l.stage), unit) : t.looked(stageTitle(l.stage), unit, l.done, l.total);
+  if (l.done === 0) {
+    if (l.unit === 'tool_results' && l.total === 0 && (status === 'done' || status === 'not_done')) {
+      return t.lookedNoOutput(stage, unit, status === 'not_done');
+    }
+    if (status === 'not_done') {
+      if (l.unit === 'tool_results' && l.total > 0) return t.lookedUnread(stage, unit, l.total);
+      return t.lookedSkipped(stage);
+    }
+    if (status === 'not_applicable') return t.lookedEmpty(stage, unit);
+    if (l.total === 0) return status === 'done' ? t.lookedEmpty(stage, unit) : t.lookedUnknown(stage, unit);
+  }
+  return t.looked(stage, unit, l.done, l.total);
 }
 // What the stages looked at for an item, one entry per stage: a stage that did not run says so.
 export function LookedAtList({ looked }: { looked: LookedAt[] }) {
@@ -152,6 +160,7 @@ function ProblemBody({ f, opened }: { f: Finding; opened: boolean }) {
   const checklist = x?.checklist ? items.get(x.checklist) : undefined;
   // The promise the problem breaks: named by it, or a promise whose comparison names the problem.
   const promise = x?.item === 'doc_gap' ? (x.promise ? promises.get(x.promise) : undefined) ?? promiseByFinding.get(f.id) : undefined;
+  const previous = x?.earlier?.state === 'not_checked';
   const conditions = f.conditions.map(c => c.statement).filter(Boolean);
   const checks = f.verification.filter(Boolean);
   return <>
@@ -165,7 +174,7 @@ function ProblemBody({ f, opened }: { f: Finding; opened: boolean }) {
       {f.recommendation && <Row name={p.fix}>{f.recommendation}</Row>}
       {checks.length > 0 && <Row name={p.verification}>{checks.length === 1 ? checks[0] : <ul>{checks.map((c, i) => <li key={i}>{c}</li>)}</ul>}</Row>}
       {x?.earlier && <Row name={t.earlier.since}><EarlierNotes f={f} x={x} opened={opened} /></Row>}
-      {(x?.verdictReason || x?.recordedSeverity || x?.recordedItem) && <Row name={p.recheck}>
+      {(x?.verdictReason || x?.recordedSeverity || x?.recordedItem) && <Row name={previous ? t.earlier.reason : p.recheck}>
         {x.verdictReason && <p><Verdict f={f} /> {x.verdictReason}</p>}
         {x.recordedSeverity && <p>{p.severityChanged(label(reportKo.severity, x.recordedSeverity), label(reportKo.severity, f.severity))}</p>}
         {x.recordedItem && <p>{p.movedHere(label(t.items, x.recordedItem))}</p>}
@@ -174,7 +183,7 @@ function ProblemBody({ f, opened }: { f: Finding; opened: boolean }) {
     </dl>
     {promise && <PromisePlaces promise={promise} />}
     <ProblemEvidence f={f} />
-    {x && <p className="an-found-in">{p.foundIn(stageTitle(x.stage))}</p>}
+    {x && <p className="an-found-in">{p.foundIn([x.stage, ...(x.alsoRecorded ?? [])].map(stageTitle).join(' · '))}</p>}
   </>;
 }
 

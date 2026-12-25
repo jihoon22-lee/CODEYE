@@ -278,6 +278,7 @@ func readStages(r *Report, states map[string]*taskState, index map[string]string
 	for _, p := range s.problems {
 		p.f = s.finding(p)
 	}
+	s.combineProblems()
 	return s
 }
 
@@ -299,6 +300,7 @@ const (
 	textStageSeverity         = "단계가 매긴 심각도입니다."
 	textStageSeverityAgain    = "재확인에서 다시 정한 심각도입니다."
 	textStagePlace            = "단계가 적은 위치입니다."
+	textPriorityOrder         = "종합에서 고른 문제가 없어 확인 여부, 심각도와 발생 빈도에 따라 골랐습니다."
 	textStageRecord           = "단계가 남긴 기록입니다."
 	textEarlierRecord         = "지난 분석에서 이어받은 기록입니다."
 	textStageProblemVerify    = "문제에 적힌 조건을 다시 만들어 같은 일이 일어나지 않는지 봅니다."
@@ -307,7 +309,7 @@ const (
 )
 
 func init() {
-	for _, s := range []string{textStageSeverity, textStageSeverityAgain, textStagePlace, textStageRecord, textEarlierRecord, textStageProblemVerify, textStageRecordMissing, textStageRecordUnreadable} {
+	for _, s := range []string{textStageSeverity, textStageSeverityAgain, textStagePlace, textPriorityOrder, textStageRecord, textEarlierRecord, textStageProblemVerify, textStageRecordMissing, textStageRecordUnreadable} {
 		safeTemplates[s] = true
 	}
 }
@@ -461,7 +463,11 @@ func (s *stagesRead) recordEvidence(f *Finding, p *foundProblem) string {
 	} else {
 		pointer = "/result/problems/" + itoa(slices.IndexFunc(rec.list("problems"), func(e entry) bool { return e.str("id") == p.e.str("id") }))
 	}
-	x := Evidence{ID: "ev_" + domain.Digest([]byte(f.ID + "\x00record"))[:24], Kind: "tool", Description: text, ArtifactID: rec.artifactID, TaskExecutionID: rec.execution, JSONPointer: &pointer}
+	key := f.ID + "\x00record"
+	if p.e.str("id") != f.Problem.ID {
+		key += "\x00" + p.e.str("id")
+	}
+	x := Evidence{ID: "ev_" + domain.Digest([]byte(key))[:24], Kind: "tool", Description: text, ArtifactID: rec.artifactID, TaskExecutionID: rec.execution, JSONPointer: &pointer}
 	f.Evidence = append(f.Evidence, x)
 	return x.ID
 }
@@ -567,15 +573,7 @@ func (s *stagesRead) analysis() *Analysis {
 		a.Results.Of(item).Text = texts[item]
 	}
 	a.Results.Implementation.Text, a.Results.NotDone.Text = texts["implementation"], texts["not_done"]
-	first := s.records["summary"].list("priorities")
-	slices.SortStableFunc(first, func(x, y entry) int { return cmp.Compare(number(x["order"]), number(y["order"])) })
-	for _, e := range first {
-		id := "problem_" + e.str("problem_id")
-		if slices.ContainsFunc(ProblemItems, func(item string) bool { return slices.Contains(a.Results.Of(item).FindingIDs, id) }) &&
-			!slices.ContainsFunc(a.Priorities, func(p AnalysisPriority) bool { return p.FindingID == id }) {
-			a.Priorities = append(a.Priorities, AnalysisPriority{FindingID: id, Reason: e.reason()})
-		}
-	}
+	a.Priorities = s.priorities(a)
 	return a
 }
 
@@ -629,7 +627,7 @@ func (s *stagesRead) stage(i int, id string) AnalysisStage {
 				e = s.cleared(e)
 			}
 			if name != "checks" || !s.placed(id, e) {
-				rest = append(rest, e)
+				rest = append(rest, s.relatedProblems(e))
 			}
 		}
 		if name == "checks" && len(rest) == 0 {

@@ -20,6 +20,10 @@ const AnalysisSince = 43
 // of their item.
 const SeldomFoldedSince = 44
 
+// SharedPrioritiesSince is the first builder that joins identical problems
+// across stages and derives the opening and summary from analysis.priorities.
+const SharedPrioritiesSince = 45
+
 // Analysis is the first part of a stages run's report: the thirteen stages,
 // the six result items and the records behind them. Every number is counted
 // from the stages' records; every text is the model's.

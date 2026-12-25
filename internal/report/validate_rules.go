@@ -22,10 +22,11 @@ import (
 // check depends on them and that reading a stored revision does not
 // (docs/DECISIONS.md A107).
 type rules struct {
-	summary    func([]Finding, []Observation) Summary
-	verdict    func(Report) string
-	testStatus func([]Task, map[string]Execution) string
-	pathClass  func(path string) string
+	summary            func([]Finding, []Observation) Summary
+	priorityProjection func(Report, Summary) Summary
+	verdict            func(Report) string
+	testStatus         func([]Task, map[string]Execution) string
+	pathClass          func(path string) string
 	// resultPathClass is the display rule of test and example code
 	// (builder 36 on): a located diagnostic there is graded reference.
 	resultPathClass      func(path string) string
@@ -66,6 +67,7 @@ type rules struct {
 func currentRules() *rules {
 	return &rules{
 		summary:              ComputeSummary,
+		priorityProjection:   Report.withPriorities,
 		verdict:              reportVerdict,
 		testStatus:           overallTestStatus,
 		pathClass:            record.PathClass,

@@ -103,7 +103,7 @@ func validateReport(r Report, x *rules) error {
 		return err
 	}
 	// The area counts are checked with the grades (validGrades).
-	if summary := r.Summary; x.built() && !reflect.DeepEqual(x.summary(r.Findings, r.Observations), func() Summary { summary.Areas = nil; return summary }()) {
+	if summary := r.Summary; x.built() && !reflect.DeepEqual(x.priorityProjection(r, x.summary(r.Findings, r.Observations)), func() Summary { summary.Areas = nil; return summary }()) {
 		return invalidf("summary counts differ from findings/observations")
 	}
 	if err := validPullRequestSection(r, x); err != nil {

@@ -118,9 +118,9 @@ func TestExportsFoldSeldomProblems(t *testing.T) {
 	for _, detail := range []string{DetailSummary, DetailFull} {
 		md := strings.ReplaceAll(string(RenderMarkdownAt(r, "0", Korean, detail)), "\\", "")
 		at := -1
-		for _, want := range []string{"| [보강할 부분](#result-improvement) | 3건 · 드물거나 지금은 생기지 않는 문제 2개 |",
+		for _, want := range []string{"| [보강할 부분](#result-improvement) | 3건 · 펼쳐 둔 문제 1개 · 드물거나 지금은 생기지 않는 문제 2개 |",
 			"### 에러 · 5건 · 확인 못 함 1건\n", "| 발견 | 심각도 | 얼마나 자주 | 재확인 | 위치 |", "](#problem_static-return-loan-undefined-name) | 높음 | 흔히 생김 | 재현함 |",
-			"### 보강할 부분 · 3건 · 드물거나 지금은 생기지 않는 문제 2개\n", "](#" + shown + ") | 낮음 | 가끔 생김 | 코드로 확인함 |",
+			"### 보강할 부분 · 3건 · 펼쳐 둔 문제 1개 · 드물거나 지금은 생기지 않는 문제 2개\n", "](#" + shown + ") | 낮음 | 가끔 생김 | 코드로 확인함 |",
 			"<summary>드물거나 지금은 생기지 않는 문제 2개</summary>", "](#" + rare + ") | 낮음 | 드물게 생김 | 코드로 확인함 |", "](#" + never + ") | 낮음 | 지금은 생기지 않음 | 코드로 확인함 |", "</details>", "### 못 한 것",
 			"## 문제의 근거", `<a id="` + shown + `"></a>`, "- **얼마나 자주** 가끔 생김", "### 추가 확인이 필요한 후보", `<a id="problem_review-import-books-partial-save"></a>`,
 			"<summary>드물거나 지금은 생기지 않는 문제</summary>", `<a id="` + rare + `"></a>`, "- **얼마나 자주** 드물게 생김", `<a id="` + never + `"></a>`, "- **얼마나 자주** 지금은 생기지 않음", "</details>", "<summary>문제 아님</summary>"} {

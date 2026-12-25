@@ -35,6 +35,9 @@ func staged(b *strings.Builder, in Input) {
 		out := fmt.Sprintf(label("analysis.count"), x.Count)
 		if x.Folded > 0 {
 			out += fmt.Sprintf(msg("staged.folded"), x.Folded)
+			if r.SharedPriorities() {
+				out += " · " + fmt.Sprintf(label("analysis.listed"), x.Count-x.Folded)
+			}
 		}
 		if x.Unconfirmed > 0 {
 			out += " · " + fmt.Sprintf(label("analysis.unconfirmed"), x.Unconfirmed)

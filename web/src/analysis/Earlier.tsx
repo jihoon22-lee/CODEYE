@@ -52,7 +52,10 @@ export function Since({ f }: { f: Finding }) {
 // again, the way to the report its verdict is of. opened: the reader opened the problem.
 export function EarlierNotes({ f, x, opened }: { f: Finding; x: Problem; opened: boolean }) {
   const { foundAt, evidenceRun, commands, gone } = x.earlier!;
-  const elsewhere = judgedEarlier(x);
+  const { analysis } = useAnalysis();
+  const uncertain = x.earlier!.state === 'not_checked' || x.verdict === 'unconfirmed';
+  const current = x.earlier!.state === 'not_checked' ? analysis.stages.find(s => s.id === 'recheck') : undefined;
+  const elsewhere = judgedEarlier(x) || uncertain;
   const removed = useReportGone(evidenceRun, elsewhere && opened);
   const href = useFindingHref()?.(f.id, evidenceRun);
   return <>
@@ -60,6 +63,8 @@ export function EarlierNotes({ f, x, opened }: { f: Finding; x: Problem; opened:
     <p><b>{e.foundAt}</b> {formatInstant(foundAt)}</p>
     {elsewhere && (commands.length > 0 || href || removed) && <p><b>{e.basis}</b> {commands.length > 0 && <>{e.commands(commands)} </>}
       {removed ? e.removed : href && <a href={href}>{e.open}</a>}</p>}
+    {current?.reason && <p><b>{t.problem.recheck}</b> {current.reason}</p>}
+    {uncertain && <p><b>{e.remaining}</b> {e.uncertain}</p>}
     {gone.length > 0 && <p><b>{e.gone}</b> {gone.map((at, i) => <span key={at}>{i > 0 && ', '}<ReportPath value={at} /></span>)}</p>}
   </>;
 }
