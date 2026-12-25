@@ -163,19 +163,36 @@ func (ag *Agent) stopWorker(w *workerProc) {
 func (ag *Agent) awaitExit(w *workerProc) {
 	<-w.exited
 	ag.mu.Lock()
-	delete(ag.workers, w.id)
-	att := w.att
-	w.att = nil
-	shutting := ag.shutting
-	ag.mu.Unlock()
-	if att != nil {
-		att.mu.Lock()
-		done := att.completed
-		att.mu.Unlock()
-		if !done {
-			ag.workerLost(att)
+	if w.att != nil {
+		// Keep the current attempt available to the final records but do
+		// not let an idle message arm another claim on a dead worker.
+		w.draining = true
+		ag.mu.Unlock()
+		select {
+		case <-w.outputDone:
+		case <-time.After(workerExitGrace):
+		}
+		ag.mu.Lock()
+		if finishing := w.completing; finishing != nil {
+			// The controller may still be answering the worker's completion.
+			// It owns the outcome until its bounded retries end. Never submit
+			// a competing worker_lost for that same lease.
+			ag.mu.Unlock()
+			<-finishing
+			ag.mu.Lock()
 		}
 	}
+	if att := w.att; att != nil {
+		// Detach the attempt before a late completion can start but keep
+		// the draining worker visible to shutdown until reconciliation.
+		w.att = nil
+		ag.mu.Unlock()
+		ag.workerLost(att)
+		ag.mu.Lock()
+	}
+	delete(ag.workers, w.id)
+	shutting := ag.shutting
+	ag.mu.Unlock()
 	uncertain := false
 	ag.journal.With(func(j *Journal) {
 		for _, p := range j.Pending {

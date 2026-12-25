@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -127,7 +128,20 @@ func TestAgentKeepsABuildCacheInUseForADependencyFetch(t *testing.T) {
 	busy := h.job()
 	busy.Source.SourceRootID, busy.ProjectID = busyRoot, busyProject
 	h.fc.addJob(busy)
-	ag, _, _ := startAgent(t, cfg)
+	// This test requires a second concurrent assignment. Exercise the
+	// transition explicitly so the host's own pressure cannot decide it.
+	ag, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recovered atomic.Bool
+	ag.readPressure = func() admissionPressure {
+		if recovered.Load() {
+			return normalLoad
+		}
+		return oneAttempt
+	}
+	runTestAgent(t, ag)
 	// The fetching attempt is offered once the busy attempt is held.
 	deadline := time.Now().Add(time.Minute)
 	for !ag.projectInUse(busyProject) {
@@ -137,6 +151,17 @@ func TestAgentKeepsABuildCacheInUseForADependencyFetch(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	h.fc.addJob(h.job())
+	_, before := h.fc.heartbeatState()
+	h.fc.heartbeatsAfter(before, 2, 30*time.Second)
+	hb, after := h.fc.heartbeatState()
+	h.fc.mu.Lock()
+	assigned := len(h.fc.attempts)
+	h.fc.mu.Unlock()
+	if after < before+2 || hb.Capacity.CPUCores != 1 || assigned != 1 {
+		t.Fatalf("expected one assignment under pressure, got %d with %v cores after %d heartbeats", assigned, hb.Capacity.CPUCores, after-before)
+	}
+	recovered.Store(true)
+	ag.heartbeatSoon()
 	c := waitFor(t, h.fc.completeCh, 2*time.Minute, "complete")
 	if c.ResultManifestID == nil {
 		t.Fatalf("complete %+v\nlogs %s", c, logs.String())

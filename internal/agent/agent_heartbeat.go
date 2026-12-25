@@ -162,10 +162,7 @@ func (ag *Agent) capabilities() []string {
 }
 
 func (ag *Agent) heartbeat(ctx context.Context) error {
-	return ag.heartbeatWithPressure(ctx, hostPressure())
-}
-
-func (ag *Agent) heartbeatWithPressure(ctx context.Context, pressure admissionPressure) error {
+	pressure := ag.readPressure()
 	active := 0
 	ag.mu.Lock()
 	observed := make([]nodeproto.ObservedWorker, 0, len(ag.workers))

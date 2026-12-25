@@ -127,6 +127,13 @@ func (ag *Agent) shutdown() error {
 	ag.cancel()
 	uncertain := false
 	ag.journal.With(func(j *Journal) {
+		// A recorded process exit alone does not settle its attempt. An
+		// unfinished journal must be reconciled by the next agent.
+		for _, a := range j.Attempts {
+			if !a.Done {
+				uncertain = true
+			}
+		}
 		for _, p := range j.Pending {
 			if p.CleanupState != nodeproto.CleanupConfirmed {
 				uncertain = true
@@ -144,6 +151,8 @@ func (ag *Agent) shutdown() error {
 	if remaining == 0 {
 		// Safe only now: the locked thread's exit fires workers' PDEATHSIG.
 		ag.spawner.close()
+	} else {
+		uncertain = true
 	}
 	ag.log("info", "agent_stopped", "uncertain", fmt.Sprint(uncertain))
 	if uncertain {

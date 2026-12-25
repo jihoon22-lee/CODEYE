@@ -35,6 +35,8 @@ func TestMain(m *testing.M) {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 		defer stop()
 		switch os.Args[1] {
+		case "worker-tail":
+			os.Exit(workerWithTail())
 		case "worker-retry":
 			f, err := os.OpenFile(os.Args[2], os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 			if err == nil {
@@ -162,6 +164,11 @@ func startAgent(t *testing.T, cfg Config) (*Agent, context.CancelFunc, chan erro
 	if err != nil {
 		t.Fatal(err)
 	}
+	return runTestAgent(t, ag)
+}
+
+func runTestAgent(t *testing.T, ag *Agent) (*Agent, context.CancelFunc, chan error) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- ag.Run(ctx) }()
@@ -176,7 +183,7 @@ func startAgent(t *testing.T, cfg Config) (*Agent, context.CancelFunc, chan erro
 	return ag, cancel, done
 }
 
-func waitFor[T any](t *testing.T, ch chan T, d time.Duration, what string) T {
+func waitFor[T any](t *testing.T, ch <-chan T, d time.Duration, what string) T {
 	t.Helper()
 	select {
 	case v := <-ch:

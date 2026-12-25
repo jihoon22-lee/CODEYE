@@ -24,14 +24,15 @@ import (
 
 // workerProc is one supervised worker process.
 type workerProc struct {
-	id     string
-	dir    string
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	conn   *workerproto.Conn
-	ident  procid.Identity
-	exited chan struct{}
-	stderr *ringBuffer
+	id         string
+	dir        string
+	cmd        *exec.Cmd
+	stdin      io.WriteCloser
+	conn       *workerproto.Conn
+	ident      procid.Identity
+	exited     chan struct{}
+	outputDone chan struct{} // all messages read and the ordered uplink drained
+	stderr     *ringBuffer
 	// release is the idempotent platform hook (Windows: close the worker Job).
 	release func()
 	// testTemp is the worker's short temp root for test commands
@@ -48,6 +49,7 @@ type workerProc struct {
 	registered bool // seen in a successful node heartbeat
 	draining   bool
 	att        *activeAttempt
+	completing chan struct{} // final reply is being committed for att
 	claimSeq   int64
 	claimKey   string // reused until a definitive claim answer
 	// claimInFlight is set from the start of a claim until its answer is
@@ -71,7 +73,6 @@ type activeAttempt struct {
 	lastRenew   time.Time         // monotonic, last successful renewal (or claim send)
 	cancelSent  bool
 	stale       bool
-	completed   bool
 	stopWatch   context.CancelFunc
 }
 
@@ -205,18 +206,25 @@ func (ag *Agent) startWorker(ctx context.Context, id string) (*workerProc, strin
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.Env = ag.workerEnv(dir) // non-nil: never inherit
+	// Wait closes a StdoutPipe when the process exits, even if the reader
+	// has yet to consume a final journal or completion message. Own the
+	// read end so that reaping the process and reading EOF are independent.
+	stdout, output, err := os.Pipe()
+	if err != nil {
+		return nil, "stdout_pipe"
+	}
+	cmd.Stdout = output
+	cmd.WaitDelay = workerExitGrace // bound the stderr copy if a descendant holds it open
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
+		_ = output.Close()
+		_ = stdout.Close()
 		return nil, "stdin_pipe"
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		_ = stdin.Close()
-		return nil, "stdout_pipe"
 	}
 	w := &workerProc{id: id, dir: dir, testTemp: testTemp, cmd: cmd, stdin: stdin, exited: make(chan struct{}), stderr: &ringBuffer{n: 64 << 10}, state: nodeproto.WorkerStarting, uplink: make(chan any, 64)}
 	cmd.Stderr = w.stderr
 	release, err := ag.spawner.start(cmd)
+	_ = output.Close()
 	if err != nil {
 		release()
 		_ = stdin.Close()
@@ -244,12 +252,14 @@ func (ag *Agent) startWorker(ctx context.Context, id string) (*workerProc, strin
 	}()
 	if journalErr != nil {
 		// Never hand a job to an unjournaled worker.
+		_ = stdout.Close()
 		ag.killWorker(w)
 		return nil, "journal_write"
 	}
 	w.conn = workerproto.NewConn(stdout, stdin)
 	w.conn.Transcript = ag.cfg.Transcript
 	w.conn.Start()
+	go w.closeOutput(stdout)
 	hello := &workerproto.Hello{ModelExecutable: ag.cfg.ModelExecutable, AnalyzerSlots: ag.cfg.AnalyzerSlots, ModelName: ag.cfg.ModelName, ModelCredentialFile: ag.cfg.ModelCredentialFile, ModelTimeoutSeconds: int(ag.cfg.ModelTimeout / time.Second), Protocol: workerproto.Protocol, WorkerID: id, DataRoot: ag.dataRoot(), ScratchRoot: filepath.Join(dir, "scratch"), Limits: ag.cfg.Limits, GitExecutable: ag.cfg.GitExecutable, GitCredentialFile: ag.cfg.GitCredentialFile, GoExecutable: ag.cfg.GoExecutable, GoModCache: ag.cfg.GoModCache, GoBuildCacheRoot: ag.goBuildCacheRoot(), ReclaimCache: ag.cfg.GoBuildCache, AnalyzerTools: ag.cfg.AnalyzerTools, ToolPath: ag.cfg.ToolPath, LeaseMarginSeconds: int(ag.leaseMargin() / time.Second)}
 	hello.ModelEffort = ag.cfg.ModelEffort
 	hello.ModelOpenCodeLogin, hello.ModelOpenCodeDataDir, hello.ModelOpenCodeHome = ag.cfg.ModelOpenCodeLogin, ag.cfg.ModelOpenCodeDataDir, ag.cfg.ModelOpenCodeHome
@@ -266,11 +276,19 @@ func (ag *Agent) startWorker(ctx context.Context, id string) (*workerProc, strin
 	hello.Dependencies = ag.dependencies()
 	hello.TestTempRoot = testTemp
 	if why := ag.handshake(ctx, w, hello, 60*time.Second); why != "" {
+		// No readWorker will consume the queue. Unblock both a pending
+		// read and a reader waiting to deliver a message to a full queue.
+		_ = stdout.Close()
+		go func() {
+			for range w.conn.Incoming() {
+			}
+		}()
 		ag.killWorker(w)
 		return nil, why
 	}
 	w.state = nodeproto.WorkerIdle
 	started = true
+	w.outputDone = make(chan struct{})
 	go ag.serveUplink(w)
 	go ag.readWorker(w)
 	return w, ""
@@ -325,6 +343,21 @@ func (ag *Agent) handshake(ctx context.Context, w *workerProc, hello *workerprot
 }
 
 const workerExitGrace = 3 * time.Second
+
+// A child can outlive the worker and keep the pipe open. Let the reader
+// consume buffered records, but never let such a child pin it indefinitely.
+func (w *workerProc) closeOutput(stdout *os.File) {
+	defer stdout.Close()
+	select {
+	case <-w.conn.Done():
+		return
+	case <-w.exited:
+	}
+	select {
+	case <-w.conn.Done():
+	case <-time.After(workerExitGrace):
+	}
+}
 
 // killWorker terminates a worker's process group after identity check.
 func (ag *Agent) killWorker(w *workerProc) {
@@ -436,6 +469,7 @@ func (ag *Agent) currentAttempt(w *workerProc) *activeAttempt {
 }
 
 func (ag *Agent) serveUplink(w *workerProc) {
+	defer close(w.outputDone)
 	for m := range w.uplink {
 		switch v := m.(type) {
 		case *workerproto.Event:
@@ -615,11 +649,16 @@ func (ag *Agent) forwardArtifact(w *workerProc, v *workerproto.Artifact) {
 // forwardComplete posts complete and records the real cleanup result. If the
 // controller rejects it (lease lost) the cleanup is reported separately.
 func (ag *Agent) forwardComplete(w *workerProc, v *workerproto.Complete) {
-	att := ag.currentAttempt(w)
-	if att == nil || att.lease.AttemptID != v.AttemptID || att.lease.LeaseEpoch != v.Epoch {
+	ag.mu.Lock()
+	att := w.att
+	if att == nil || att.lease.AttemptID != v.AttemptID || att.lease.LeaseEpoch != v.Epoch || w.completing != nil {
+		ag.mu.Unlock()
 		_ = w.conn.ReplyError(v.ID, workerproto.ErrInvalid)
 		return
 	}
+	// Claim this completion under the same lock as exit reconciliation.
+	w.completing = make(chan struct{})
+	ag.mu.Unlock()
 	att.stopWatch()
 	cleanup := v.CleanupState
 	if cleanup != nodeproto.CleanupConfirmed {
@@ -662,11 +701,10 @@ func (ag *Agent) forwardComplete(w *workerProc, v *workerproto.Complete) {
 		_ = ag.journal.Append(Record{Kind: RecCleanupPending, AttemptID: v.AttemptID, WorkerID: w.id, Epoch: v.Epoch, CleanupState: cleanup, Method: method, VerifiedAt: time.Now().UTC()})
 	}
 	_ = ag.journal.Append(Record{Kind: RecAttemptDone, AttemptID: v.AttemptID, Outcome: outcome, CleanupState: cleanup})
-	att.mu.Lock()
-	att.completed = true
-	att.mu.Unlock()
 	ag.mu.Lock()
 	w.att = nil // state stays busy until the worker's own idle message
+	close(w.completing)
+	w.completing = nil
 	ag.mu.Unlock()
 	ag.log("info", "attempt_completed", "attempt_id", v.AttemptID, "outcome", outcome, "cleanup_state", cleanup)
 	if err != nil {
