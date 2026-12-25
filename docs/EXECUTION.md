@@ -1112,7 +1112,7 @@ codeye serve [--artifact-dir .codeye/artifacts] [--reconcile-interval 5s] ...
 claim 트랜잭션:
 
 1. `scheduler_limits` 행을 잠그고 노드 행을 잠근다. 노드 철회, heartbeat 신선도(20초), 전역 활성 예약 수 < 상한, 노드 여유, 노드 저장 영역 상한, 산출물 저장 상한, pool 상한을 확인한다.
-2. queued run을 공정 순서로 keyset page(200개)씩 끝까지 훑어 호환 run을 찾는다. 앞쪽의 비호환 run이 뒤 run을 굶기지 않는다. 프로젝트 동시 실행 상한에 걸린 프로젝트의 run은 건너뛴다.
+2. 전역·pool·프로젝트별로 해제되지 않은 예약을 한 번 집계한다. 분석 능력이나 허용된 소스가 전혀 없는 노드는 대기열을 읽지 않는다. SQL에서 아래 호환 조건과 프로젝트 상한으로 배정할 수 없는 후보를 먼저 거른다. 나머지를 공정 순서로 200개씩 읽고 워커에 맞는지 다시 확인한다. 한 쪽이 모두 해석할 수 없는 요청이어도 마지막 행의 키로 다음 쪽을 읽는다.
 3. 호환 조건은 다음과 같다.
    - `analysis:<profile>` 능력.
    - local이면 `source:local:<root>` 능력과 등록 토큰의 root 허가, 또는 controller와 같은 머신의 노드가 알리는 `source:controller`(모든 root).
@@ -1358,7 +1358,7 @@ codeye serve --reconcile-interval 5s
 | `artifact_quota_bytes` | 없음 | 확정 산출물 합(sha256마다 한 번)의 상한. 도달하면 새 claim 거절([운영](OPERATIONS.md)) |
 | reconcile 주기 | 5초 | `serve --reconcile-interval`. 음수면 끔 |
 | heartbeat | 5초 | 노드·attempt 생존 갱신 |
-| lease | 30초 | attempt 소유권 유효 기간 |
+| lease | 180초 | attempt 소유권 유효 기간([A270](decisions/operations.md#여러-노드와-운영-수용)) |
 
 - `min_workers <= max_workers`, 음수 금지를 검증한다. `max_workers=0`은 `min_workers=0`일 때만 허용하며 새 배정을 멈춘다(`pool_paused`).
 - 설정 수정은 `pool_policies`에 revision으로 쌓는다. 같은 설정의 재적용은 revision을 유지한다. `--expect-revision R`은 현재 revision이 다르면 충돌을 반환한다. pool에 정책이 없으면 기본값(revision 0)을 쓴다.
@@ -1371,8 +1371,8 @@ codeye serve --reconcile-interval 5s
 
 1. pool의 조정 상태 행을 `FOR UPDATE SKIP LOCKED`로 잡는다. 다른 controller가 결정 중이면 그 pool을 건너뛴다. 이어서 claim과 같은 순서로 `scheduler_limits`, 노드 행(ID 순)을 잠근다.
 2. 신선한 자동 모드 노드의 워커만 센다. 오래된 노드에는 명령을 보내지 않는다. 시작 명령을 보냈지만 90초 안에 워커가 나타나지 않으면 대기 시작으로 세지 않고 새 명령으로 대체할 수 있다.
-3. 수요는 이 pool의 신선한 자동 노드가 실행할 수 있는 queued run 수다. claim과 같은 관문(해석 가능한 요청, 능력, 노드의 root 허가, snapshot 위치, 요청자 권한과 root 권한)을 거치고, 남은 전역·pool·프로젝트 예산으로 자른다. 수요를 먼저 기존 유휴 워커에 맞추고, 남으면 프로세스가 적은 노드부터 새 워커를 계획한다.
-4. 노드가 워커를 더 받을 수 있는지는 agent의 `max_workers`와 노드 자원 예산으로 정한다. busy가 아닌 워커와 계획된 시작마다 예약 하나를 매겨 warm 워커가 노드를 과약정하지 않게 한다.
+3. 수요는 이 pool의 신선한 자동 노드가 실행할 수 있는 queued run 수다. claim과 같은 필터와 호환 검사를 거치고 요청자 권한을 확인한다. 소스에 접근할 수 있는 노드가 고정된 스냅샷도 갖고 있어야 한다. 남은 전역·pool·프로젝트 예산으로 수요를 제한한다. 수요를 먼저 기존 유휴 워커에 맞추고, 남으면 프로세스가 적은 노드부터 새 워커를 계획한다.
+4. 노드가 워커를 더 받을 수 있는지는 agent의 `max_workers`와 노드 자원 예산으로 정한다. CPU·메모리·디스크로 더 실행할 수 있는 수를 배정과 같은 식으로 계산한다. 유휴 워커와 계획된 시작마다 예약 하나를 매겨 자원 상한을 넘지 않는다. 저장 공간 상한에 닿은 노드에는 새 작업을 배정하거나 워커를 더 띄우지 않는다. 산출물 저장소가 한도에 닿으면 대기 수요로 워커를 추가하지 않는다. 기존 작업의 갱신과 취소는 계속한다.
 5. 살아 있는 워커가 `max_workers`보다 많으면(상한을 낮춤): 시작하지 않는다. 유휴 워커를 바로 종료한다(유휴 시간·쿨다운 무시). 그래도 busy 수가 상한을 넘으면 busy 워커에 drain을 보낸다. busy 작업은 죽이지 않는다. drain된 워커는 현재 작업의 완료·정리를 보고한 뒤 나간다.
 6. 그렇지 않으면: `min_workers`를 채울 만큼 시작을 계획한다. scale-up 쿨다운이 지나지 않았으면 이번 회차의 시작을 모두 취소한다. 시작이 없고, 마지막 증감 이후 scale-down 쿨다운이 지났고, 살아 있는 워커가 `max(min_workers, busy + 맞춘 수요)`보다 많을 때만, 수요에 맞추지 않은 유휴 워커 중 `idle_timeout` 이상 쉰 것부터 종료한다.
 7. 명령은 노드 행 잠금 아래에서 노드별 sequence를 받아 저장하고, 조정 epoch·쿨다운 시각·결과를 같은 트랜잭션에 기록한다. controller가 재시작해도 보낸 명령과 준비 중인 워커를 계산에 포함한다.

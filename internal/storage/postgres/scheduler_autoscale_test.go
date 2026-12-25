@@ -497,3 +497,73 @@ func TestTC73ClaimHonoursReducedNodeCap(t *testing.T) {
 		t.Fatalf("node cap waiting reason %q", got)
 	}
 }
+
+// A pool must not scale up onto a node that cannot admit even one new
+// attempt. When another capable node arrives it can take the same work.
+func TestDemandAvoidsExhaustedNode(t *testing.T) {
+	e := newNodeEnv(t)
+	e.policy(PoolPolicyUpdate{MinWorkers: intp(0), MaxWorkers: intp(2), ScaleUpCooldownSeconds: intp(0)})
+	r := e.enqueue("needs-room", fullRun)
+	n := e.enroll("limited", e.root.ID)
+	caps := capable(e.root.ID)
+	for _, limit := range []string{"quota", "cpu", "memory", "disk"} {
+		in := hb(nil, "", caps)
+		in.WorkerScaling, in.MaxWorkers = nodeproto.ScalingController, 2
+		wait := nodeproto.WaitingCapacityFull
+		switch limit {
+		case "quota":
+			in.StorageQuotaExceeded = []string{"workspace"}
+			wait = nodeproto.WaitingStorageQuotaExceeded
+		case "cpu":
+			in.Capacity.CPUCores = 0.5
+		case "memory":
+			in.Capacity.MemoryAvailableBytes = ReserveMemoryBytes - 1
+		case "disk":
+			in.Capacity.DiskAvailableBytes = ReserveDiskBytes - 1
+		}
+		e.beat(n, in)
+		if got := e.waiting(r.ID); got != wait {
+			t.Fatalf("%s: waiting %q", limit, got)
+		}
+		got := e.reconcile()
+		if len(got.Actions) != 0 || !contains(got.Status.Reasons, ScaleReasonNodeCapacity) {
+			t.Fatalf("%s: %+v", limit, got)
+		}
+	}
+	fit := e.enroll("room", e.root.ID)
+	e.ctlBeat(fit, 2, 0, caps, nil)
+	if got := e.reconcile(); len(got.Actions) != 1 || got.Actions[0].NodeID != fit.id || got.Actions[0].Kind != nodeproto.CommandStartWorker {
+		t.Fatalf("expected start on capable node: %+v", got)
+	}
+}
+
+func TestDemandWaitsForArtifactQuota(t *testing.T) {
+	e := newNodeEnv(t)
+	e.projectLimit(2)
+	e.policy(PoolPolicyUpdate{MinWorkers: intp(0), MaxWorkers: intp(2), ScaleUpCooldownSeconds: intp(0)})
+	n := e.enroll("first", e.root.ID)
+	caps := capable(e.root.ID)
+	w := n.workers[0]
+	e.ctlBeat(n, 2, 0, caps, map[string]string{w: "idle"})
+	e.enqueue("running", fullRun)
+	lease := e.claimOK(n, w, "first")
+	o := owner(n, lease)
+	e.artifact(n, o, "source_manifest", domain.Digest([]byte("manifest")))
+	e.ctlBeat(n, 2, 0, caps, map[string]string{w: "busy"})
+	e.enqueue("waiting", fullRun)
+	if err := e.s.SetArtifactQuota(e.ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.reconcile(); len(got.Actions) != 0 || got.Status.QueuedDemand != 0 {
+		t.Fatalf("over quota: %+v", got)
+	}
+	if _, err := e.s.RenewAttempt(e.ctx, n.id, o); err != nil {
+		t.Fatal("lease while over quota", err)
+	}
+	if err := e.s.SetArtifactQuota(e.ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.reconcile(); len(got.Actions) != 1 || got.Actions[0].Kind != nodeproto.CommandStartWorker {
+		t.Fatalf("after quota released: %+v", got)
+	}
+}

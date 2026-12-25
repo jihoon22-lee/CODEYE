@@ -95,13 +95,8 @@ func (n *scaleNode) freeCount() int {
 // attempt reservation so warm workers cannot overcommit the node; busy ones
 // are already in reservedCPU/observed memory.
 func (n *scaleNode) canHost() bool {
-	if n.processes() >= n.view.maxWorkers {
-		return false
-	}
-	future := int64(n.freeCount() + n.starts + 1)
-	return n.view.reservedCPU+future*ReserveCPUMillis <= n.view.cpuMillis &&
-		n.view.freeMemory-n.view.unseenMemory-(future-1)*ReserveMemoryBytes >= ReserveMemoryBytes &&
-		n.view.freeDisk-n.view.unseenDisk-(future-1)*ReserveDiskBytes >= ReserveDiskBytes
+	return n.processes() < n.view.maxWorkers && len(n.view.quotaExceeded) == 0 &&
+		int64(n.freeCount()+n.starts+1) <= n.view.available()
 }
 
 func reconcilePool(ctx context.Context, tx pgx.Tx, poolID string) (PoolReconcile, error) {
@@ -123,11 +118,12 @@ func reconcilePool(ctx context.Context, tx pgx.Tx, poolID string) (PoolReconcile
 		return out, err
 	}
 	var global, projectLimit, poolMinimumTotal int64
+	var artifactQuota *int64
 	var now time.Time
-	if err := tx.QueryRow(ctx, `SELECT global_max_running,project_max_running,clock_timestamp(),
+	if err := tx.QueryRow(ctx, `SELECT global_max_running,project_max_running,artifact_quota_bytes,clock_timestamp(),
 		(SELECT coalesce(sum(current.min_workers),0) FROM
 		 (SELECT DISTINCT ON (pool_id) min_workers FROM pool_policies ORDER BY pool_id,revision DESC) current)
-		FROM scheduler_limits WHERE singleton FOR SHARE`).Scan(&global, &projectLimit, &now, &poolMinimumTotal); err != nil {
+		FROM scheduler_limits WHERE singleton FOR SHARE`).Scan(&global, &projectLimit, &artifactQuota, &now, &poolMinimumTotal); err != nil {
 		return out, err
 	}
 	pol, err := currentPolicy(ctx, tx, poolID)
@@ -142,12 +138,13 @@ func reconcilePool(ctx context.Context, tx pgx.Tx, poolID string) (PoolReconcile
 	if err != nil {
 		return out, err
 	}
+	views, err := loadNodeViews(ctx, tx, nodeIDs, "")
+	if err != nil {
+		return out, err
+	}
 	var nodes []*scaleNode
-	for _, id := range nodeIDs {
-		v, _, err := loadNode(ctx, tx, id, false)
-		if err != nil {
-			return out, err
-		}
+	for _, v := range views {
+		id := v.id
 		if !v.lastBeatOK {
 			continue // a stale node gets no commands; its workers are not counted
 		}
@@ -214,25 +211,44 @@ func reconcilePool(ctx context.Context, tx pgx.Tx, poolID string) (PoolReconcile
 	// through the same gate as ClaimAttempt (decodable request, capability,
 	// source root grant of the node, snapshot location, requester permission
 	// and root grant), capped by the remaining global/pool/project budgets.
-	var globalActive, poolActive int64
-	if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM capacity_reservations WHERE released_at IS NULL),
-		(SELECT count(*) FROM capacity_reservations c JOIN nodes n ON n.id=c.node_id WHERE c.released_at IS NULL AND n.pool_id=$1)`, poolID).Scan(&globalActive, &poolActive); err != nil {
+	active, err := countReservations(ctx, tx, poolID)
+	if err != nil {
 		return out, err
 	}
-	budget := min(global-globalActive, int64(pol.MaxWorkers)-poolActive)
+	budget := min(global-active.global, int64(pol.MaxWorkers)-active.pool)
 	freeLeft := map[*scaleNode]int{}
+	var filter candidateFilter
 	for _, n := range nodes {
-		freeLeft[n] = n.freeCount()
+		if len(n.view.quotaExceeded) == 0 {
+			freeLeft[n] = int(min(int64(n.freeCount()), n.view.available()))
+		}
+		filter.add(n.view)
 	}
-	projectUsed := map[string]int64{}
+	filter.limits(ctx, active, projectLimit)
 	matched, unplaced := 0, 0
-	if len(nodes) > 0 && budget > 0 {
+	if !filter.empty() && budget > 0 {
+		// Demand is a projection for this decision only. The eventual claim
+		// checks this permission again under the project and run locks.
+		type requester struct{ project, actor string }
+		allowed := make(map[requester]bool)
 		var after *candidate
 	scan:
 		for {
-			page, last, err := fairPage(ctx, tx, projectLimit, after)
+			page, last, err := fairPage(ctx, tx, filter, after)
 			if err != nil {
 				return out, err
+			}
+			// Inspect the artifact store at most once per decision, only
+			// if there is demand. Active attempts retain their reservations.
+			if len(page) > 0 && artifactQuota != nil {
+				reached, err := artifactQuotaReached(ctx, tx, artifactQuota)
+				if err != nil {
+					return out, err
+				}
+				if reached {
+					break scan
+				}
+				artifactQuota = nil
 			}
 			for _, c := range page {
 				if int64(matched) >= budget {
@@ -247,21 +263,20 @@ func reconcilePool(ctx context.Context, tx pgx.Tx, poolID string) (PoolReconcile
 				if len(eligible) == 0 {
 					continue
 				}
-				used, ok := projectUsed[c.projectID]
-				if !ok {
-					if err := tx.QueryRow(ctx, `SELECT count(*) FROM capacity_reservations c JOIN attempts a ON a.id=c.attempt_id JOIN runs ar ON ar.id=a.run_id
-						WHERE c.released_at IS NULL AND ar.project_id=$1`, c.projectID).Scan(&used); err != nil {
-						return out, err
-					}
-				}
+				used := active.projects[c.projectID]
 				if used >= projectLimit {
 					continue
 				}
-				allowed, err := runnable(ctx, tx, c)
-				if err != nil {
-					return out, err
+				who := requester{c.projectID, c.actorID}
+				permit, known := allowed[who]
+				if !known {
+					permit, err = runnable(ctx, tx, c)
+					if err != nil {
+						return out, err
+					}
+					allowed[who] = permit
 				}
-				if !allowed {
+				if !permit {
 					continue // the next claim fails this run (actor_revoked)
 				}
 				placed := false
@@ -286,7 +301,7 @@ func reconcilePool(ctx context.Context, tx pgx.Tx, poolID string) (PoolReconcile
 					unplaced++
 					continue
 				}
-				projectUsed[c.projectID] = used + 1
+				active.projects[c.projectID] = used + 1
 				matched++
 			}
 			if last == nil {

@@ -154,58 +154,86 @@ func (n nodeView) personalFetcher() bool {
 	return n.serviceAgent && n.caps[nodeproto.ControllerSourcesCapability] && n.caps[nodeproto.UserGitCredentialsCapability]
 }
 
-func (n nodeView) hasRoom() bool {
-	return (n.scaling != nodeproto.ScalingController || n.activeReservations < int64(n.maxWorkers)) &&
-		n.reservedCPU+ReserveCPUMillis <= n.cpuMillis &&
-		n.freeMemory-n.unseenMemory >= ReserveMemoryBytes &&
-		n.freeDisk-n.unseenDisk >= ReserveDiskBytes
+// available counts additional attempts that fit, including the cap of
+// controller-managed nodes. A storage quota is checked separately so a
+// caller can distinguish lack of capacity from a quota-only refusal.
+func (n nodeView) available() int64 {
+	free := min((n.cpuMillis-n.reservedCPU)/ReserveCPUMillis,
+		(n.freeMemory-n.unseenMemory)/ReserveMemoryBytes,
+		(n.freeDisk-n.unseenDisk)/ReserveDiskBytes)
+	if n.scaling == nodeproto.ScalingController {
+		free = min(free, int64(n.maxWorkers)-n.activeReservations)
+	}
+	return max(0, free)
 }
 
-// loadNode reads a node's scheduling view. lock takes the node row FOR UPDATE.
-func loadNode(ctx context.Context, tx pgx.Tx, id string, lock bool) (nodeView, *time.Time, error) {
-	q := `SELECT revoked_at,capabilities,coalesce(cpu_cores,0),coalesce(memory_available_bytes,0),coalesce(disk_available_bytes,0),
-		coalesce(last_heartbeat_at>clock_timestamp()-$2*interval '1 millisecond',false),pool_id::text,worker_scaling,coalesce(max_workers,0),storage_quota_exceeded,service_agent FROM nodes WHERE id=$1`
-	if lock {
-		q += " FOR UPDATE"
-	}
-	n := nodeView{id: id, caps: map[string]bool{}, roots: map[string]bool{}, snapshots: map[string]bool{}}
+// The scheduler lock already serializes claim receipts. Lock the node
+// before reading its grants and reservations, and avoid loading either
+// for a replay. A heartbeat holding the node may still change them.
+func lockClaimNode(ctx context.Context, tx pgx.Tx, id, key string) (*string, []byte, error) {
 	var revoked *time.Time
-	var caps []string
-	var cores float64
-	if err := tx.QueryRow(ctx, q, id, NodeStaleAfter.Milliseconds()).Scan(&revoked, &caps, &cores, &n.freeMemory, &n.freeDisk, &n.lastBeatOK, &n.poolID, &n.scaling, &n.maxWorkers, &n.quotaExceeded, &n.serviceAgent); err != nil {
-		return n, nil, err
-	}
-	for _, c := range caps {
-		n.caps[c] = true
-	}
-	n.cpuMillis = int64(cores * 1000)
-	rows, err := tx.Query(ctx, "SELECT source_root_id::text FROM node_source_roots WHERE node_id=$1", id)
+	var worker *string
+	var response []byte
+	err := tx.QueryRow(ctx, `SELECT n.revoked_at,c.worker_id::text,c.response
+		FROM nodes n LEFT JOIN node_claims c ON c.node_id=n.id AND c.idempotency_key=$2
+		WHERE n.id=$1 FOR UPDATE OF n`, id, key).Scan(&revoked, &worker, &response)
 	if err != nil {
-		return n, revoked, err
+		return nil, nil, err
 	}
-	roots, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if revoked != nil {
+		return nil, nil, domain.ErrUnauthenticated
+	}
+	return worker, response, nil
+}
+
+// A claim or scale decision supplies locked node IDs. Waiting reasons use
+// all live declarations but need the location of just the one run's snapshot.
+func loadNodeViews(ctx context.Context, tx pgx.Tx, ids []string, waitingRun string) ([]nodeView, error) {
+	if len(ids) == 0 && waitingRun == "" {
+		return nil, nil
+	}
+	var run *string
+	if waitingRun != "" {
+		run = &waitingRun
+	}
+	rows, err := tx.Query(ctx, `SELECT n.id::text,n.capabilities,coalesce(n.cpu_cores,0),coalesce(n.memory_available_bytes,0),coalesce(n.disk_available_bytes,0),
+		coalesce(n.last_heartbeat_at>statement_timestamp()-$1*interval '1 millisecond',false),
+		n.pool_id::text,n.worker_scaling,coalesce(n.max_workers,0),n.storage_quota_exceeded,n.service_agent,
+		ARRAY(SELECT source_root_id::text FROM node_source_roots WHERE node_id=n.id),
+		ARRAY(SELECT snapshot_id::text FROM snapshot_locations WHERE node_id=n.id AND
+			($3::uuid IS NULL OR snapshot_id=(SELECT r.snapshot_id FROM runs r WHERE r.id=$3))),
+		res.active,res.cpu,res.memory,res.disk
+		FROM nodes n CROSS JOIN LATERAL (
+			SELECT count(*) AS active,coalesce(sum(c.cpu_millis),0) AS cpu,
+			coalesce(sum(c.memory_bytes) FILTER (WHERE n.last_heartbeat_at IS NULL OR c.created_at>n.last_heartbeat_at),0) AS memory,
+			coalesce(sum(c.disk_bytes) FILTER (WHERE n.last_heartbeat_at IS NULL OR c.created_at>n.last_heartbeat_at),0) AS disk
+			FROM capacity_reservations c WHERE c.node_id=n.id AND c.released_at IS NULL
+		) res
+		WHERE n.revoked_at IS NULL AND ($2::uuid[] IS NULL OR n.id=ANY($2)) ORDER BY n.id`, NodeStaleAfter.Milliseconds(), ids, run)
 	if err != nil {
-		return n, revoked, err
+		return nil, err
 	}
-	for _, r := range roots {
-		n.roots[r] = true
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (nodeView, error) {
+		var n nodeView
+		var caps, roots, snaps []string
+		var cores float64
+		err := row.Scan(&n.id, &caps, &cores, &n.freeMemory, &n.freeDisk, &n.lastBeatOK, &n.poolID, &n.scaling, &n.maxWorkers,
+			&n.quotaExceeded, &n.serviceAgent, &roots, &snaps, &n.activeReservations, &n.reservedCPU, &n.unseenMemory, &n.unseenDisk)
+		if err != nil {
+			return n, err
+		}
+		n.cpuMillis = int64(cores * 1000)
+		n.caps, n.roots, n.snapshots = lookupSet(caps), lookupSet(roots), lookupSet(snaps)
+		return n, nil
+	})
+}
+
+func lookupSet(values []string) map[string]bool {
+	out := make(map[string]bool, len(values))
+	for _, v := range values {
+		out[v] = true
 	}
-	rows, err = tx.Query(ctx, "SELECT snapshot_id::text FROM snapshot_locations WHERE node_id=$1", id)
-	if err != nil {
-		return n, revoked, err
-	}
-	snaps, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return n, revoked, err
-	}
-	for _, s := range snaps {
-		n.snapshots[s] = true
-	}
-	err = tx.QueryRow(ctx, `SELECT count(*),coalesce(sum(c.cpu_millis),0),
-		coalesce(sum(c.memory_bytes) FILTER (WHERE n.last_heartbeat_at IS NULL OR c.created_at>n.last_heartbeat_at),0),
-		coalesce(sum(c.disk_bytes) FILTER (WHERE n.last_heartbeat_at IS NULL OR c.created_at>n.last_heartbeat_at),0)
-		FROM capacity_reservations c JOIN nodes n ON n.id=c.node_id WHERE c.node_id=$1 AND c.released_at IS NULL`, id).Scan(&n.activeReservations, &n.reservedCPU, &n.unseenMemory, &n.unseenDisk)
-	return n, revoked, err
+	return out
 }
 
 const candidateSQL = `SELECT r.id::text,r.project_id::text,r.actor_id::text,r.request,pr.config->'source',pr.config->'analysis',r.snapshot_id::text,s.manifest_digest,r.created_at,
@@ -215,7 +243,7 @@ const candidateSQL = `SELECT r.id::text,r.project_id::text,r.actor_id::text,r.re
 	JOIN projects p ON p.id=r.project_id AND p.deleted_at IS NULL
 	JOIN project_revisions pr ON pr.project_id=r.project_id AND pr.revision=r.project_revision
 	LEFT JOIN snapshots s ON s.id=r.snapshot_id
-	LEFT JOIN project_dispatch pd ON pd.project_id=r.project_id
+	LEFT JOIN project_dispatch pd ON pd.project_id=r.project_id` + candidateSourceSQL + `
 	WHERE r.status='queued' AND r.request IS NOT NULL `
 
 // fairOrder is the claim order: projects round-robin by their last
@@ -223,10 +251,6 @@ const candidateSQL = `SELECT r.id::text,r.project_id::text,r.actor_id::text,r.re
 // claim transaction (serialized by the scheduler_limits lock) the key is
 // stable, so keyset paging over it is exact.
 const fairKey = `(coalesce(pd.last_dispatched_at,'-infinity'::timestamptz),r.created_at,r.id)`
-
-// projectActiveSQL counts a project's active (unreleased) reservations.
-const projectActiveSQL = `(SELECT count(*) FROM capacity_reservations c JOIN attempts a ON a.id=c.attempt_id JOIN runs ar ON ar.id=a.run_id
-	WHERE c.released_at IS NULL AND ar.project_id=r.project_id)`
 
 func scanCandidate(row pgx.Row) (candidate, bool, error) {
 	var c candidate
@@ -294,18 +318,12 @@ func (s *Store) ClaimAttempt(ctx context.Context, node, worker, key string) (Cla
 		if err := tx.QueryRow(ctx, "SELECT global_max_running,project_max_running,artifact_quota_bytes FROM scheduler_limits WHERE singleton FOR UPDATE").Scan(&limit, &projectLimit, &artifactQuota); err != nil {
 			return ClaimResult{}, err
 		}
-		n, revoked, err := loadNode(ctx, tx, node, true)
+		storedWorker, stored, err := lockClaimNode(ctx, tx, node, key)
 		if err != nil {
 			return ClaimResult{}, err
 		}
-		if revoked != nil {
-			return ClaimResult{}, domain.ErrUnauthenticated
-		}
-		var storedWorker string
-		var stored []byte
-		err = tx.QueryRow(ctx, "SELECT worker_id::text,response FROM node_claims WHERE node_id=$1 AND idempotency_key=$2", node, key).Scan(&storedWorker, &stored)
-		if err == nil {
-			if storedWorker != worker {
+		if storedWorker != nil {
+			if *storedWorker != worker {
 				return ClaimResult{}, ErrIdempotencyConflict
 			}
 			if stored == nil {
@@ -320,9 +338,6 @@ func (s *Store) ClaimAttempt(ctx context.Context, node, worker, key string) (Cla
 			}
 			return ClaimResult{Response: &resp}, nil
 		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return ClaimResult{}, err
-		}
 		var state string
 		if err := tx.QueryRow(ctx, "SELECT state FROM workers WHERE id=$1 AND node_id=$2 FOR UPDATE", worker, node).Scan(&state); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -330,33 +345,38 @@ func (s *Store) ClaimAttempt(ctx context.Context, node, worker, key string) (Cla
 			}
 			return ClaimResult{}, err
 		}
-		var busy bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM attempts WHERE worker_id=$1 AND status IN ('leased','recovery_required'))", worker).Scan(&busy); err != nil {
+		var unavailable bool
+		if err := tx.QueryRow(ctx, `WITH expired AS (
+			DELETE FROM node_claims WHERE node_id=$2 AND created_at<statement_timestamp()-interval '1 day'
+		) SELECT EXISTS(SELECT 1 FROM attempts WHERE worker_id=$1 AND status IN ('leased','recovery_required'))
+			OR EXISTS(SELECT 1 FROM node_commands WHERE worker_id=$1 AND node_id=$2 AND kind IN ('drain_worker','stop_worker'))`, worker, node).Scan(&unavailable); err != nil {
 			return ClaimResult{}, err
 		}
-		// Only a worker the agent last reported idle, owning no active attempt,
-		// may claim (starting/busy/draining/stopped/failed are refused). A
-		// worker the autoscaler already told to drain or stop is refused too,
-		// even before the agent applied the command.
-		var leaving bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM node_commands WHERE worker_id=$1 AND node_id=$2 AND kind IN ('drain_worker','stop_worker'))", worker, node).Scan(&leaving); err != nil {
-			return ClaimResult{}, err
-		}
-		if busy || leaving || state != nodeproto.WorkerIdle {
+		if unavailable || state != nodeproto.WorkerIdle {
 			return ClaimResult{}, domain.ErrConflict
 		}
-		if _, err := tx.Exec(ctx, "DELETE FROM node_claims WHERE node_id=$1 AND created_at<clock_timestamp()-interval '1 day'", node); err != nil {
+		views, err := loadNodeViews(ctx, tx, []string{node}, "")
+		if err != nil {
 			return ClaimResult{}, err
 		}
+		if len(views) != 1 {
+			return ClaimResult{}, pgx.ErrNoRows
+		}
+		n := views[0]
 		none := func() (ClaimResult, error) {
 			_, err := tx.Exec(ctx, "INSERT INTO node_claims(node_id,idempotency_key,worker_id) VALUES($1,$2,$3)", node, key, worker)
 			return ClaimResult{}, err
 		}
-		var active int64
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM capacity_reservations WHERE released_at IS NULL").Scan(&active); err != nil {
+		var filter candidateFilter
+		filter.add(n)
+		if !n.lastBeatOK || n.available() == 0 || filter.empty() {
+			return none()
+		}
+		active, err := countReservations(ctx, tx, n.poolID)
+		if err != nil {
 			return ClaimResult{}, err
 		}
-		if !n.lastBeatOK || active >= limit || !n.hasRoom() {
+		if active.global >= limit {
 			return none()
 		}
 		// Storage quota (docs/OPERATIONS.md#저장-영역과-상한): admission only. New attempts are
@@ -376,22 +396,22 @@ func (s *Store) ClaimAttempt(ctx context.Context, node, worker, key string) (Cla
 		if err != nil {
 			return ClaimResult{}, err
 		}
-		var poolActive int64
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM capacity_reservations c JOIN nodes n ON n.id=c.node_id WHERE c.released_at IS NULL AND n.pool_id=$1", n.poolID).Scan(&poolActive); err != nil {
-			return ClaimResult{}, err
-		}
-		if poolActive >= int64(pol.MaxWorkers) {
+		if active.pool >= int64(pol.MaxWorkers) {
 			return none()
 		}
+		filter.limits(ctx, active, projectLimit)
 		// Page through the whole queue in fair order so incompatible runs at
 		// the head never starve a compatible one behind them.
 		var after *candidate
 		for {
-			page, last, err := candidatePageFor(ctx, tx, n, projectLimit, after)
+			page, last, err := fairPage(ctx, tx, filter, after)
 			if err != nil {
 				return ClaimResult{}, err
 			}
 			for _, c := range page {
+				if !n.eligible(c) {
+					continue
+				}
 				resp, ok, err := claimCandidate(ctx, tx, c, node, worker, n.caps[nodeproto.ControllerSourcesCapability], n.personalFetcher(), n.serviceAgent)
 				if err != nil {
 					return ClaimResult{}, err
@@ -417,35 +437,16 @@ func (s *Store) ClaimAttempt(ctx context.Context, node, worker, key string) (Cla
 	})
 }
 
-// candidatePageFor reads one keyset page of queued runs after the row after
-// (fair order; nil = from the start) whose project is below projectLimit
-// active attempts (projectLimit <= 0 disables that filter), and returns
-// those node n may run, plus the page's last row (nil when the queue is
-// exhausted).
-func candidatePageFor(ctx context.Context, tx pgx.Tx, n nodeView, projectLimit int64, after *candidate) ([]candidate, *candidate, error) {
-	page, last, err := fairPage(ctx, tx, projectLimit, after)
-	if err != nil {
-		return nil, nil, err
-	}
-	var out []candidate
-	for _, c := range page {
-		if n.eligible(c) {
-			out = append(out, c)
-		}
-	}
-	return out, last, nil
-}
-
 // fairPage reads one keyset page of decodable queued runs in fair order.
-func fairPage(ctx context.Context, tx pgx.Tx, projectLimit int64, after *candidate) ([]candidate, *candidate, error) {
+func fairPage(ctx context.Context, tx pgx.Tx, filter candidateFilter, after *candidate) ([]candidate, *candidate, error) {
 	var afterKey pgtype.Timestamptz
 	var afterTime *time.Time
 	var afterID *string
 	if after != nil {
 		afterKey, afterTime, afterID = after.dispatchedAt, &after.createdAt, &after.runID
 	}
-	rows, err := tx.Query(ctx, candidateSQL+"AND ($1::timestamptz IS NULL OR "+fairKey+">($4::timestamptz,$1::timestamptz,$2::uuid)) AND ($5<=0 OR "+projectActiveSQL+"<$5) ORDER BY "+fairKey+" LIMIT $3",
-		afterTime, afterID, candidatePage, afterKey, projectLimit)
+	rows, err := tx.Query(ctx, candidateSQL+"AND ($1::timestamptz IS NULL OR "+fairKey+">($4::timestamptz,$1::timestamptz,$2::uuid)) "+candidateFilterSQL+" ORDER BY "+fairKey+" LIMIT $3",
+		afterTime, afterID, candidatePage, afterKey, filter.full, filter.controllers, domain.ProfileStages, filter.sources, filter.offlineHosts, filter.personal)
 	if err != nil {
 		return nil, nil, err
 	}

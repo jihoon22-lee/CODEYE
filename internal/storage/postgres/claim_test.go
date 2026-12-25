@@ -253,11 +253,17 @@ func TestCapacityAccountingWithoutDoubleCounting(t *testing.T) {
 func TestClaimPagesPastIncompatibleQueueHead(t *testing.T) {
 	e := newNodeEnv(t)
 	n := e.enroll("a", e.root.ID)
-	e.idle(n)
 	for i := 0; i < candidatePage+5; i++ {
 		e.enqueue(fmt.Sprint("focused-", i), `{"profile":"focused","source_policy":"latest_at_acquire","scope":{"kind":"full"}}`)
 	}
+	// These pass the SQL filter but fail strict decoding. The cursor must
+	// advance across a whole page even if it yields no runnable candidate.
+	for i := 0; i < candidatePage; i++ {
+		e.enqueue(fmt.Sprint("invalid-", i), `{"profile":"stages","source_policy":"other","scope":{"kind":"full"}}`)
+	}
 	want := e.enqueue("deep", fullRun)
+	// Creating the queue can take longer than the node freshness window.
+	e.idle(n)
 	if c := e.claimOK(n, n.workers[0], "k"); c.Lease.RunID != want.ID {
 		t.Fatalf("claimed %s", c.Lease.RunID)
 	}
@@ -423,4 +429,45 @@ func TestPinnedRetryRequiresSnapshotLocation(t *testing.T) {
 		t.Fatalf("task status after retry %+v", st)
 	}
 	_ = snap
+}
+
+// A snapshot on the wrong node must not be counted as a runnable retry
+// by a pool that has the right local capability on a different node.
+func TestCandidateFilterKeepsSourceAndSnapshotOnTheSameNode(t *testing.T) {
+	e, holder, r, _ := releaseFixture(t)
+	if next, how, err := e.s.RetryRun(e.ctx, e.user, r.ID); err != nil || how != RetrySameRun || next.ID != r.ID {
+		t.Fatalf("retry %v %v %v", next, how, err)
+	}
+	other := e.enroll("other", e.root.ID)
+	e.idle(other)
+	page := func() []candidate {
+		t.Helper()
+		tx, err := e.s.pool.Begin(e.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(e.ctx)
+		nodes, err := loadNodeViews(e.ctx, tx, []string{holder.id, other.id}, "")
+		if err != nil || len(nodes) != 2 {
+			t.Fatalf("nodes %d: %v", len(nodes), err)
+		}
+		var filter candidateFilter
+		for _, n := range nodes {
+			filter.add(n)
+		}
+		filter.limits(e.ctx, reservationCounts{}, 1)
+		p, last, err := fairPage(e.ctx, tx, filter, nil)
+		if err != nil || last != nil {
+			t.Fatalf("cursor %+v: %v", last, err)
+		}
+		return p
+	}
+	e.beat(holder, hb(holder.workers, "idle", append(capable(), nodeproto.GitSourceCapability("github.com"))))
+	if p := page(); len(p) != 0 {
+		t.Fatalf("split grants admitted %d runs", len(p))
+	}
+	e.idle(holder)
+	if p := page(); len(p) != 1 || p[0].runID != r.ID {
+		t.Fatalf("matching holder found %d runs", len(p))
+	}
 }
