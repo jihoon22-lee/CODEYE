@@ -60,6 +60,7 @@ export const checklistKo = {
   discard: '변경 취소',
   saved: '저장했습니다. 다음 분석부터 씁니다.',
   conflict: '고치는 동안 분석이나 다른 사람이 새 목록을 저장했습니다. 새 목록을 불러온 뒤 다시 고쳐 주세요.',
+  keptDuringReload: '새 목록을 불러오는 동안 더 고친 내용이 있어 지금 적은 내용을 유지했습니다. 새 목록으로 바꾸려면 다시 불러오세요.',
   readNewest: '새 목록 불러오기 (내 변경은 사라짐)',
   refused: '저장하지 않았습니다. 아래를 고쳐 주세요.',
   fault: (what: string, field: string | null, why: string) => (field === null ? `${what}: ${why}` : `${what} · ${field}: ${why}`),

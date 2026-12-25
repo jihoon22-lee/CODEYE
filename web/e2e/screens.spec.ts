@@ -133,6 +133,41 @@ for (const width of [390, 1440]) {
       expect(await sideways(page)).toBeLessThanOrEqual(0);
     });
 
+    test('the checklist keeps edits made while a new revision is loading', async ({ page }) => {
+      await open(page, '#/projects/p1/checklist');
+      await page.getByRole('button', { name: '로그인 고치기' }).click();
+      const name = page.getByLabel('이름', { exact: true }).first();
+      const save = page.getByRole('button', { name: '저장', exact: true });
+      const reload = page.getByRole('button', { name: /새 목록 불러오기/ });
+      let release!: () => void;
+      const waiting = new Promise<void>(resolve => { release = resolve; });
+      await page.route('**/projects/p1/checklist', async route => {
+        if (route.request().method() === 'PUT') {
+          return route.fulfill({ status: 409, json: { error: { code: 'CONFLICT', message: 'conflict', retryable: false, request_id: 'x' } } });
+        }
+        await waiting;
+        return route.fallback();
+      });
+      await name.fill('먼저 고친 이름');
+      await save.click();
+      const reading = page.waitForRequest(r => r.method() === 'GET' && r.url().endsWith('/checklist'));
+      await reload.click();
+      await reading;
+      try {
+        await expect(save).toBeDisabled();
+        await name.fill('다시 고친 이름');
+      } finally {
+        release();
+      }
+      await expect(reload).toBeEnabled();
+      await expect(name).toHaveValue('다시 고친 이름');
+      await expect(page.getByText('저장하지 않은 변경이 있습니다.')).toBeVisible();
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+      await reload.click();
+      await expect(page.getByRole('button', { name: '로그인 고치기' })).toBeVisible();
+      await expect(save).toHaveCount(0);
+    });
+
     test('the service tab names its saved notice apart from the copy button of the address', async ({ page }) => {
       await open(page, '#/admin/service');
       await expect(page.locator('#service-address-value')).toContainText('codeye.example.com');
