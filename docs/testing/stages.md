@@ -30,6 +30,7 @@
 | TC-1674 | 단계가 끝날 때, 스냅샷에 있던 파일을 고치고 지우고 폴더와 바꾸고, 새 파일과 빌드 폴더를 남긴 작업 사본 | 스냅샷의 파일만 원래 내용으로 돌아오고 바뀐 파일의 이름이 나온다. 새 파일과 빌드 폴더는 남는다 | REQ-011,057; [A201](../decisions/stages.md#분석-단계) |
 | TC-1675 | 비밀정보 검사가 찾은 값과 인증값 모양이 출력에 있음. 값이 두 번의 읽기, 잘린 자리, 색 제어 문자에 걸침. 개인키가 나뉘어 나옴 | 모델이 받는 글, 남긴 파일, 명령 기록 어디에도 값이나 값의 조각이 없다. 가린 줄 앞뒤의 글은 남는다 | REQ-057, NFR-006; [A201](../decisions/stages.md#분석-단계) |
 | TC-1676 | 한 단계에서 파일과 홈에 설치한 패키지를 남기고 다음 단계를 연다 | 다음 단계에서 작업 사본과 홈이 그대로이고 명령 번호가 이어진다. `/tmp`와 앞 단계의 프로세스는 없다 | REQ-057; [A201](../decisions/stages.md#분석-단계) |
+| TC-1939 | 실행 권한이 없는 파일, 준비 단계 뒤 임시 홈에 추가한 프로그램, 자동 테스트를 따로 실행한 하위 앱, 검사 전의 옛 기록 | 대화마다 같은 공간의 실행 경로에서 다시 측정한다. 설치 위치를 노출하거나 명령 수를 더하지 않는다. 자동 테스트의 경로·결과와 앱 기동을 구분한다. 검사 전의 대화는 미측정으로 유지한다. | REQ-056,057; [A277](../decisions/stages.md#분석-단계) |
 | TC-1677 | 읽기 도구로 일반 파일, 비밀값이 있는 파일, 생성·압축 파일, 스냅샷 밖의 경로, 긴 파일, 여러 폴더의 검색을 요청 | 일반 파일은 스냅샷의 줄 번호와 함께 나온다. 통째로 뺀 파일은 내용 없이 이유로 거절되고, 목록은 읽을 수 없는 파일을 이유별 수로 알린다. 비밀정보 검사가 본 줄에서 가릴 값을 꺼낸다 | REQ-011,057, NFR-006; [A201](../decisions/stages.md#분석-단계) |
 | TC-1678 | 브라우저로 화면을 열고, 글·날짜·목록·파일을 넣고, 저장 단추를 두 번 누르고, 좁은 창으로 바꾸고, 화면을 저장. 콘솔 오류, 실패한 요청, 대화상자, 새 창, 멈춘 화면, 죽은 브라우저. 노드의 브라우저가 snap이거나 Playwright 캐시에만 있음 | 동작마다 번호와 화면의 글, 누를 수 있는 것의 목록이 나온다. 오류는 그 동작에 한 번 나온다. 저장한 그림이 파일로 남고 모델에게도 간다. 멈춘 화면은 멈췄다고 적고, 죽은 브라우저는 다시 뜬다. 공간 밖의 주소는 열지 않는다. 공간에서 돌 수 없는 브라우저는 고르지 않는다 | REQ-055,057; [A206](../decisions/stages.md#분석-단계) |
 | TC-1679 | 앱과 DB를 띄우고 부하를 건다. 준비되기 전에 끝난 앱, 요청 일부가 5xx이거나 답이 없는 앱, 공간 밖의 주소 | 준비 주소가 답하면 준비됨이고, 먼저 끝난 앱은 종료 코드와 출력이 나온다. DB는 비어 있고 단계 뒤에 남지 않는다. 부하의 요청 수, 실패 수, 상태별 수가 앱이 받은 것과 같고 시간은 답을 받은 요청의 것이다. 밖의 주소는 거절한다 | REQ-055,057; [A206](../decisions/stages.md#분석-단계) |
@@ -141,6 +142,7 @@
 | `TestPackagesComeThroughTheGateway` | TC-1856 | 실제 브라우저를 받아 여는 것 |
 | `TestEnvironmentFollowsWhatMayBeFetched`, `TestCommandsGetTheirOwnEnvironment`, `TestRunSaysWhatMayBeDownloaded` | TC-1857 | 없음 |
 | `TestTheMachineIDIsTheAnalysisOwn` | TC-1858 | 없음 |
+| `TestProgramsMeasuredAgainInsideEachSpace`, `TestExecutableNamesWithoutPathsOrInvocation`, `TestCommandToolNamesOnlyCheckedPrograms` | TC-1939 | 없음 |
 | `TestGatewayCountsEveryByteSent`, `TestGatewayCountsARequestWithoutAnAnswer`, `TestGatewayOpensOnlyTheListedRegistries`, `TestGatewayForwardsReadsOfAPlainOperatorRegistry`, `TestPackagesComeThroughTheGateway`, `TestAnalysisGoesThroughEveryStage`, `TestStageRecordRoundTrip` | TC-1859 | 없음 |
 
 ### 단계 실행과 기록의 시험
@@ -170,6 +172,7 @@
 | `TestPlacesOfTheSnapshot` | TC-1703 | 없음 |
 | `TestRecordingTools`, `TestFinishIsSentBackWhileSomethingIsOpen`, `TestToolsStopAtTheConversationsLimits` | TC-1704 | 없음 |
 | `TestStageRecordRoundTrip` | TC-1705 | 없음 |
+| `TestConversationProgramsKeepOnlyKnownNames`, `TestAppGetsPreparationAndRunResultsForEachModule` | TC-1939 | 없음 |
 | `TestEvidenceOfARecord` | TC-1706 | 없음 |
 | `TestSavedEvidence` | TC-1707 | 없음 |
 | `TestToolResultsOfAStage`, `TestStaticRowsLeaveOutOpengrep` | TC-1708 | 없음 |

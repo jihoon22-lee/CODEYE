@@ -172,7 +172,14 @@ const shopPage = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><me
 <div id="host"></div><p id="out">아직 없음</p><div style="width:700px">넓은 표</div>
 <script>
 let n = 0;
-f.onsubmit = async (e) => { e.preventDefault(); const r = await fetch('/order', {method: 'POST', body: [who.value, pw.value.length, day.value, size.value, gift.checked, note.files.length].join()}); n++; out.textContent = '주문 ' + n + ': ' + await r.text(); };
+f.onsubmit = async (e) => {
+  e.preventDefault();
+  const r = await fetch('/order', {method: 'POST', body: [who.value, pw.value.length, day.value, size.value, gift.checked, note.files.length].join()});
+  // A later response can finish before this body. Count completed orders.
+  const body = await r.text();
+  n++;
+  out.textContent = '주문 ' + n + ': ' + body;
+};
 const [who, pw, day, size, gift, note] = f.elements;
 bad.onclick = () => { fetch('/missing'); console.error('나쁜 일', 7); setTimeout(() => { throw new Error('boom'); }); };
 ask.onclick = () => { out.textContent = confirm('지울까요?') ? '지움' : '취소'; document.cookie = 'seen=1'; };
@@ -180,7 +187,8 @@ host.attachShadow({mode: 'open'}).innerHTML = '<button onclick="document.getElem
 if (document.cookie) out.textContent = '쿠키 ' + document.cookie;
 </script></body></html>`
 
-const shopServer = `import http.server, time
+const shopServer = `import http.server, itertools, time
+orders = itertools.count(1)
 class H(http.server.BaseHTTPRequestHandler):
     def out(self, code, body, kind='text/html; charset=utf-8'):
         b = body.encode(); self.send_response(code); self.send_header('Content-Type', kind); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
@@ -188,7 +196,21 @@ class H(http.server.BaseHTTPRequestHandler):
         page = {'/': open('/work/shop.html').read(), '/next': '<title>next</title><p>second page</p>', '/hang': '<button onclick="while (true);">go</button>', '/popup': '<title>popup</title><p>a window</p>'}.get(self.path)
         self.out(200, page) if page else self.out(404, 'no')
     def do_POST(self):
-        body = self.rfile.read(int(self.headers['Content-Length'])).decode(); time.sleep(0.2); self.out(200, body, 'text/plain')
+        body = self.rfile.read(int(self.headers['Content-Length']))
+        # Split one reply so the two fast clicks can finish in reverse order.
+        if next(orders) == 2:
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/plain')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body[:1])
+            self.wfile.flush()
+            time.sleep(0.6)
+            self.wfile.write(body[1:])
+        else:
+            time.sleep(0.2)
+            self.out(200, body.decode(), 'text/plain')
     def log_message(self, *a): pass
 http.server.ThreadingHTTPServer(('127.0.0.1', 8000), H).serve_forever()
 `

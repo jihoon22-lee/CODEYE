@@ -115,6 +115,14 @@ def check_records(root, records, stored, as_saved=()):
         assert not record.get("condition") and record["conversations"], (name, record.get("condition"))
         if ran:
             assert result["status"] == ("partial" if name in PARTIAL else "done"), (name, result["status"], result.get("reason"), record["changes"])
+        for talk in record["conversations"]:
+            if ran and name in NEEDS_COMMANDS:
+                assert "programs" in talk, (name, talk["number"])
+            if "programs" in talk:
+                checked = talk["programs"]
+                names = checked["found"] + checked["missing"]
+                assert "sh" in checked["found"] and "ffmpeg" in names, (name, names)
+                assert len(names) == len(set(names)) and all("/" not in tool for tool in names), names
         for talk in went_on(record):
             assert talk["finish"] and not talk.get("ended"), (name, talk)
             if ran and any(e.get("result") == "not_tried" for l in result.values() if isinstance(l, list) for e in l):

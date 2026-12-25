@@ -168,7 +168,11 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 				out.stopped = append(out.stopped, r.Process)
 			}
 		}()
-		if s.Offers().Browser {
+		offers := s.Offers()
+		if offers.Programs.Valid() {
+			out.record.Programs = offers.Programs
+		}
+		if offers.Browser {
 			pen.unseen = t.unseen
 		}
 		sets = append(sets, metered{Toolset: stagetools.NewCommandSet(watched{s, t.evidence}), meter: m})

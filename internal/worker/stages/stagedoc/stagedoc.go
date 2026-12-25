@@ -22,6 +22,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/space"
 )
 
 const (
@@ -226,6 +227,9 @@ type Conversation struct {
 	EndedAt   time.Time `json:"ended_at"`
 	Messages  int       `json:"messages"`
 	Steps     int       `json:"steps"`
+	// Programs belongs to this conversation's space. Earlier records and
+	// stages without a command space have no measurement.
+	Programs *space.ProgramCheck `json:"programs,omitempty"`
 	// Tools counts the calls of each tool.
 	Tools map[string]Calls `json:"tools"`
 	// Records is how many entries it left.
@@ -410,6 +414,9 @@ func (d Document) check() error {
 		return err
 	}
 	for i, c := range d.Conversations {
+		if c.Programs != nil && !c.Programs.Valid() {
+			return errors.New("invalid space programs")
+		}
 		if c.Number != i+1 {
 			return errors.New("the conversations are not numbered in order")
 		}

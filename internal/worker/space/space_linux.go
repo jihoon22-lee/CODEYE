@@ -208,6 +208,7 @@ func (a *Attempt) Open(ctx context.Context, runner executor.Runner, stage Stage)
 		return nil, &Refusal{ReasonInitFailed, "the init did not start: " + runProblem(s.result)}
 	}
 	s.w = &wire{conn: conn}
+	plan.setup.CommandPath = plan.env["PATH"]
 	if err := s.w.send(plan.setup); err != nil {
 		return nil, &Refusal{ReasonInitFailed, err.Error()}
 	}
@@ -220,6 +221,9 @@ func (a *Attempt) Open(ctx context.Context, runner executor.Runner, stage Stage)
 	if first.Event != eventReady {
 		closeFiles(files)
 		return nil, &Refusal{first.Reason, first.Error}
+	}
+	if first.Programs.Valid() {
+		s.offers.Programs = first.Programs
 	}
 	_ = conn.SetReadDeadline(time.Time{})
 	if s.gate != nil {

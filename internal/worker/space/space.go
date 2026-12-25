@@ -131,8 +131,9 @@ type BrowserAction struct {
 // Offers is what this node's space can do beyond running commands. A tool
 // the node cannot serve is not offered to the model.
 type Offers struct {
-	Browser  bool `json:"browser"`
-	Database bool `json:"database"`
+	Programs *ProgramCheck `json:"programs,omitempty"`
+	Browser  bool          `json:"browser"`
+	Database bool          `json:"database"`
 	// Packages: the package gateway of this space is open. Public: it opens
 	// the public hosts too, not only the registries the operator set.
 	Packages bool `json:"packages"`

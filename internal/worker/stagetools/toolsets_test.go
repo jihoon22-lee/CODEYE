@@ -85,3 +85,17 @@ func TestRunSaysWhatMayBeDownloaded(t *testing.T) {
 		}
 	}
 }
+
+func TestCommandToolNamesOnlyCheckedPrograms(t *testing.T) {
+	for _, p := range []*space.ProgramCheck{nil, {Found: []string{"psql"}, Missing: []string{"ffmpeg"}}, {Found: []string{"/private/node"}, Missing: []string{}}} {
+		defs := NewCommandSet(&fakeSpace{offers: space.Offers{Programs: p}}).Definitions()
+		for _, d := range defs {
+			if d.Name != ToolRun {
+				continue
+			}
+			if strings.Contains(d.Description, "/private") || strings.Contains(d.Description, "Found psql.") != p.Valid() || strings.Contains(d.Description, "Missing from PATH were ffmpeg.") != p.Valid() {
+				t.Fatal(d.Description)
+			}
+		}
+	}
+}

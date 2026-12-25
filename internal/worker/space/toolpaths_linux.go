@@ -18,19 +18,6 @@ var systemPath = []string{"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/us
 
 var systemLinks = []string{"/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"}
 
-// developerTools are the programs FindTools looks for: the build and run
-// tools of the languages an analysis meets, and the services an app may
-// need beside it.
-var developerTools = []string{
-	"python3", "python", "pip3", "pip", "uv", "uvx", "poetry", "pipenv", "pdm", "hatch",
-	"node", "npm", "npx", "pnpm", "yarn", "bun", "deno",
-	"go", "gofmt", "cargo", "rustc",
-	"java", "javac", "mvn", "gradle", "kotlinc",
-	"gcc", "g++", "cc", "c++", "clang", "clang++", "make", "cmake", "ninja", "meson", "pkg-config",
-	"git", "jq", "curl", "sqlite3", "ruby", "php",
-	"redis-server", "mysqld", "mariadbd", "mongod", "memcached",
-}
-
 // FindTools looks for the usual build and run tools in the directories of
 // pathList (a PATH value) for Config.Tools. A rustup proxy is left out: it
 // needs the account's rustup home, so the caller names the toolchain's own

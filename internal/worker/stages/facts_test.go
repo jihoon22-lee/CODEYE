@@ -14,6 +14,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/deps/depdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/resultdoc"
 )
 
@@ -159,6 +160,32 @@ func TestStageNamesSplitPackagesAndUnfinishedWork(t *testing.T) {
 	for _, want := range []string{"Go 테스트 4묶음 중 집계 3 · 미집계 1 · 통과 3 · 실패 1 · 건너뜀 2", "실패 TestNew", "test.go.p02", "./api/..."} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in %s", want, text)
+		}
+	}
+}
+
+func TestAppGetsPreparationAndRunResultsForEachModule(t *testing.T) {
+	w := &toolWork{results: map[string]analysis.TaskResult{}}
+	cache := "rust/cargo"
+	putTask(t, w, "deps.rust.m01", domain.StageEnvironment, domain.TaskSucceeded, "", depdoc.MediaType, depdoc.Record{Module: depdoc.Module{Path: "demo"}, Manager: depdoc.Manager{Name: "cargo"}, State: depdoc.StatePrepared, Cache: depdoc.Cache{Kind: depdoc.CacheShared, Key: &cache}, Counts: depdoc.Counts{Prepared: 3}})
+	putTask(t, w, "deps.javascript", domain.StageEnvironment, domain.TaskSucceeded, "", depdoc.MediaType, depdoc.Record{Module: depdoc.Module{Path: "ui"}, Manager: depdoc.Manager{Name: "npm"}, State: depdoc.StatePrepared, Cache: depdoc.Cache{Kind: depdoc.CacheAttempt}, InstalledDirs: []string{"ui/node_modules"}})
+	putTask(t, w, "test.rust.m01", domain.StageTest, domain.TaskFailed, "test_command_failed", "", nil)
+	putTask(t, w, "test.javascript-unit", domain.StageTest, domain.TaskUnsupported, "test_tool_unavailable", "", nil)
+	for key, dir := range map[string]string{"test.rust.m01": "[REDACTED]/demo", "test.javascript-unit": "/unrelated/host/path"} {
+		r := w.results[key]
+		r.Executions = []analysis.Execution{{Name: "test.run", Result: executor.Result{Command: executor.CommandRecord{Dir: dir}}}}
+		w.results[key] = r
+	}
+	for _, stage := range []string{"build", "app", "test"} {
+		text := w.of(stage).text()
+		if strings.Contains(text, "/unrelated/") || strings.Contains(text, cache) {
+			t.Fatal(text)
+		}
+		if stage != "test" && (!strings.Contains(text, "demo(cargo)") || !strings.Contains(text, "자동 검사용 공유 캐시") || !strings.Contains(text, "ui(npm)") || !strings.Contains(text, "자동 검사 사본에 설치")) {
+			t.Fatal(text)
+		}
+		if stage != "build" && (!strings.Contains(text, `실행 폴더 "demo"`) || !strings.Contains(text, "test.rust.m01") || !strings.Contains(text, "test.javascript-unit")) {
+			t.Fatal(text)
 		}
 	}
 }
