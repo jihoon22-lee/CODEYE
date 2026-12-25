@@ -615,10 +615,21 @@ func (w *toolWork) goImports() map[string][]string {
 
 func (w *toolWork) tests(f *facts) {
 	var lines []string
+	var parts report.GoTestParts
 	for _, t := range w.all(func(s analysis.TaskSpec) bool { return s.Stage == domain.StageTest }) {
 		line := t.spec.Key + ": " + whyText(t.result.Status, t.result.Reason)
 		var d resultdoc.Document
-		if t.artifact(resultdoc.MediaType, &d) {
+		hasCases := t.artifact(resultdoc.MediaType, &d)
+		var counts *resultdoc.Counts
+		if hasCases && (t.result.Status == domain.TaskSucceeded || t.result.Status == domain.TaskFailed ||
+			report.SkippedGoTests(t.result.Status, t.result.Reason, d.Counts)) {
+			counts = &d.Counts
+		}
+		part := parts.Add(t.spec.Key, counts)
+		if part > 0 {
+			line += fmt.Sprintf(" (%q)", t.spec.Title)
+		}
+		if hasCases && (part == 0 || counts != nil) {
 			line += fmt.Sprintf(". %s 통과 %d, 실패 %d, 건너뜀 %d", d.Runner, d.Counts.Passed, d.Counts.Failed, d.Counts.Skipped)
 			failed := 0
 			for _, c := range d.Cases {
@@ -635,6 +646,9 @@ func (w *toolWork) tests(f *facts) {
 			}
 		}
 		lines = append(lines, line)
+	}
+	if text := parts.Summary(report.Korean); text != "" {
+		lines = append([]string{text}, lines...)
 	}
 	f.add("플랫폼이 돌려 본 기존 테스트(번호가 없으므로 근거로 쓰려면 다시 돌린다)", lines...)
 }

@@ -680,6 +680,8 @@ var koSectionLabels = map[string]string{
 	"col.task":                             "작업",
 	"tests.test":                           "테스트",
 	"tests.contract_observation":           "인용한 테스트의 실행 결과",
+	"tests.parts":                          "Go 테스트 %d묶음 중 집계 %d · 미집계 %d",
+	"tests.part":                           "묶음 %d",
 	"tests.case_counts":                    "통과 %d · 실패 %d · 건너뜀 %d",
 	"tests.declaration":                    "테스트 선언 위치",
 	"tests.test_failed":                    "테스트 실패",

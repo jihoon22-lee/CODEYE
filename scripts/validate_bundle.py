@@ -140,6 +140,10 @@ def main() -> None:
     test_results = json_file(ROOT / "examples/test-results.json")
     validate_test_results = validators["test-results.schema.json"].validate
     validate_test_results(test_results)
+    part = json_file(ROOT / "examples/test-results-go.json")
+    validate_test_results(part)
+    for key in ("test.go.p00", "test.go.p09", "test.go.p01.m02", "test.python.p01"):
+        expect_invalid("invalid test result group " + key, validate_test_results, part | {"task_key": key})
     for bad in (test_results | {"counts": {"passed": 0, "failed": 0, "skipped": 0}},
                 test_results | {"cases": [{"name": "example", "status": "failed", "path": "tests/example.py"}]}):
         expect_invalid("test result without a terminal case or with an incomplete location", validate_test_results, bad)

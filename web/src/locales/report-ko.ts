@@ -67,6 +67,8 @@ export const reportKo = {
   tests: {
     heading: '기존 테스트 실행 결과', test: '테스트', declaration: '테스트 선언 위치', unverified: '실행 결과 미확인',
     contractObservation: '인용한 테스트의 실행 결과',
+    parts: (total: number, counted: number) => `Go 테스트 ${total}묶음 중 집계 ${counted} · 미집계 ${total - counted}`,
+    part: (number: number) => `묶음 ${number}`,
     caseCounts: (passed: number, failed: number, skipped: number) => `통과 ${passed} · 실패 ${failed} · 건너뜀 ${skipped}`,
     testFailed: '테스트 실패', unidentified: '개별 테스트 미식별', nameWithheld: '테스트 이름 생략',
     commandExit: (code: number) => `명령 종료 코드 ${code}`,

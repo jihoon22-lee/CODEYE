@@ -779,6 +779,8 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `documents.documentation_gaps` | 공개 CLI 선언의 `source`와 이름을 검색한 안내 문서 `searched`를 함께 제공한다. 코드 미포함 응답은 `symbol`과 `default`를 생략하고 선언 위치와 검색 범위를 보존한다. |
 | `executions[].go_test_failures` | 실패한 Go 테스트의 선언 경로와 줄. 코드 포함 응답에는 확인한 테스트 이름도 들어간다. 배열이 없으면 실행 상태·종료 코드와 `coverage.test_status`를 읽는다. [예시](../examples/go-test-failures.json) |
 
+[나눠 실행한 Go 테스트](EXECUTION.md#기존-테스트-실행)는 `test.go`나 `test.go.m01` 같은 모듈 작업 키 뒤에 `.p01`부터 `.p08`까지 묶음 번호를 붙인다. `executions`에서 묶음별 `test.run`을 구분한다. [결과 예시](../examples/test-results-go.json)처럼 실행마다 별도로 기록하므로 전체 건수는 `test_cases`가 있는 실행끼리만 더한다. 집계가 없는 묶음은 작업의 상태와 사유를 참조한다.
+
 **테스트 케이스.** 생성기 19부터 `executions[].test_cases`는 이번 `test.run`에 연결된 `runner`, `counts.{passed,failed,skipped}`를 제공한다. 코드 포함 응답의 선택 필드 `cases`는 최대 128개이며 검증한 위치만 경로·줄을 갖는다. 전체 개수는 표본 길이와 다를 수 있다. 코드 미포함 응답에서는 `cases`를 생략한다. [보고서 스키마](../schemas/report.schema.json)
 
 **발췌와 내보내기.** 발췌는 고정 스냅샷에 저장한 원문이다.

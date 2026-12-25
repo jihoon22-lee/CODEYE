@@ -124,6 +124,45 @@ describe('existing test results', () => {
     expect(within(table).queryByText('test.go')).toBeNull();
   });
 
+  it('adds only finished package results, keeping a timeout and a failing declaration in view', () => {
+    const doc = testReport();
+    doc.builder.version = '19';
+    const commands = doc.executions.filter((x: { name: string }) => x.name === 'test.run');
+    for (const [i, key] of ['test.go', 'test.go.m02', 'test.python'].entries()) {
+      const part = 'test.go.m01.p0' + (i + 1);
+      const task = doc.tasks.find((x: {key: string}) => x.key === key);
+      const exec = commands.find((x: {task_key: string}) => x.task_key === key);
+      task.key = exec.task_key = part;
+      exec.argv = ['unshare', '[REDACTED]', 'test', '-json', '-race', './part' + (i + 1) + '/...'];
+      if (i === 2) {
+        task.status = exec.status = 'timed_out';
+        task.reason = 'timeout';
+        exec.exit_code = null;
+      } else {
+        exec.stdout_truncated = exec.stderr_truncated = false;
+        exec.test_cases = { runner: 'go', counts: { passed: i * 2, failed: 1 - i, skipped: i } };
+      }
+    }
+    const second = doc.tasks.find((task: {key: string}) => task.key === 'test.go.m01.p02');
+    const execution = commands.find((e: {task_key: string}) => e.task_key === second.key);
+    const key = 'test.go.m01.p04';
+    doc.tasks.push({ ...second, key, status: 'unsupported', reason: 'no_tests_executed' });
+    doc.executions.push({ ...execution, task_key: key, argv: ['go', 'test', '-json', './part4/...'],
+      test_cases: { runner: 'go', counts: { passed: 0, failed: 0, skipped: 1 } } });
+    const report = parseAnalysisReport(doc, doc.run_id);
+    expect(report.testResults?.tasks.map(x => x.result)).toEqual(['failed', 'passed', 'unverified', 'unverified']);
+    const { container } = render(<ReportDocument report={report} />);
+    fireEvent.click(screen.getByRole('button', { name: t.reading.viewArea(t.reading.testsOutcome) }));
+    const results = container.querySelector('.report-test-results')!;
+    expect(results.querySelector('summary')?.textContent).toContain('Go 테스트 4묶음 중 집계 3 · 미집계 1 · 통과 2 · 실패 1 · 건너뜀 2');
+    expect(results.textContent).toContain(failure.name);
+    for (const n of [1, 2, 3, 4]) {
+      expect(results.textContent).toContain('묶음 ' + n);
+      expect(results.textContent).toContain('./part' + n + '/...');
+    }
+    expect(results.textContent).not.toContain('[REDACTED]');
+  });
+
   it('shows command metadata once for multiple failed tests in a single suite', () => {
     const doc = testReport();
     const execution = doc.executions.find((e: Record<string, unknown>) => e.task_key === 'test.go');

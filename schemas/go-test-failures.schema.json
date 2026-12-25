@@ -10,7 +10,7 @@
     "run_id": {"$ref": "#/$defs/id"},
     "attempt_id": {"$ref": "#/$defs/id"},
     "snapshot_manifest_digest": {"$ref": "#/$defs/digest"},
-    "task_key": {"type": "string", "pattern": "^test\\.go(?:\\.m[0-9]{2,})?$"},
+    "task_key": {"type": "string", "pattern": "^test\\.go(?:\\.m[0-9]{2,})?(?:\\.p0[1-8])?$"},
     "stdout_sha256": {"$ref": "#/$defs/digest"},
     "failures": {"type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true, "items": {
       "type": "object",

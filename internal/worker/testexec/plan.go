@@ -14,6 +14,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/python"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/rustpack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/goplan"
 )
 
 const (
@@ -55,21 +56,29 @@ func withOmissions(plans []testPlan, ecosystem string, dirs []string) []testPlan
 }
 
 func plans(job analysis.Job) ([]testPlan, error) {
-	manifest := job.Snapshot.Manifest
-	files := govet.IncludedFiles(manifest)
-	goModules, omittedGo, err := govet.PlanModules(manifest, job.Scope, goKey, "Go 테스트")
+	return selectedPlans(job, true)
+}
+
+func goPlans(job analysis.Job, files map[string]source.Entry, splitGo bool) ([]testPlan, error) {
+	goModules, omittedGo, err := govet.PlanModules(job.Snapshot.Manifest, job.Scope, goKey, "Go 테스트")
 	if err != nil {
 		return nil, err
 	}
 	var out []testPlan
-	goDirs := govet.ModuleDirs(files)
-	for _, mod := range goModules {
-		inScope := govet.GoFilesInScope(files, goDirs, mod.ModuleDir, mod.Patterns)
-		if slices.ContainsFunc(inScope, func(p string) bool { return strings.HasSuffix(p, "_test.go") }) {
-			out = append(out, task(mod.Key, mod.ModuleDir, mod.Title, mod.Patterns...))
-		}
+	modules := goplan.Tests(goModules, files, govet.ModuleDirs(files), splitGo)
+	for _, mod := range stableGoSelections(job, goModules, modules) {
+		out = append(out, task(mod.Key, mod.ModuleDir, mod.Title, mod.Patterns...))
 	}
-	out = withOmissions(out, "go", omittedGo)
+	return withOmissions(out, "go", omittedGo), nil
+}
+
+func selectedPlans(job analysis.Job, splitGo bool) ([]testPlan, error) {
+	manifest := job.Snapshot.Manifest
+	files := govet.IncludedFiles(manifest)
+	out, err := goPlans(job, files, splitGo)
+	if err != nil {
+		return nil, err
+	}
 	js, err := javascriptPlans(job)
 	if err != nil {
 		return nil, err

@@ -26,7 +26,7 @@ const (
 var (
 	invalid = errors.New("invalid test result evidence")
 	digest  = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	taskKey = regexp.MustCompile(`^test\.[a-z0-9-]+(?:\.m[0-9]{2,})?$`)
+	taskKey = regexp.MustCompile(`^test\.(?:[a-z0-9-]+(?:\.m[0-9]{2,})?|go(?:\.m[0-9]{2,})?\.p0[1-8])$`)
 )
 
 type Counts struct {

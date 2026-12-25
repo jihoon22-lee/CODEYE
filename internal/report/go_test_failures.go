@@ -11,6 +11,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/sourceexcerpt"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/faildoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/goplan"
 )
 
 const (
@@ -56,7 +57,7 @@ func (in *Input) ReadGoTestFailureBodies(read func(ArtifactRef) ([]byte, bool)) 
 		return
 	}
 	var remaining int64 = MaxDecodedBytes
-	for _, c := range in.goTestFailureSources(manifest, rm, arts, states) {
+	for _, c := range in.goTestFailureSources(in.goTests(manifest, rm), rm, arts, states) {
 		size := c.sidecar.SizeBytes + c.log.SizeBytes
 		if size > remaining {
 			continue
@@ -89,8 +90,18 @@ func matchesTestArtifact(a ArtifactRef, bytes []byte) bool {
 	return len(bytes) > 0 && int64(len(bytes)) == a.SizeBytes && domain.Digest(bytes) == a.SHA256
 }
 
-func (in Input) goTestFailureSources(manifest source.Manifest, rm analysis.ResultManifest, arts map[string]ArtifactRef, states map[string]*taskState) []goTestFailureSource {
-	if !in.mayHaveGoTestFailures() || rm.CleanupState != "confirmed" {
+// goTests reconstructs the module and package selections once for both
+// failure locations and case documents. Unpartitioned and older jobs
+// keep their existing command checks.
+type goTests struct {
+	files map[string]source.Entry
+	dirs  []string
+	plans map[string]govet.ModuleTask
+}
+
+func (in Input) goTests(manifest source.Manifest, rm analysis.ResultManifest) *goTests {
+	split := slices.ContainsFunc(rm.Tasks, func(t analysis.ManifestTask) bool { return splitGoTest(t.Key) })
+	if !split && !in.mayHaveGoTestFailures() {
 		return nil
 	}
 	modules, _, err := govet.PlanModules(manifest, domain.Scope{Kind: in.Run.ScopeKind, Paths: in.Run.ScopePaths}, "test.go", "Go tests")
@@ -100,6 +111,49 @@ func (in Input) goTestFailureSources(manifest source.Manifest, rm analysis.Resul
 	plans := make(map[string]govet.ModuleTask, len(modules))
 	for _, m := range modules {
 		plans[m.Key] = m
+	}
+	files := govet.IncludedFiles(manifest)
+	dirs := govet.ModuleDirs(files)
+	if split {
+		for _, part := range goplan.Tests(modules, files, dirs, true) {
+			plans[part.Key] = part
+		}
+	}
+	return &goTests{files, dirs, plans}
+}
+
+func splitGoTest(key string) bool {
+	return strings.Contains(key, ".p") && faildoc.GoTask(key)
+}
+
+func (g *goTests) selection(key string, cmd analysis.ManifestCommand) (govet.ModuleTask, bool) {
+	if g == nil {
+		return govet.ModuleTask{}, false
+	}
+	m, ok := g.plans[key]
+	if !ok || cmd.Dir != m.ModuleDir {
+		return m, false
+	}
+	if splitGoTest(key) {
+		i := slices.Index(cmd.Argv, "test")
+		return m, i > 0 && (slices.Equal(cmd.Argv[i:], goplan.Arguments(m.Patterns, "", false)) || slices.Equal(cmd.Argv[i:], goplan.Arguments(m.Patterns, "", true)))
+	}
+	return m, matchesGoTestCommand(cmd.Argv, m.Patterns)
+}
+
+func (g *goTests) locations(plan govet.ModuleTask) map[string]string {
+	allowed := map[string]string{}
+	for _, p := range govet.GoFilesInScope(g.files, g.dirs, plan.ModuleDir, plan.Patterns) {
+		if strings.HasSuffix(p, "_test.go") && sourceexcerpt.SafePath(p) {
+			allowed[p] = g.files[p].SHA256
+		}
+	}
+	return allowed
+}
+
+func (in Input) goTestFailureSources(tests *goTests, rm analysis.ResultManifest, arts map[string]ArtifactRef, states map[string]*taskState) []goTestFailureSource {
+	if tests == nil || !in.mayHaveGoTestFailures() || rm.CleanupState != "confirmed" {
+		return nil
 	}
 	uses := map[string]int{}
 	for _, t := range rm.Tasks {
@@ -112,13 +166,10 @@ func (in Input) goTestFailureSources(manifest source.Manifest, rm analysis.Resul
 			}
 		}
 	}
-	files := govet.IncludedFiles(manifest)
-	dirs := govet.ModuleDirs(files)
 	var out []goTestFailureSource
 	for _, t := range rm.Tasks {
-		plan, planned := plans[t.Key]
 		fact := states[t.Key].facts // acceptResultManifest matched this task row.
-		if !planned || fact.Stage != string(domain.StageTest) || !failedGoTestTask(t.Key, fact.Status, deref(fact.Reason)) ||
+		if fact.Stage != string(domain.StageTest) || !failedGoTestTask(t.Key, fact.Status, deref(fact.Reason)) ||
 			t.Status != domain.TaskFailed || deref(t.Reason) != deref(fact.Reason) {
 			continue
 		}
@@ -127,7 +178,11 @@ func (in Input) goTestFailureSources(manifest source.Manifest, rm analysis.Resul
 			continue
 		}
 		e := uniqueTestRun(t.Executions)
-		if e == nil || e.Command.Dir != plan.ModuleDir || !matchesGoTestCommand(e.Command.Argv, plan.Patterns) ||
+		if e == nil {
+			continue
+		}
+		plan, planned := tests.selection(t.Key, e.Command)
+		if !planned ||
 			e.Status != executor.StatusExited || e.Cleanup != executor.CleanupConfirmed || e.ExitCode == nil || *e.ExitCode <= 0 ||
 			e.StdoutTruncated || e.StderrTruncated || e.StartedAt == "" || e.EndedAt == "" || e.StdoutArtifactID == nil {
 			continue
@@ -136,12 +191,7 @@ func (in Input) goTestFailureSources(manifest source.Manifest, rm analysis.Resul
 		if log.Role != analysis.RoleStdout || log.MediaType != "text/plain" || uses[log.ID] != 1 || log.SizeBytes <= 0 || log.SizeBytes > faildoc.MaxStdoutBytes {
 			continue
 		}
-		allowed := map[string]string{}
-		for _, p := range govet.GoFilesInScope(files, dirs, plan.ModuleDir, plan.Patterns) {
-			if strings.HasSuffix(p, "_test.go") && sourceexcerpt.SafePath(p) {
-				allowed[p] = files[p].SHA256
-			}
-		}
+		allowed := tests.locations(plan)
 		want := faildoc.Expect{RunID: in.Run.ID, AttemptID: in.Attempt.ID, Snapshot: in.Snapshot.ManifestDigest, TaskKey: t.Key,
 			ModuleDir: plan.ModuleDir, StdoutSHA256: log.SHA256, Lookup: func(p string) (string, bool) { sha, ok := allowed[p]; return sha, ok }}
 		out = append(out, goTestFailureSource{task: t.Key, sidecar: sidecar, log: log, want: want})
@@ -190,9 +240,9 @@ func uniqueTestRun(list []analysis.ManifestExecution) *analysis.ManifestExecutio
 	return result
 }
 
-func (in Input) decodeGoTestFailureEvidence(manifest source.Manifest, rm analysis.ResultManifest, arts map[string]ArtifactRef, states map[string]*taskState) map[string]goTestFailureEvidence {
+func (in Input) decodeGoTestFailureEvidence(tests *goTests, rm analysis.ResultManifest, arts map[string]ArtifactRef, states map[string]*taskState) map[string]goTestFailureEvidence {
 	out := map[string]goTestFailureEvidence{}
-	for _, c := range in.goTestFailureSources(manifest, rm, arts, states) {
+	for _, c := range in.goTestFailureSources(tests, rm, arts, states) {
 		body, stdout := in.Bodies[c.sidecar.ID], in.Bodies[c.log.ID]
 		if !matchesTestArtifact(c.sidecar, body) || !matchesTestArtifact(c.log, stdout) {
 			continue

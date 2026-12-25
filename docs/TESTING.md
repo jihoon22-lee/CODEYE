@@ -56,7 +56,7 @@
 | REQ-006,007,008 | ARCHITECTURE, ANALYZERS | TC-06,07,08,354, TC-1580~1583, TC-1600~1604 |
 | REQ-009,010,011 | REQUIREMENTS, REVIEW, ARCHITECTURE | TC-09,10,11,16, TC-1567, TC-1619 |
 | REQ-012,013 | ARCHITECTURE, REPORT | TC-1558~1560,1562,1563, TC-1570~1576, TC-1647~1651, TC-12,13,15,130,134,353,354,530,531,533,534, TC-1072~1074, TC-1080~1088, TC-1567, TC-1806,1808 |
-| REQ-014 | ARCHITECTURE, EXECUTION | TC-17,18,189, TC-1784,1791 |
+| REQ-014 | ARCHITECTURE, EXECUTION | TC-17,18,189, TC-1784,1791, TC-1937 |
 | REQ-016,017,034 | API, REPORT | TC-26,98,99,390~393,395, TC-1070,1071,1073, TC-1075~1079,1081,1082,1087, TC-1774,1775,1788,1790,1792,1795 |
 | REQ-018,019 | ARCHITECTURE, EXECUTION | TC-21,24,440~443, TC-560~569, TC-571~589, TC-596~597, TC-1785,1786 |
 | REQ-020,021 | EXECUTION | TC-19,20 |
@@ -108,6 +108,8 @@
 **UI 성능:** 큰 로그/다수 findings fixture에서 목록 페이지·검색·필터·키보드 이동을 시험한다. 정상 연결의 이벤트 반영 지연 목표를 측정하고 백엔드 처리 지연과 UI 지연을 구분한다. 결과는 OS·브라우저·데이터 크기와 함께 기록한다(NFR-004).
 
 ## 시험 실행 방법
+
+[TC-1937](testing/execution.md)의 장시간 실행은 네트워크와 프로세스를 격리할 수 있는 Linux에서 `CODEYE_LONG_TESTS=1 go test -timeout=65m -count=1 -v -run '^TestGoPackagesKeepCompletedResults$' ./internal/worker/testexec`로 확인한다. 네 패키지를 각각 455초 이상 실행하고, 별도 묶음의 제한시간을 2초로 줄여 실제 중단과 정리를 검사한다. 기본 시험에서는 긴 네 패키지의 대기를 생략한다.
 
 ### 성능 측정
 

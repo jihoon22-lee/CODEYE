@@ -23,7 +23,12 @@ type testFailureFixture struct {
 
 func newTestFailureFixture(t *testing.T) *testFailureFixture {
 	t.Helper()
-	f := newFixture(t, taskSpec{key: "test.go", status: "failed", required: true})
+	return goTestFailureForTask(t, "test.go")
+}
+
+func goTestFailureForTask(t *testing.T, key string) *testFailureFixture {
+	t.Helper()
+	f := newFixture(t, taskSpec{key: key, status: "failed", required: true})
 	f.in.Run.Profile = "with-tests"
 	f.in.Tasks[0].Stage = string(domain.StageTest)
 	f.in.Tasks[0].Reason = new(goTestFailureReason)
@@ -41,6 +46,11 @@ func newTestFailureFixture(t *testing.T) *testFailureFixture {
 		map[string]any{"path": testFailureFixturePath, "kind": "file", "size_bytes": len(source), "mode": 420, "sha256": blob, "encoding": "utf-8"},
 		map[string]any{"path": "elsewhere/out_test.go", "kind": "file", "size_bytes": len(source), "mode": 420, "sha256": blob, "encoding": "utf-8"},
 	)
+	if strings.Contains(key, ".p") {
+		for _, file := range []string{"alpha/a_test.go", "zeta/z_test.go"} {
+			entries = append(entries, map[string]any{"path": file, "kind": "file", "size_bytes": len(source), "mode": 420, "sha256": blob, "encoding": "utf-8"})
+		}
+	}
 	slices.SortFunc(entries, func(a, b any) int {
 		return strings.Compare(a.(map[string]any)["path"].(string), b.(map[string]any)["path"].(string))
 	})
@@ -63,7 +73,7 @@ func newTestFailureFixture(t *testing.T) *testFailureFixture {
 	log := add("stdout", "text/plain", stdout)
 	other := add("stdout", "text/plain", []byte("unrelated execution output\n"))
 	doc := faildoc.Document{SchemaVersion: faildoc.Version, RunID: f.in.Run.ID, AttemptID: f.in.Attempt.ID, Snapshot: snapshotSHA,
-		TaskKey: "test.go", StdoutSHA256: log.SHA256, Failures: []faildoc.Failure{{Package: "example.test/shipment/pkg", Test: "TestArrival",
+		TaskKey: key, StdoutSHA256: log.SHA256, Failures: []faildoc.Failure{{Package: "example.test/shipment/pkg", Test: "TestArrival",
 			Path: testFailureFixturePath, Line: 3, BlobSHA256: blob, ByteStart: len(before), ByteEnd: len(before) + len(namedFailure)}}}
 	sidecar := add("other", faildoc.MediaType, canonical(t, doc))
 	manifest.Tasks[0].Reason = f.in.Tasks[0].Reason
@@ -153,6 +163,37 @@ func TestReportBindsGoTestFailureInSelectedPackage(t *testing.T) {
 	want := []GoTestFailure{{Name: "TestArrival", Path: testFailureFixturePath, Line: 3}}
 	if !slices.Equal(testExecutions(r.Executions)["test.go"].GoTestFailures, want) {
 		t.Fatalf("selected Go package failure is absent: %+v", r.Executions)
+	}
+}
+
+func TestReportBindsGoFailureOnlyToItsPackageGroup(t *testing.T) {
+	for _, tc := range []struct {
+		key, pattern string
+		located      bool
+	}{
+		{"test.go.p04", "./pkg/...", true},
+		{"test.go.p04", "./elsewhere/...", false},
+		{"test.go.p03", "./pkg/...", false},
+		{"test.go.p04", "./...", false},
+		{"test.go.p04", "./... ./pkg/...", false},
+		{"test.go.p04", "-race ./pkg/...", true},
+		{"test.go.p03", "./elsewhere/...", false},
+	} {
+		t.Run(tc.key+tc.pattern, func(t *testing.T) {
+			f := goTestFailureForTask(t, tc.key)
+			cmd := &f.manifest.Tasks[0].Executions[1].Command
+			cmd.Argv = append(cmd.Argv[:4], "-vet=off", "-count=1", "-timeout=9m")
+			cmd.Argv = append(cmd.Argv, strings.Fields(tc.pattern)...)
+			f.setManifest(t, f.manifest)
+			r := build(t, f.in, DefaultRegistry())
+			e := testExecutions(r.Executions)[tc.key]
+			if (len(e.GoTestFailures) == 1) != tc.located || r.Coverage.TestStatus != TestFailed {
+				t.Fatalf("package failure %s %s: %v, status %s", tc.key, tc.pattern, e.GoTestFailures, r.Coverage.TestStatus)
+			}
+			if tc.located && !strings.Contains(string(RenderMarkdown(r, "0", Korean)), "./pkg/...") {
+				t.Error("package missing from export")
+			}
+		})
 	}
 }
 

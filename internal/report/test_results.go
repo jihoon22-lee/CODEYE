@@ -7,6 +7,8 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/faildoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/resultdoc"
 )
 
 const (
@@ -78,6 +80,65 @@ func (v secView) ReadsTests() bool {
 	return v.R.readsTests() && (v.R.Analysis == nil || slices.ContainsFunc(v.R.Tasks, func(t Task) bool { return testTaskKey(t.Key) }))
 }
 
+// GoTestParts counts the completed case documents of partitioned Go
+// modules. A missing or incomplete result never contributes a zero-pass
+// suite. Both the stage and the report keep the status of every task too.
+type GoTestParts struct {
+	Total, Counted int
+	Cases          resultdoc.Counts
+}
+
+// SkippedGoTests distinguishes a completed, skip-only case document
+// from a missing result. Its task stays unsupported, never successful.
+func SkippedGoTests(status domain.TaskStatus, reason string, c resultdoc.Counts) bool {
+	return status == domain.TaskUnsupported && reason == "no_tests_executed" && c.Passed == 0 && c.Failed == 0 && c.Skipped > 0
+}
+
+// Add returns the part number, zero for a task outside a split module.
+func (p *GoTestParts) Add(key string, counts *resultdoc.Counts) int {
+	_, suffix, split := strings.Cut(key, ".p")
+	if !split || !faildoc.GoTask(key) {
+		return 0
+	}
+	n, err := strconv.Atoi(suffix)
+	if err != nil || n < 1 {
+		return 0
+	}
+	p.Total++
+	if counts != nil {
+		p.Counted++
+		p.Cases.Passed += counts.Passed
+		p.Cases.Failed += counts.Failed
+		p.Cases.Skipped += counts.Skipped
+	}
+	return n
+}
+
+func (p GoTestParts) Summary(l Locale) string {
+	if p.Total == 0 {
+		return ""
+	}
+	s := tf(l, "tests.parts", p.Total, p.Counted, p.Total-p.Counted)
+	if p.Counted > 0 {
+		s += " · " + tf(l, "tests.case_counts", p.Cases.Passed, p.Cases.Failed, p.Cases.Skipped)
+	}
+	return s
+}
+
+// Only the trailing package arguments of a split command are targets.
+// The namespace launcher, flags, temporary paths and tools stay out.
+func goTestTargets(argv []string) string {
+	i := len(argv)
+	for i > 0 {
+		arg := argv[i-1]
+		if arg != "." && (!strings.HasPrefix(arg, "./") || domain.ValidateEvidencePath(strings.TrimSuffix(arg[2:], "/...")) != nil) {
+			break
+		}
+		i--
+	}
+	return strings.Join(argv[i:], " ")
+}
+
 func (v secView) TestRunPart() secPart {
 	r := v.R
 	if !v.ReadsTests() {
@@ -85,6 +146,7 @@ func (v secView) TestRunPart() secPart {
 	}
 	l := v.L
 	executions := testExecutions(r.Executions)
+	var parts GoTestParts
 	statusSummary := lab(l, "tests.summary", r.Coverage.TestStatus)
 	notStarted := len(executions) == 0
 	reasons := map[string]bool{}
@@ -128,6 +190,17 @@ func (v secView) TestRunPart() secPart {
 			counts := summary.Counts
 			details = append(details, tf(l, "tests.case_counts", counts.Passed, counts.Failed, counts.Skipped))
 			suite = summary.Runner
+		}
+		var counts *resultdoc.Counts
+		if execution.TestCases != nil && (status != TestNotRun ||
+			SkippedGoTests(domain.TaskStatus(task.Status), deref(task.Reason), execution.TestCases.Counts)) {
+			counts = &execution.TestCases.Counts
+		}
+		if part := parts.Add(task.Key, counts); part > 0 {
+			suite += " · " + tf(l, "tests.part", part)
+			if targets := goTestTargets(execution.Argv); targets != "" {
+				directory = strings.TrimSpace(directory + " " + targets)
+			}
 		}
 		state := secCell{Text: label, Note: strings.Join(details, " · ")}
 		if status == TestFailed && len(execution.GoTestFailures) > 0 && !locatedFailure(execution.TestCases) {
@@ -188,6 +261,9 @@ func (v secView) TestRunPart() secPart {
 				statusSummary += " · " + reason
 			}
 		}
+	}
+	if text := parts.Summary(l); text != "" {
+		statusSummary += " · " + text
 	}
 	return secPart{Fold: statusSummary, Table: table}
 }

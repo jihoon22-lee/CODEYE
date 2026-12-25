@@ -182,7 +182,8 @@ func Build(in Input, reg *Registry) (Report, error) {
 	graphTasks := map[string]bool{}
 	graphBudget := gograph.MaxBytes
 	if rm != nil {
-		testFailureEvidence := in.decodeGoTestFailureEvidence(manifest, *rm, artByID, states)
+		tests := in.goTests(manifest, *rm)
+		testFailureEvidence := in.decodeGoTestFailureEvidence(tests, *rm, artByID, states)
 		for _, k := range keys {
 			st := states[k]
 			if st.manifest == nil {
@@ -211,7 +212,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 					execution.GoTestFailures = evidence.rows
 					decoderOf[evidence.sidecar] = goTestFailureDecoder
 				}
-				if cases, id := in.testCases(st, execution, artByID, index); cases != nil {
+				if cases, id := in.testCases(st, execution, artByID, index, tests); cases != nil {
 					execution.TestCases = cases
 					decoderOf[id] = testResultDecoder
 				}

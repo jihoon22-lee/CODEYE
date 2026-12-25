@@ -117,6 +117,7 @@ export type CaseResults = { runner: string; passed: number; failed: number; skip
   cases: { name: string; status: string; path?: string; line?: number }[] };
 type TestResult = Task & {
   cases?: CaseResults;
+  part?: { number: number; targets: string[] };
   attempted: boolean; directory: string | null; exit: number | null; result: 'passed' | 'failed' | 'unverified';
   failures: GoTestFailure[];
 };
@@ -592,6 +593,22 @@ function leadRefinement(v: unknown, id: string, builder: unknown): NonNullable<F
   return out;
 }
 
+// A package group names its targets at the end of go test. Do not
+// expose the launcher, flags or a command's temporary directories here.
+function testPart(key: string, argv: unknown): TestResult['part'] {
+  const number = /^test\.go(?:\.m[0-9]{2,})?\.p0([1-8])$/.exec(key)?.[1];
+  if (!number) return undefined;
+  const targets: string[] = [];
+  if (Array.isArray(argv)) {
+    for (let i = argv.length - 1; i >= 0; i--) {
+      const arg = argv[i];
+      if (typeof arg !== 'string' || arg !== '.' && (!arg.startsWith('./') || !snapshotPath(arg.slice(2).replace(/\/\.\.\.$/, '')))) break;
+      targets.push(arg);
+    }
+  }
+  return { number: Number(number), targets: targets.reverse() };
+}
+
 export function parseAnalysisReport(
   value: unknown,
   expectedID: string,
@@ -776,7 +793,7 @@ export function parseAnalysisReport(
     const exit = execution.exit_code;
     const cwd = str(execution.cwd);
     if (!readsTests || coverage.test_status !== 'failed' || !builder18 ||
-      execution.name !== 'test.run' || !/^test\.go(?:\.m[0-9]{2,})?$/.test(key) || execution.status !== 'exited' || execution.cleanup !== 'confirmed' ||
+      execution.name !== 'test.run' || !/^test\.go(?:\.m[0-9]{2,})?(?:\.p0[1-8])?$/.test(key) || execution.status !== 'exited' || execution.cleanup !== 'confirmed' ||
       typeof exit !== 'number' || !Number.isSafeInteger(exit) || exit < 1 || (cwd !== '.' && (cwd === '[REDACTED]' || !snapshotPath(cwd))) ||
       !tasks.some(task => task.key === key && task.status === 'failed' && ['test_command_failed', 'test_dependencies_unavailable'].includes(task.reason ?? '')) || failedTests.has(key)) invalid();
     const failures = array(execution.go_test_failures, value => {
@@ -805,7 +822,7 @@ export function parseAnalysisReport(
         const cwd = typeof e?.cwd === 'string' ? e.cwd : '';
         const directory = cwd === '.' || cwd && cwd !== '[REDACTED]' && !/[:\\\u0000-\u001f\u007f]/.test(cwd) &&
           cwd.split('/').every(segment => segment && segment !== '.' && segment !== '..') ? cwd : null;
-        return { ...task, attempted: e !== undefined, directory, exit, result, failures: failedTests.get(task.key) ?? [], cases: caseResults.get(task.key) };
+        return { ...task, part: testPart(task.key, e?.argv), attempted: e !== undefined, directory, exit, result, failures: failedTests.get(task.key) ?? [], cases: caseResults.get(task.key) };
       }),
     };
   })() : undefined;
