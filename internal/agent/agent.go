@@ -237,6 +237,8 @@ type Agent struct {
 	failures  int
 	lastStart time.Time
 
+	readPressure func() admissionPressure
+
 	// Last successful heartbeat and the remaining allowance for new claims.
 	pressure    admissionPressure
 	freshClaims int
@@ -454,7 +456,7 @@ func New(cfg Config) (*Agent, error) {
 	if cfg.Autoscale {
 		scaler = &ControllerScaler{Cap: cfg.MaxWorkers}
 	}
-	return &Agent{cfg: cfg, client: client, workers: map[string]*workerProc{}, kickCh: make(chan struct{}, 1), hbNow: make(chan struct{}, 1), boot: domain.NewID()[:8], scaler: scaler}, nil
+	return &Agent{cfg: cfg, client: client, readPressure: hostPressure, workers: map[string]*workerProc{}, kickCh: make(chan struct{}, 1), hbNow: make(chan struct{}, 1), boot: domain.NewID()[:8], scaler: scaler}, nil
 }
 
 func (ag *Agent) dataRoot() string { return filepath.Join(ag.cfg.StateDir, "data") }

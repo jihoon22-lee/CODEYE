@@ -118,7 +118,8 @@ func TestPressurePacesClaimsButNotRenewals(t *testing.T) {
 				}
 				ag.workers[id] = worker
 			}
-			if err := ag.heartbeatWithPressure(t.Context(), tc.p); err != nil {
+			ag.readPressure = func() admissionPressure { return tc.p }
+			if err := ag.heartbeat(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 			capacity := <-capacities
@@ -129,6 +130,11 @@ func TestPressurePacesClaimsButNotRenewals(t *testing.T) {
 			if capacity.CPUCores != float64(expected) {
 				t.Fatalf("advertised %v cores, want %d", capacity.CPUCores, expected)
 			}
+			// A registered idle worker exited between report and claim.
+			gone := &workerProc{id: domain.NewID(), state: nodeproto.WorkerIdle, registered: true,
+				handlers: []workerproto.HandlerInfo{{Capability: "analysis:stages"}}, exited: make(chan struct{})}
+			close(gone.exited)
+			ag.workers[gone.id] = gone
 			ag.kickCh = make(chan struct{}, len(ag.workers))
 			ag.claimIdle()
 			ag.claimIdle() // a kick before the next heartbeat cannot spend the same allowance again

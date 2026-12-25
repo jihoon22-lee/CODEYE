@@ -103,6 +103,17 @@ func (ag *Agent) untilAnswered(att *activeAttempt, fn func() error) error {
 	}
 }
 
+// A final idle message can be handled after the process is reaped but
+// before awaitExit removes the worker from the agent's map.
+func (w *workerProc) hasExited() bool {
+	select {
+	case <-w.exited:
+		return true
+	default:
+		return false
+	}
+}
+
 // claimIdle asks for work only for registered idle workers with handlers.
 // Under pressure limit new claims before they contend with renewals, but
 // allow retrieval of an outstanding receipt even at zero spare capacity.
@@ -113,7 +124,7 @@ func (ag *Agent) claimIdle() {
 		return
 	}
 	for _, w := range ag.workers {
-		if w.state != nodeproto.WorkerIdle || w.att != nil || w.claimInFlight || w.draining || !w.registered || len(w.handlers) == 0 {
+		if w.state != nodeproto.WorkerIdle || w.att != nil || w.claimInFlight || w.draining || !w.registered || len(w.handlers) == 0 || w.hasExited() {
 			continue
 		}
 		resuming := w.claimKey != ""
@@ -291,7 +302,7 @@ func (ag *Agent) claimFor(w *workerProc, key string, resuming bool) {
 		reason, outcome = workerproto.CancelRunRequested, nodeproto.OutcomeCancelled
 	case ag.shutting:
 		reason = "agent_shutdown"
-	case ag.workers[w.id] != w:
+	case ag.workers[w.id] != w || w.hasExited():
 		reason = "worker_lost"
 	case time.Since(sent) >= safeFor:
 		// A stalled journal write can use up the watchdog margin too.

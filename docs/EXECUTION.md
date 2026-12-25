@@ -822,6 +822,8 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 
 정지할 때 워커가 입력을 읽지 않아도 정리 절차로 넘어간다. 종료 메시지를 쓰는 데 3초까지 기다린 뒤 입력을 닫는다. 워커가 실제로 끝났는지 확인하는 시간과 필요할 때 프로세스 그룹을 종료하는 시간은 별도다.
 
+워커의 프로세스를 회수해도 표준 출력을 즉시 닫지 않는다. 남은 기록을 읽고 순서대로 전달하되 다른 프로세스가 파이프를 열어 두면 워커 종료 확인 뒤 최대 3초까지만 기다린다. 표준 오류 복사에도 종료 뒤 3초의 한도가 있다. 끝난 워커가 보낸 유휴 신호로 새 작업을 받지 않는다. 이미 완료 요청을 처리하는 중이면 같은 실행에 `worker_lost`를 한 번 더 보내지 않는다. 이때는 기존 lease와 요청 재시도 한도 안에서 응답과 정리 결과를 기록한다. 완료 요청이 없으면 저널을 근거로 중단된 시도를 정리한다. 종료 시점에 배정된 시도의 마무리 기록이 빠져 있거나 워커 정리가 남아 있으면 정상 종료로 기록하지 않는다.
+
 - argv는 `<codeye> worker`다.
 - 환경은 `<state-dir>/workers/<id>/` 아래의 `HOME`·`TMPDIR`·`TMP`·`TEMP`, `LANG=C.UTF-8`, `--toolchain-path`의 `PATH`만 쓴다. 테스트 명령의 home·temp를 둘 짧은 디렉터리 `<state-dir>/t/<영숫자 4자>`는 hello의 `test_temp_root`로 준다([기존 테스트 실행](#기존-테스트-실행)). Windows는 `SystemRoot`를 더한다. 상속하는 값은 없다. 워커의 env·argv·IPC·journal에는 자격증명이 없다.
 - Linux: 자체 process group(pgid = pid)으로 만들고 `PR_SET_PDEATHSIG=SIGTERM`을 건다. PDEATHSIG는 fork한 OS thread가 끝날 때 발동하므로 agent 수명 동안 유지하는 전용 locked thread에서 시작한다.
