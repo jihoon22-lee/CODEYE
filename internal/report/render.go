@@ -1,10 +1,10 @@
 package report
 
 import (
-	"bytes"
 	"html/template"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Formats the API can export. JSON is the stored canonical document (or its
@@ -110,17 +110,11 @@ func short(s string) string {
 // or a code span, so tool text cannot create links, images, HTML or table
 // structure.
 func RenderMarkdown(r Report, digest string, l Locale) []byte {
-	if r.hasSections() {
-		return renderMarkdownSections(r, digest, l)
-	}
+	return RenderMarkdownAt(r, digest, l, DetailFull)
+}
+
+func renderLegacyMarkdown(p func(...string), r Report, digest string, l Locale) {
 	v := newView(r, digest, l)
-	var b strings.Builder
-	p := func(s ...string) {
-		for _, x := range s {
-			b.WriteString(x)
-		}
-		b.WriteByte('\n')
-	}
 	mdHeader(p, r, v, l)
 	mdPart(p, v.ReadingGuide(), l)
 	p("## ", mdText(l.Label("summary")))
@@ -172,7 +166,6 @@ func RenderMarkdown(r Report, digest string, l Locale) []byte {
 	mdAppendix(p, r, v, l, "## ")
 	mdTechnical(p, r, v, l)
 	p("digest sha256: ", mdCode(digest))
-	return []byte(b.String())
 }
 
 // mdHeader is the identity table and status banner both layouts start with.
@@ -650,39 +643,63 @@ func sortStrings(s []string) {
 	}
 }
 
-func oneLine(s string) string {
-	s = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ", "\t", " ", " ", " ", " ", " ").Replace(s)
-	var b strings.Builder
-	for _, r := range s {
-		if r < 0x20 || r == 0x7f {
-			b.WriteRune(' ')
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
+func oneLine(s string) string { return plainText(s, false) }
 
-// mdText escapes plain text: CommonMark punctuation gets a backslash, HTML
-// metacharacters become entities and table pipes are escaped.
-func mdText(s string) string {
-	s = oneLine(s)
+// mdText escapes plain text for Markdown, including table pipes.
+func mdText(s string) string { return plainText(s, true) }
+
+// Copy whole spans and allocate only when the text actually changes.
+// CRLF becomes one space. Invalid UTF-8 follows range's replacement rule.
+func plainText(s string, markdown bool) string {
 	var b strings.Builder
-	for _, r := range s {
-		switch r {
-		case '&':
-			b.WriteString("&amp;")
-		case '<':
-			b.WriteString("&lt;")
-		case '>':
-			b.WriteString("&gt;")
-		case '\\', '`', '*', '_', '{', '}', '[', ']', '(', ')', '#', '+', '-', '!', '|', '~', ':', '.', '"', '\'', '=', '$', '%', '^':
-			b.WriteByte('\\')
-			b.WriteRune(r)
-		default:
-			b.WriteRune(r)
+	start := 0
+	for i := 0; i < len(s); {
+		c := s[i]
+		n := 1
+		var replace string
+		switch {
+		case c < 0x20 || c == 0x7f:
+			replace = " "
+			if c == '\r' && i+1 < len(s) && s[i+1] == '\n' {
+				n = 2
+			}
+		case c >= utf8.RuneSelf:
+			r, size := utf8.DecodeRuneInString(s[i:])
+			n = size
+			if r == '\u2028' || r == '\u2029' {
+				replace = " "
+			} else if r == utf8.RuneError && n == 1 {
+				replace = "\ufffd"
+			}
+		case markdown:
+			switch c {
+			case '&':
+				replace = "&amp;"
+			case '<':
+				replace = "&lt;"
+			case '>':
+				replace = "&gt;"
+			case '\\', '`', '*', '_', '{', '}', '[', ']', '(', ')', '#', '+', '-', '!', '|', '~', ':', '.', '"', '\'', '=', '$', '%', '^':
+				replace = "\\"
+			}
 		}
+		if replace != "" {
+			if start == 0 {
+				b.Grow(len(s))
+			}
+			b.WriteString(s[start:i])
+			b.WriteString(replace)
+			if replace == "\\" {
+				b.WriteByte(c)
+			}
+			start = i + n
+		}
+		i += n
 	}
+	if start == 0 {
+		return s
+	}
+	b.WriteString(s[start:])
 	return b.String()
 }
 
@@ -895,12 +912,5 @@ var htmlTemplate = template.Must(template.New("report").Funcs(htmlFuncs).Parse(`
 // RenderHTML renders a self-contained page with html/template escaping
 // and navigation to in-page fragments.
 func RenderHTML(r Report, digest string, l Locale) ([]byte, error) {
-	if r.hasSections() {
-		return renderHTMLSections(r, digest, l)
-	}
-	var buf bytes.Buffer
-	if err := htmlTemplate.Execute(&buf, newView(r, digest, l)); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return RenderHTMLAt(r, digest, l, DetailFull)
 }

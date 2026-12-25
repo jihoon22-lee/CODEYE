@@ -3,11 +3,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"runtime"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -27,35 +27,46 @@ func TestMeasureVerifyDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := m["findings"].([]any)[0].(map[string]any)
-	f["impact"] = ""
-	empty, err := json.Marshal(m)
-	if err != nil {
-		t.Fatal(err)
+	// Keep the fixture setup from dominating the process high-water mark.
+	// The measured revisions have the same bytes as if each were marshaled
+	// independently. Only the first three digits of the impact differ.
+	const marker = "sample-impact-placeholder"
+	f["impact"] = marker
+	raw, err := json.Marshal(m)
+	if err != nil || bytes.Count(raw, []byte(marker)) != 1 {
+		t.Fatal("missing or ambiguous impact marker", err)
 	}
+	offset := bytes.Index(raw, []byte(marker))
+	body := make([]byte, size<<20)
+	copy(body, raw[:offset])
+	end := len(body) - len(raw) + offset + len(marker)
+	for i := offset; i < end; i++ {
+		body[i] = 'x'
+	}
+	copy(body[end:], raw[offset+len(marker):])
 	for i := 0; i < count; i++ {
-		f["impact"] = fmt.Sprintf("%03d", i) + strings.Repeat("x", (size<<20)-len(empty)-3)
-		raw, err := json.Marshal(m)
-		if err != nil || len(raw) != size<<20 {
-			t.Fatal(err, len(raw))
-		}
-
-		insert("31", raw)
+		copy(body[offset:], fmt.Sprintf("%03d", i))
+		insert("31", body)
 	}
 	before := auditRows(t, pool)
 	var a, b runtime.MemStats
 	var u, v syscall.Rusage
 	runtime.GC()
 	runtime.ReadMemStats(&a)
-	syscall.Getrusage(syscall.RUSAGE_SELF, &u)
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &u); err != nil {
+		t.Fatal(err)
+	}
 	start := time.Now()
 	code, out, _ := cli(t, "report", "verify", "--format", "json")
 	d := time.Since(start)
-	syscall.Getrusage(syscall.RUSAGE_SELF, &v)
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &v); err != nil {
+		t.Fatal(err)
+	}
 	runtime.ReadMemStats(&b)
 	var res verifyResult
 	if err := json.Unmarshal([]byte(out), &res); err != nil || code != verifyAllOpened || res.Opened != count || !res.Complete || res.Failed != 0 || res.PolicyRefused != 0 || before != auditRows(t, pool) {
 		t.Fatal(err, code, res.Opened, res.Complete, res.Failed)
 	}
-	z, _ := json.Marshal(map[string]any{"name": "verifydb", "ms": float64(d) / 1e6, "cpu": float64(v.Utime.Nano()+v.Stime.Nano()-u.Utime.Nano()-u.Stime.Nano()) / 1e6, "mib": float64(b.TotalAlloc-a.TotalAlloc) / (1 << 20), "peakMiB": float64(v.Maxrss) / 1024, "opened": res.Opened, "failed": res.Failed, "refused": res.PolicyRefused, "bytes": 500 << 20})
+	z, _ := json.Marshal(map[string]any{"name": "verifydb", "ms": float64(d) / 1e6, "cpu": float64(v.Utime.Nano()+v.Stime.Nano()-u.Utime.Nano()-u.Stime.Nano()) / 1e6, "mib": float64(b.TotalAlloc-a.TotalAlloc) / (1 << 20), "seedMiB": float64(u.Maxrss) / 1024, "peakMiB": float64(v.Maxrss) / 1024, "opened": res.Opened, "failed": res.Failed, "refused": res.PolicyRefused, "bytes": 500 << 20})
 	fmt.Println("MEASURE", string(z))
 }

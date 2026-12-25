@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -32,6 +34,41 @@ func TestRenderReportValidatesAndRenders(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := postgres.ReportRecord{Revision: 1, Body: body, BodySHA256: domain.Digest(body)}
+	prepared, err := PrepareReport(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Alternate projections and render JSON again after the text exports.
+	// No renderer may change data seen later by a different projection.
+	for _, format := range []string{report.FormatJSON, report.FormatHTML, report.FormatMarkdown, report.FormatSARIF, report.FormatJSON} {
+		levels := []string{report.DetailSummary}
+		if format == report.FormatMarkdown || format == report.FormatHTML {
+			levels = append(levels, report.DetailFull)
+		}
+		for _, detail := range levels {
+			for _, include := range []bool{true, false} {
+				got, err := prepared.Render(format, include, detail)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want, err := RenderReport(rec, format, include, detail)
+				if err != nil || got.Digest != want.Digest || !bytes.Equal(got.Body, want.Body) {
+					t.Fatalf("inconsistent %s %s include=%t: %v", format, detail, include, err)
+				}
+				if include && got.Digest != rec.BodySHA256 {
+					t.Fatal("original digest changed")
+				}
+			}
+		}
+	}
+	if err := prepared.VerifyExport("pdf", false, report.DetailFull); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatal("verification accepted unknown format")
+	}
+	for _, write := range []func(io.Writer, report.Report, string, report.Locale, string) error{report.WriteHTMLAt, report.WriteMarkdownAt} {
+		if err := write(brokenReportWriter{}, prepared.original.doc, rec.BodySHA256, report.Korean, report.DetailFull); !errors.Is(err, io.ErrClosedPipe) {
+			t.Fatalf("lost write error %v", err)
+		}
+	}
 	var digest string
 	for _, format := range []string{report.FormatJSON, report.FormatMarkdown, report.FormatHTML, report.FormatSARIF} {
 		out, err := RenderReport(rec, format, false, report.DetailSummary)
@@ -60,3 +97,7 @@ func TestRenderReportValidatesAndRenders(t *testing.T) {
 		t.Fatalf("a body that does not decode: %v", err)
 	}
 }
+
+type brokenReportWriter struct{}
+
+func (brokenReportWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
