@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -109,7 +111,11 @@ func (s *Server) getReport(q *request) {
 		h.Set("Content-Type", "application/sarif+json; charset=utf-8")
 		h.Set("Content-Disposition", `attachment; filename="`+name+`.sarif"`)
 	}
-	h.Set("ETag", `"`+report.Digest(out.Body)+`"`)
+	etag := out.Digest
+	if format != report.FormatJSON {
+		etag = report.Digest(out.Body)
+	}
+	h.Set("ETag", `"`+etag+`"`)
 	q.w.WriteHeader(http.StatusOK)
 	_, _ = q.w.Write(out.Body)
 }
@@ -135,26 +141,84 @@ type RenderedReport struct {
 // their recorded digest and the schema before anything is projected, and
 // Markdown and HTML are rendered from those bytes, never rebuilt from the run.
 func RenderReport(rec postgres.ReportRecord, format string, includeCode bool, detail string) (RenderedReport, error) {
-	stored, err := report.OpenStored(rec.Body, rec.BodySHA256)
+	prepared, err := PrepareReport(rec)
 	if err != nil {
 		return RenderedReport{}, ErrReportInvalid
 	}
-	doc := report.Project(stored, includeCode)
-	body := rec.Body
-	if !includeCode {
-		if body, err = report.MarshalStored(doc); err != nil {
-			return RenderedReport{}, ErrReportInvalid
-		}
+	return prepared.Render(format, includeCode, detail)
+}
+
+// PreparedReport belongs to one request or one sequential verification.
+// Its input and returned JSON bytes must not be modified. No projected
+// content or authorization is cached across requests.
+type PreparedReport struct {
+	original    reportProjection
+	withoutCode *reportProjection
+}
+
+type reportProjection struct {
+	doc  report.Report
+	json RenderedReport
+}
+
+// PrepareReport checks the recorded digest and the stored revision once.
+func PrepareReport(rec postgres.ReportRecord) (*PreparedReport, error) {
+	stored, err := report.OpenStored(rec.Body, rec.BodySHA256)
+	if err != nil {
+		return nil, err
 	}
-	digest := report.Digest(body)
+	return &PreparedReport{original: reportProjection{doc: stored, json: RenderedReport{Body: rec.Body, Digest: rec.BodySHA256}}}, nil
+}
+
+// ContentPolicy audits the original, never the code-free projection.
+func (p *PreparedReport) ContentPolicy() []string { return report.ContentPolicy(p.original.doc) }
+
+// Render shares only the two canonical JSON representations. Rendered
+// Markdown, HTML and SARIF are released by the caller between exports.
+func (p *PreparedReport) Render(format string, includeCode bool, detail string) (RenderedReport, error) {
+	return p.render(format, includeCode, detail, false)
+}
+
+// VerifyExport runs the renderer but keeps no text output.
+func (p *PreparedReport) VerifyExport(format string, includeCode bool, detail string) error {
+	_, err := p.render(format, includeCode, detail, true)
+	return err
+}
+
+func (p *PreparedReport) render(format string, includeCode bool, detail string, discard bool) (RenderedReport, error) {
+	projection := &p.original
+	if !includeCode {
+		if p.withoutCode == nil {
+			doc := report.Project(p.original.doc, false)
+			raw, err := report.MarshalStored(doc)
+			if err != nil {
+				return RenderedReport{}, ErrReportInvalid
+			}
+			p.withoutCode = &reportProjection{doc: doc, json: RenderedReport{Body: raw, Digest: report.Digest(raw)}}
+		}
+		projection = p.withoutCode
+	}
+	doc, digest := projection.doc, projection.json.Digest
+	var body []byte
+	var err error
 	switch format {
 	case report.FormatJSON:
-	case report.FormatMarkdown:
-		body = report.RenderMarkdownAt(doc, digest, report.Korean, detail)
-	case report.FormatHTML:
-		if body, err = report.RenderHTMLAt(doc, digest, report.Korean, detail); err != nil {
+		return projection.json, nil
+	case report.FormatMarkdown, report.FormatHTML:
+		var buf bytes.Buffer
+		var w io.Writer = &buf
+		if discard {
+			w = io.Discard
+		}
+		if format == report.FormatMarkdown {
+			err = report.WriteMarkdownAt(w, doc, digest, report.Korean, detail)
+		} else {
+			err = report.WriteHTMLAt(w, doc, digest, report.Korean, detail)
+		}
+		if err != nil {
 			return RenderedReport{}, ErrReportInvalid
 		}
+		body = buf.Bytes()
 	case report.FormatSARIF:
 		if body, err = report.RenderSARIF(doc, digest, report.Korean); err != nil {
 			return RenderedReport{}, ErrReportInvalid

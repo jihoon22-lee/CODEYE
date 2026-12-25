@@ -3,6 +3,7 @@ package report
 import (
 	"bytes"
 	"cmp"
+	"io"
 	"slices"
 	"sort"
 	"strconv"
@@ -37,22 +38,58 @@ func ValidDetail(d string) bool { return d == DetailSummary || d == DetailFull }
 // RenderMarkdownAt renders r at a detail level. A report without sections
 // (builder 4 and earlier) has one layout for both levels.
 func RenderMarkdownAt(r Report, digest string, l Locale, detail string) []byte {
-	if detail == DetailFull || !r.hasSections() {
-		return RenderMarkdown(r, digest, l)
+	var buf bytes.Buffer
+	// bytes.Buffer writes never return an error.
+	_ = WriteMarkdownAt(&buf, r, digest, l, detail)
+	return buf.Bytes()
+}
+
+// WriteMarkdownAt lets verification exercise every output line without
+// retaining a second copy of the whole report.
+func WriteMarkdownAt(w io.Writer, r Report, digest string, l Locale, detail string) error {
+	var err error
+	write := func(s string) {
+		if err == nil {
+			_, err = io.WriteString(w, s)
+		}
 	}
-	return renderMarkdownSummary(r, digest, l)
+	line := func(parts ...string) {
+		for _, s := range parts {
+			write(s)
+		}
+		write("\n")
+	}
+	switch {
+	case !r.hasSections():
+		renderLegacyMarkdown(line, r, digest, l)
+	case detail == DetailFull:
+		renderMarkdownSections(line, r, digest, l)
+	default:
+		renderMarkdownSummary(line, r, digest, l)
+	}
+	return err
 }
 
 // RenderHTMLAt is RenderMarkdownAt for the self-contained HTML page.
 func RenderHTMLAt(r Report, digest string, l Locale, detail string) ([]byte, error) {
-	if detail == DetailFull || !r.hasSections() {
-		return RenderHTML(r, digest, l)
-	}
 	var buf bytes.Buffer
-	if err := htmlSectionsTemplate.Execute(&buf, newSummaryView(r, digest, l)); err != nil {
+	if err := WriteHTMLAt(&buf, r, digest, l, detail); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// WriteHTMLAt executes the same templates for in-memory and discarded exports.
+func WriteHTMLAt(w io.Writer, r Report, digest string, l Locale, detail string) error {
+	if !r.hasSections() {
+		return htmlTemplate.Execute(w, newView(r, digest, l))
+	}
+	if detail != DetailFull {
+		return htmlSectionsTemplate.Execute(w, newSummaryView(r, digest, l))
+	}
+	v := withInsights(newSecView(r, digest, l))
+	v.buildProjectOpening()
+	return htmlSectionsTemplate.Execute(w, v)
 }
 
 func (v secView) ReportStatus() string  { return lab(v.L, "report.status", v.R.Status) }
@@ -1238,15 +1275,9 @@ func (v *secView) dropDanglingLinks() {
 
 // --- Markdown ----------------------------------------------------------------
 
-func renderMarkdownSummary(r Report, digest string, l Locale) []byte {
+func renderMarkdownSummary(p func(...string), r Report, digest string, l Locale) {
 	v := newSummaryView(r, digest, l)
-	var b strings.Builder
-	p := func(s ...string) {
-		for _, x := range s {
-			b.WriteString(x)
-		}
-		b.WriteByte('\n')
-	}
+
 	if r.Project != nil {
 		p("# ", mdText(r.Project.Name))
 		p()
@@ -1305,7 +1336,6 @@ func renderMarkdownSummary(r Report, digest string, l Locale) []byte {
 	mdPart(p, secPart{Heading: l.Label("opening.source_details"), Table: identity}, l)
 	mdTechnical(p, r, v.view, l)
 	p("digest sha256: ", mdCode(digest))
-	return []byte(b.String())
 }
 
 func mdDecision(p func(...string), d projectDecision, l Locale) {

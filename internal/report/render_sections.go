@@ -1,7 +1,6 @@
 package report
 
 import (
-	"bytes"
 	"fmt"
 	"html/template"
 	"slices"
@@ -1067,16 +1066,10 @@ func (v secView) observationsPart(heading string, ids []string, obs map[string]O
 
 // --- Markdown ----------------------------------------------------------------
 
-func renderMarkdownSections(r Report, digest string, l Locale) []byte {
+func renderMarkdownSections(p func(...string), r Report, digest string, l Locale) {
 	v := withInsights(newSecView(r, digest, l))
 	v.buildProjectOpening()
-	var b strings.Builder
-	p := func(s ...string) {
-		for _, x := range s {
-			b.WriteString(x)
-		}
-		b.WriteByte('\n')
-	}
+
 	mdHeader(p, r, v.view, l)
 	mdAreaLine(p, v.KeyFacts())
 	mdPart(p, v.ReadingGuide(), l)
@@ -1108,7 +1101,6 @@ func renderMarkdownSections(r Report, digest string, l Locale) []byte {
 	mdAppendix(p, r, v.view, l, "### ")
 	mdTechnical(p, r, v.view, l)
 	p("digest sha256: ", mdCode(digest))
-	return []byte(b.String())
 }
 
 func mdCell(c secCell) string {
@@ -1630,14 +1622,4 @@ type inspectionDetailArgs struct {
 type partArgs struct {
 	L Locale
 	P secPart
-}
-
-func renderHTMLSections(r Report, digest string, l Locale) ([]byte, error) {
-	var buf bytes.Buffer
-	v := withInsights(newSecView(r, digest, l))
-	v.buildProjectOpening()
-	if err := htmlSectionsTemplate.Execute(&buf, v); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
 }

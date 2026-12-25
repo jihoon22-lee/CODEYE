@@ -556,16 +556,18 @@ func Unmarshal(b []byte) (Report, error) {
 	return r, ValidateStored(r)
 }
 
+// ErrNotDocument distinguishes a decode failure from a document that
+// decodes but fails the stored revision checks.
+var ErrNotDocument = invalidf("stored report is not a report document")
+
 // Decode strictly decodes stored report bytes (one JSON document of the
 // report's fields, nothing unknown) without validating them. Readers use
 // Unmarshal; codeye report verify uses Decode to tell an undecodable body
 // from an invalid one.
 func Decode(b []byte) (Report, error) {
 	var r Report
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&r); err != nil || !json.Valid(b) {
-		return Report{}, invalidf("stored report is not a report document")
+	if err := decodeDocument(b, &r); err != nil {
+		return Report{}, ErrNotDocument
 	}
 	return r.withoutLaterMarkers(), nil
 }

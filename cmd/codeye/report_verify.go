@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,9 +31,7 @@ const (
 	maxVerifyFailures     = 1000
 	defaultVerifyTimeout  = 2 * time.Hour
 	// defaultRevisionTimeout bounds the exports and the policy pass of one
-	// revision. A 5 MB finding text renders in tens of milliseconds per export
-	// (docs/OPERATIONS.md#저장-보고서-확인), so minutes mean a renderer fault
-	// or an extreme revision, which the operator can allow with a larger bound.
+	// revision. Operators can extend it for exceptional historical bodies.
 	defaultRevisionTimeout = 5 * time.Minute
 )
 
@@ -57,7 +56,7 @@ const (
 )
 
 // verifyExports are the exports the API serves for a stored revision. They
-// are rendered one at a time, each from the stored bytes as the API does, and
+// are rendered one at a time, sharing the verified revision, and
 // each is dropped before the next: a revision holds its body, one decoded
 // report (and its projection) and one rendered export in memory at a time.
 var verifyExports = []struct {
@@ -238,6 +237,7 @@ func verifyStoredReports(ctx context.Context, s *postgres.Store, o verifyOptions
 	}
 	builders := map[string]*verifyBuilder{}
 	cursor := after
+	var batchBytes int64
 walk:
 	for {
 		page := verifyBatch
@@ -254,6 +254,13 @@ walk:
 			return res, verifyFailures
 		}
 		for _, ref := range refs {
+			// Only this sequential operator process does a bulk walk. Return
+			// large transient buffers between batches, never on the HTTP path
+			// or while a revision's deadline is running.
+			if batchBytes >= 32<<20 {
+				debug.FreeOSMemory()
+				batchBytes = 0
+			}
 			rec, err := s.OperatorStoredReport(ctx, ref.ID)
 			if errors.Is(err, domain.ErrNotFound) {
 				// Purged with its project since the page was read.
@@ -266,6 +273,7 @@ walk:
 				finishVerify(&res, builders)
 				return res, verifyFailures
 			}
+			batchBytes += int64(len(rec.Body))
 			b := builders[ref.BuilderVersion]
 			if b == nil {
 				b = &verifyBuilder{BuilderVersion: ref.BuilderVersion, Reasons: map[string]int{}, Failures: []verifyFailure{},
@@ -331,10 +339,32 @@ walk:
 // today's content policy over it. It is a variable so that a test can make a
 // revision take longer than the bound.
 var checkRevision = func(rec postgres.ReportRecord) (reason, format string, codes []string) {
-	if reason, format = openStored(rec); reason != "" {
-		return reason, format, nil
+	// Keep the format that was being rendered for the failure record.
+	format = verifyExports[0].format
+	defer func() {
+		if recover() != nil {
+			reason = reasonRenderPanic
+			codes = nil
+		}
+	}()
+	prepared, err := httpapi.PrepareReport(rec)
+	if err != nil {
+		switch {
+		case errors.Is(err, report.ErrDigestMismatch):
+			return reasonDigestMismatch, "", nil
+		case errors.Is(err, report.ErrNotDocument):
+			return reasonNotAReport, "", nil
+		default:
+			return reasonInvalid, "", nil
+		}
 	}
-	return "", "", contentPolicy(rec)
+	for _, ex := range verifyExports {
+		format = ex.format
+		if err = prepared.VerifyExport(ex.format, ex.includeCode, ex.detail); err != nil {
+			return reasonRenderFailed, format, nil
+		}
+	}
+	return "", "", prepared.ContentPolicy()
 }
 
 // checkWithin is checkRevision within bound: past it the revision fails with
@@ -362,16 +392,6 @@ func checkWithin(rec postgres.ReportRecord, bound time.Duration) (reason, format
 	}
 }
 
-// contentPolicy is today's build-time content policy over a revision that
-// opened (report.ContentPolicy): codes only.
-func contentPolicy(rec postgres.ReportRecord) []string {
-	r, err := report.OpenStored(rec.Body, rec.BodySHA256)
-	if err != nil {
-		return nil
-	}
-	return report.ContentPolicy(r)
-}
-
 func finishVerify(res *verifyResult, builders map[string]*verifyBuilder) {
 	keys := make([]string, 0, len(builders))
 	for k := range builders {
@@ -397,44 +417,6 @@ func finishVerify(res *verifyResult, builders map[string]*verifyBuilder) {
 	for _, k := range keys {
 		res.Builders = append(res.Builders, *builders[k])
 	}
-}
-
-// openStored opens rec through the API's read path (httpapi.RenderReport:
-// the digest, strict decoding, read-time validation, projection and
-// rendering) in every export, and names why it does not open ("" when it
-// does).
-func openStored(rec postgres.ReportRecord) (reason, format string) {
-	for _, ex := range verifyExports {
-		if reason := renderStored(rec, ex.format, ex.includeCode, ex.detail); reason != "" {
-			if reason == reasonRenderFailed || reason == reasonRenderPanic {
-				return reason, ex.format
-			}
-			return reason, ""
-		}
-	}
-	return "", ""
-}
-
-func renderStored(rec postgres.ReportRecord, format string, includeCode bool, detail string) (reason string) {
-	defer func() {
-		if recover() != nil {
-			reason = reasonRenderPanic
-		}
-	}()
-	if _, err := httpapi.RenderReport(rec, format, includeCode, detail); err == nil {
-		return ""
-	}
-	_, err := report.OpenStored(rec.Body, rec.BodySHA256)
-	switch {
-	case err == nil:
-		return reasonRenderFailed
-	case report.OpenStoredReason(err) == report.StoredDigestMismatch:
-		return reasonDigestMismatch
-	}
-	if _, err := report.Decode(rec.Body); err != nil {
-		return reasonNotAReport
-	}
-	return reasonInvalid
 }
 
 // printVerify is the text form: one row per builder version, the failed

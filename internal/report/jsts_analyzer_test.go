@@ -120,7 +120,7 @@ func TestESLintPromiseRejectionGuidance(t *testing.T) {
 		if !found {
 			t.Fatal("rejection finding missing")
 		}
-		summary := renderMarkdownSummary(report, "", Korean)
+		summary := RenderMarkdownAt(report, "", Korean, DetailSummary)
 		if !strings.Contains(string(summary), mdText(Korean.Label("rule.promise_rejection"))) {
 			t.Fatal("rule explanation missing from summary")
 		}

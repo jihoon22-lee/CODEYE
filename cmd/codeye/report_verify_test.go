@@ -388,11 +388,11 @@ func TestReportVerifySchemaStates(t *testing.T) {
 func TestOpenStoredReasons(t *testing.T) {
 	body := pinnedBody(t, "29", "report.json")
 	rec := postgres.ReportRecord{ID: domain.NewID(), RunID: domain.NewID(), Revision: 1, Body: body, BodySHA256: domain.Digest(body)}
-	if reason, _ := openStored(rec); reason != "" {
+	if reason, _, _ := checkRevision(rec); reason != "" {
 		t.Fatalf("intact revision: %s", reason)
 	}
 	rec.BodySHA256 = domain.Digest([]byte("other"))
-	if reason, _ := openStored(rec); reason != reasonDigestMismatch {
+	if reason, _, _ := checkRevision(rec); reason != reasonDigestMismatch {
 		t.Fatalf("changed bytes: %s", reason)
 	}
 }
