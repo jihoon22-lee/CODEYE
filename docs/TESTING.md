@@ -177,7 +177,7 @@ go test ./...
 | `CODEYE_TEST_JAVA`, `CODEYE_TEST_PMD`, `CODEYE_TEST_SPOTBUGS` | 설치한 Java 실행 파일과 분석기 JAR의 절대 경로(TC-277) |
 | `CODEYE_TEST_JAVA_EXTERNAL_JAR` | 실제 Commons Lang 3.17.0 JAR로 Maven·Gradle 정적 클래스패스 연동 시험(TC-277) |
 | `CODEYE_TEST_JAVA_CLASSPATH_CATALOG`, `CODEYE_TEST_COMMONS_TEXT`, `CODEYE_TEST_COMMONS_CSV` | 운영 노드 분석 경로의 공개 프로젝트 시험(TC-277). 카탈로그와 선택한 Apache Commons 1.13.0 체크아웃의 절대 경로를 지정한다. 카탈로그의 로컬 미러에 두 프로젝트가 선언한 컴파일 의존성을 준비한다. |
-| `CODEYE_TEST_LIZARD`, `CODEYE_TEST_JSCPD`, `CODEYE_TEST_GITLEAKS` | 구조·중복·비밀값 팩 |
+| `CODEYE_TEST_LIZARD`, `CODEYE_TEST_JSCPD`, `CODEYE_TEST_GITLEAKS` | 구조·중복·비밀값 팩. 시작 시 세 도구의 버전과 미설정 검사기를 함께 확인하려면 위의 `CODEYE_TEST_NODE`도 지정한다(TC-101). |
 | `CODEYE_TEST_POSTGRES_DIR` | 격리 공간의 DB 시험(TC-1679, TC-1819)이 쓸 배포팩의 `postgres` 폴더 |
 | `CODEYE_TEST_PG_BIN` | 백업·복원 시험의 `pg_dump` 위치(없으면 PATH) |
 | `CODEYE_TEST_DEPS_NETWORK=1` | 공개 Go proxy와 PyPI에서 실제로 받는 의존성 시험(TC-199, TC-218). 네트워크가 필요하다 |
