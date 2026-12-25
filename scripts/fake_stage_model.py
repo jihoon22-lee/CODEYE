@@ -400,9 +400,19 @@ FIXED = {"app-notes-page-no-form": place("notes.py", "<h1>메모</h1>")}
 
 
 def recheck(ask):
+    def judge(**entry):
+        call = record("verdicts", **entry)
+        if "# 대조할 반박 근거" in ask.prompt:
+            seen = "모의: 입력란을 표시한다" if entry["verdict"] == "fixed" else "모의: 입력된 순서를 지킨다"
+            call["arguments"]["comparison"] = dict(
+                condition="모의 단계 모델이 정해 둔 조건", impact="모의 단계 모델이 정해 둔 영향",
+                path="모의: notes.py에서 메모 목록을 연다", observed=seen,
+            )
+        return call
+
     for ident in ask.ids():
         if ident in FIXED and ask.moved():
-            yield record("verdicts", problem_id=ident, verdict="fixed", occurs="none", reason="모의: 화면에 적는 칸이 생겼다", locations=[FIXED[ident]])
+            yield judge(problem_id=ident, verdict="fixed", occurs="none", reason="모의: 화면에 적는 칸이 생겼다", locations=[FIXED[ident]])
             continue
         verdict = VERDICTS.get(ident, "confirmed_by_code")
         entry = {"problem_id": ident, "verdict": verdict, "occurs": OCCURS.get(ident, "usual"), "reason": "모의: 정해 둔 답"}
@@ -419,7 +429,7 @@ def recheck(ask):
                          user_harm="" if ident.startswith("static-") else "모의: 남의 글이 실행된다")
         elif verdict == "wrong":
             entry.update(locations=[place("notes.py", "NOTES.append")])
-        yield record("verdicts", **entry)
+        yield judge(**entry)
     yield finish()
 
 

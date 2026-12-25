@@ -476,8 +476,19 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 	// again is what a conversation that was shown pictures left when the
 	// model's server failed it: the next one goes on with that.
 	var again *remainder
+	// First give every problem a turn. Review only proposed exclusions with
+	// the remaining time, in a fresh session with an empty record book.
+	primary, firstTurns := book, len(shares)
+	var reviews []*refutation
 	for i := 0; i < len(shares); i++ {
 		share, within, rest := shares[i], a.limits.Conversation, again
+		book := primary
+		var review *refutation
+		if i >= firstTurns {
+			review = reviews[i-firstTurns]
+			within = review.remaining
+			book = a.guide.NewBook(st, a.before, a.world(f))
+		}
 		if again = nil; rest != nil {
 			share, within = rest.share, rest.limit
 		}
@@ -490,7 +501,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			pictures = 0
 		}
 		code := a.stopped()
-		if code == "" && time.Until(deadline) < shortestMessage {
+		if code == "" && (time.Until(deadline) < shortestMessage || review != nil && within < shortestMessage) {
 			code = ReasonTimeUsed
 		}
 		if code != "" || ctx.Err() != nil {
@@ -501,11 +512,11 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		if st.Commands != guide.CommandsNone && !commands {
 			limit(LimWithoutCommands)
 		}
-		if a.tell != nil && len(shares) > 1 && rest == nil {
-			a.tell(i+1, len(shares))
+		if a.tell != nil && firstTurns > 1 && rest == nil && review == nil {
+			a.tell(i+1, firstTurns)
 		}
 		out.begun = append(out.begun, len(a.evidence.commands()))
-		t := talk{number: len(out.talks) + 1, stage: st, share: share, book: book, source: a.view, mask: a.mask, commands: commands,
+		t := talk{review: review, number: len(out.talks) + 1, stage: st, share: share, book: book, source: a.view, mask: a.mask, commands: commands,
 			packages: st.ID == string(domain.StageBuild), database: st.ID == string(domain.StageApp), evidence: a.evidence, spaces: a.evidence.spaces, model: a.h.cfg.Model,
 			scratch: a.job.Scratch, protect: []string{a.job.Snapshot.SnapshotDir},
 			limit: within, deadline: deadline, hold: a.limits.Hold, once: a.failures > 0 && !a.answered || rest != nil, pictures: pictures, taskID: stagedoc.TaskPrefix + st.ID, epoch: a.job.Epoch,
@@ -515,7 +526,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			unseen:     func() []string { return a.guide.Unseen(st, before, book.Lists(), share) },
 			unanswered: func() []guide.Entry { return a.guide.Unanswered(st, before, book.Lists()) },
 			prompt: func(tools []string, minutes int) (string, error) {
-				in := promptInput{pack: a.guide, stage: st, before: before, facts: a.earlier.known(st, share, a.earlier.missed(st.ID, share, book.Lists(), f)), share: share, tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
+				in := promptInput{review: review, pack: a.guide, stage: st, before: before, facts: a.earlier.known(st, share, a.earlier.missed(st.ID, share, book.Lists(), f)), share: share, tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
 				if (i > 0 || rest != nil) && st.Per != guide.PerProblem {
 					// Problems are argued again independently of each other.
 					in.earlier = book.Lists()
@@ -571,7 +582,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		case r.stop != "":
 			a.halted = r.stop
 		case r.failed != "":
-			if commands {
+			if commands && review == nil {
 				again = a.remains(st, before, book, share, within, deadline, r)
 			}
 			if again != nil {
@@ -586,19 +597,56 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		default:
 			a.failures = 0
 		}
+		if review != nil {
+			review.finish(book, r)
+		} else if st.Per == guide.PerProblem {
+			if check := proposedExclusion(share[st.Each[0]][0], book, r, within); check != nil {
+				reviews = append(reviews, check)
+				shares = append(shares, share)
+			}
+		}
 		turns = append(turns, r.turn)
 	}
 
 	recorded := book.Recorded()
+	noRecords := func() outcome {
+		// Never publish provisional verdicts, even after a failed write.
+		lost := a.without(st, f, conditionOf(ReasonWorkspace), guide.StatusNotDone)
+		lost.stopped, lost.status, lost.reason = out.stopped, domain.TaskFailed, ReasonWorkspace
+		if uncertain {
+			lost.reason = nodeRecovery
+		}
+		return lost
+	}
+	unsettled := 0
+	for _, review := range reviews {
+		v := review.verdict(a.earlier.problem(review.problem.Str("id")))
+		if err := book.Put(listVerdicts, v); err != nil {
+			return noRecords()
+		}
+		if review.decision == nil {
+			unsettled++
+		}
+	}
+	if len(reviews) > 0 {
+		if err := replaceFile(filepath.Join(dir, "records.json"), book.Lists()); err != nil {
+			return noRecords()
+		}
+	}
 	records := guide.Records{Lists: book.Lists(), Turns: turns, Findings: f.Order, Commands: a.finished(out.first), Untouched: recorded == 0, Unfound: book.Unfound(), Narrowed: a.change != nil}
 	own := recorded > 0 || a.change.clean(st.ID, f)
 	if own {
-		a.fill(st, book, f, shares, over, turns, &records)
+		a.fill(st, book, f, shares[:firstTurns], over, turns, &records)
+	}
+	if unsettled > 0 {
+		// A fallback verdict is the platform's, not a model finish.
+		records.Filled += unsettled
+		records.Fill = strings.TrimSpace(fmt.Sprintf("%s 문제 %d개는 반박을 확인하지 못해 남겼다", records.Fill, unsettled))
 	}
 	out.Settled = a.guide.Settle(st, before, records)
 	if !own {
 		// What the platform itself adds is no record of the stage.
-		a.fill(st, book, f, shares, over, turns, &records)
+		a.fill(st, book, f, shares[:firstTurns], over, turns, &records)
 	}
 	if out.Status != guide.StatusNotApplicable {
 		a.carry(st, book)

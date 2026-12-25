@@ -351,7 +351,7 @@ func TestWhatShowsThatAProblemIsFixed(t *testing.T) {
 					number, _, _ := strings.Cut(strings.TrimLeft(x.use("run", object{"command": "pytest", "purpose": "다시 해 본다"}), "[ "), " ")
 					more = object{"evidence": []string{strings.Trim(number, "]:,.")}}
 				}
-				if text, refused := x.try("record", object{"list": "verdicts", "entry": fixed(c.id, more)}); refused != (c.want != "") || !strings.Contains(text, c.want) {
+				if text, refused := x.try("record", reviewRecord(x, fixed(c.id, more))); refused != (c.want != "") || !strings.Contains(text, c.want) {
 					t.Errorf("%v: %s", refused, text)
 				}
 				return x.finish("done", "", "")
@@ -482,7 +482,7 @@ func argues(verdicts map[string]object) func(c *chat) opencode.Reply {
 		}
 		e := object{"problem_id": c.share()[0], "occurs": "usual", "reason": "다시 보았다", "locations": []string{"app/store.py:3"}, "broken_promise": "", "user_harm": "주문을 잃는다"}
 		maps.Copy(e, v)
-		c.record("verdicts", e)
+		c.use("record", reviewRecord(c, e))
 		return c.finish("done", "", "")
 	})
 }
@@ -704,7 +704,7 @@ func TestProblemsStayFromOneAnalysisToTheNext(t *testing.T) {
 	// that one. The two it settles are gone from what it leaves.
 	fifth := next(four, linked(ordered), linked(ordered), finds(nil, map[string]object{"order-total": {"verdict": "fixed", "occurs": "none", "locations": []string{"app/orders.py:5"}}, "save-twice": {"verdict": "wrong"}}))
 	fifth.all()
-	if got := shares(fifth.model.of("recheck")); got != "save-twice order-total" {
+	if got := shares(fifth.model.of("recheck")); got != "save-twice order-total save-twice order-total" {
 		t.Errorf("the fifth argued %s", got)
 	}
 	five := reportOf(t, fifth, "run_5", "2026-12-24T03:00:00Z")

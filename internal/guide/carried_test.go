@@ -131,6 +131,8 @@ func TestFixedNeedsAChangeAndAProof(t *testing.T) {
 		"nothing at all":                      {verdict("old-changed", Entry{"locations": nil}), "locations, evidence"},
 		"a line of a file that is as it was":  {verdict("old-changed", Entry{"locations": []any{"app/db.py:3"}}), "locations: 고쳐졌다는 근거가 모자란다"},
 		"a command that was ended":            {verdict("old-changed", Entry{"locations": nil, "evidence": []any{"C902"}}), "고쳐졌다는 근거가 모자란다"},
+		"ended command cannot refute":         {verdict("old-changed", Entry{"verdict": VerdictWrong, "locations": nil, "evidence": []any{"C902"}}), "끝까지 실행한 명령"},
+		"completed command can refute":        {verdict("old-changed", Entry{"verdict": VerdictWrong, "locations": nil, "evidence": []any{"C901"}}), ""},
 		"a command of the last analysis only": {verdict("old-changed", Entry{"evidence": []any{"C999"}}), "evidence[0]: C999은 명령 기록에 없다"},
 		"code that did not change":            {verdict("old-unchanged", nil), "verdict: 지난 분석 뒤 이 문제에 걸린 코드가 바뀌지 않았으니"},
 		"a problem of this analysis":          {verdict("review-create-loan-double-lend", nil), "verdict: 이번 분석에서 찾은 문제다"},
