@@ -389,6 +389,7 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 
 ### 설정 파일의 규칙
 
+- [DB 연결 풀](decisions/foundation.md#저장과-api)은 풀마다 필요할 때 최대 12개까지 연다. 외부 DB를 여러 서비스가 쓰면 동시에 띄울 프로세스와 운영 명령의 연결 여유를 함께 잡는다.
 - 설정에는 DB URL이나 토큰을 쓰지 않는다. external 모드의 DB 연결은 실행할 때의 환경변수 `CODEYE_DATABASE_URL`만 쓰고, `codeye` 프로세스 환경에 `PG*` 변수가 있으면 DB 열기를 거부한다(fail closed). 관리형 모드의 비밀번호는 상태 디렉터리의 `postgres/password`에만 있다.
 - 설정 파일을 읽거나 해석하지 못한 오류는 파일 경로를 말하고, 문법 오류면 줄·열도 말한다. 기본 경로, `--config`, 복원본 중 어느 파일인지 알아야 하기 때문이다.
   - `--config` 값은 접속 URL과 비밀번호일 수 있다. 그래서 `://`나 `@`가 없는 일반 경로이면서 실제 있는 파일이거나 기본 경로일 때만 그대로 보인다. 그 밖의 값은 `(the --config value, not shown …)`로 바꾼다.

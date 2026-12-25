@@ -109,8 +109,8 @@ func truncateAudit(s string) string {
 
 // requireProject checks the actor's access under a project row lock so a concurrent
 // membership change cannot interleave. Pure reads take FOR SHARE (readers do not
-// block each other or heartbeats); anything that acts takes FOR UPDATE, which also
-// serializes idempotent enqueue. A transaction must never take FOR SHARE and then
+// block each other or heartbeats). Enqueue takes a shared lock of its own.
+// A transaction must never take FOR SHARE and then
 // ask for FOR UPDATE on the same project (lock upgrade deadlock).
 func requireProject(ctx context.Context, tx pgx.Tx, actor, project string, manage, run bool) error {
 	lock := "FOR UPDATE"
@@ -121,6 +121,13 @@ func requireProject(ctx context.Context, tx pgx.Tx, actor, project string, manag
 	if err := tx.QueryRow(ctx, "SELECT owner_id::text FROM projects WHERE id=$1 AND deleted_at IS NULL "+lock, project).Scan(&owner); err != nil {
 		return err
 	}
+	return checkProjectRole(ctx, tx, actor, project, owner, manage, run)
+}
+
+// A member's role must be read in a new statement *after* acquiring the
+// project lock. A query joining the two could see a pre-revocation snapshot
+// if the lock waited behind a membership change.
+func checkProjectRole(ctx context.Context, tx pgx.Tx, actor, project, owner string, manage, run bool) error {
 	if owner == actor {
 		return nil
 	}

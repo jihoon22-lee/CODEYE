@@ -691,29 +691,6 @@ type SourceCredential struct {
 	Kind, Host string
 }
 
-// loadSourceCredential reads the run's SourceCredential.
-func loadSourceCredential(ctx context.Context, tx pgx.Tx, run string) (*SourceCredential, error) {
-	var c SourceCredential
-	err := tx.QueryRow(ctx, `SELECT source_credential,source_credential_host FROM attempts
-		WHERE run_id=$1 AND source_credential IS NOT NULL ORDER BY number DESC LIMIT 1`, run).Scan(&c.Kind, &c.Host)
-	if err == nil {
-		return &c, nil
-	}
-	if err != pgx.ErrNoRows {
-		return nil, err
-	}
-	var kind, host *string
-	err = tx.QueryRow(ctx, `SELECT payload->>'source_credential',payload->>'source_credential_host' FROM events
-		WHERE run_id=$1 AND type='run.failed' AND payload ? 'source_credential' ORDER BY sequence DESC LIMIT 1`, run).Scan(&kind, &host)
-	if err == pgx.ErrNoRows || (err == nil && (kind == nil || host == nil)) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &SourceCredential{Kind: *kind, Host: *host}, nil
-}
-
 // RunSkip explains a skipped run. BasisRunID is the schedule's previous run
 // with the same analysis inputs; BasisReportRevision is its newest report
 // revision now, nil once that run or report is gone (retention, deletion).
@@ -729,79 +706,87 @@ func (s *Store) GetRunView(ctx context.Context, actor, id string) (RunView, erro
 		return RunView{}, domain.ErrInvalid
 	}
 	return transaction(ctx, s, func(tx pgx.Tx) (RunView, error) {
-		r, err := authorizeRunRead(ctx, tx, actor, id)
-		if err != nil {
+		if err := authorizeRunProjectRead(ctx, tx, actor, id); err != nil {
 			return RunView{}, err
 		}
-		return buildRunView(ctx, tx, r)
+		return buildRunView(ctx, tx, id)
 	})
 }
 
-// buildRunView adds the task counts, report, stages and origin to the run r,
-// which the caller has already authorized for reading.
-func buildRunView(ctx context.Context, tx pgx.Tx, r Run) (RunView, error) {
-	id := r.ID
-	var err error
-	v := RunView{Run: r}
-	var scheduleID *string
+// Keep status, the event head, stages, latest report and source in a single
+// READ COMMITTED snapshot. The body is never returned by the summary query.
+// Credentials from a failed claim are only a fallback for a run with no
+// attempt that fetched the source.
+var runViewSQL = stageSelect + `,
+	x.project_id::text,x.actor_id::text,x.project_revision,x.snapshot_id::text,x.version,x.event_sequence,x.lease_epoch,
+	x.schedule_id::text,x.scheduled_for,EXISTS(SELECT 1 FROM github_webhook_deliveries WHERE run_id=x.id),
+	COALESCE(rep.id::text,''),COALESCE(rep.revision,0),COALESCE(rep.status,''),COALESCE(rep.quality_verdict,''),
+	COALESCE(rep.body_sha256,''),COALESCE(rep.size_bytes,0),COALESCE(rep.created_at,x.created_at),
+	(SELECT max(content_removed_at) FROM artifacts WHERE run_id=x.id),
+	x.pull_request,` + inputsReasonSQL("x") + `,
+	EXISTS(SELECT 1 FROM attempt_operator_recoveries WHERE run_id=x.id),
+	COALESCE(cred.source_credential,fallback.kind),COALESCE(cred.source_credential_host,fallback.host)
+	` + stageFrom + `
+	LEFT JOIN LATERAL (SELECT id,revision,status,quality_verdict,body_sha256,octet_length(body) AS size_bytes,created_at
+		FROM reports WHERE run_id=x.id ORDER BY revision DESC LIMIT 1) rep ON true
+	LEFT JOIN LATERAL (SELECT source_credential,source_credential_host FROM attempts
+		WHERE run_id=x.id AND source_credential IS NOT NULL ORDER BY number DESC LIMIT 1) cred ON true
+	LEFT JOIN LATERAL (SELECT payload->>'source_credential' AS kind,payload->>'source_credential_host' AS host FROM events
+		WHERE cred.source_credential IS NULL AND run_id=x.id AND type='run.failed' AND payload ? 'source_credential'
+		ORDER BY sequence DESC LIMIT 1) fallback ON true
+	WHERE x.id=$1`
+
+// buildRunView is called only after authorization. Load additional detail
+// only for runs that have it.
+func buildRunView(ctx context.Context, tx pgx.Tx, id string) (RunView, error) {
+	var v RunView
+	var rep ReportSummary
+	var scheduleID, kind, host *string
 	var scheduledFor *time.Time
-	var webhook bool
-	if err = tx.QueryRow(ctx, `SELECT schedule_id::text,scheduled_for,EXISTS(SELECT 1 FROM github_webhook_deliveries WHERE run_id=$1)
-		FROM runs WHERE id=$1`, id).Scan(&scheduleID, &scheduledFor, &webhook); err != nil {
-		return v, err
+	var webhook, recovered bool
+	var pin []byte
+	f, err := readStageFacts(tx.QueryRow(ctx, runViewSQL, id),
+		&v.ProjectID, &v.ActorID, &v.ProjectRevision, &v.SnapshotID, &v.Version, &v.EventSequence, &v.LeaseEpoch,
+		&scheduleID, &scheduledFor, &webhook,
+		&rep.ID, &rep.Revision, &rep.Status, &rep.QualityVerdict, &rep.BodySHA256, &rep.SizeBytes, &rep.CreatedAt,
+		&v.RawEvidenceRemovedAt, &pin, &v.InputsReason, &recovered, &kind, &host)
+	if err != nil {
+		return RunView{}, err
 	}
+	v.ID, v.Status, v.CreatedAt = f.id, f.stages.Status, f.stages.RequestedAt
+	v.Stages, v.StartedAt = f.stages, f.stages.LastLeaseAt
+	v.CompletedTasks, v.TotalTasks = f.completed, f.total
 	if scheduleID != nil && scheduledFor != nil {
 		v.Origin = &RunOrigin{ScheduleID: *scheduleID, ScheduledFor: scheduledFor.UTC()}
 	} else if webhook {
 		v.Origin = &RunOrigin{Webhook: true}
 	}
-	err = tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status IN ('succeeded','failed','timed_out','cancelled','unsupported','skipped_policy','budget_exhausted')),count(*)
-		FROM tasks WHERE run_id=$1`, id).Scan(&v.CompletedTasks, &v.TotalTasks)
-	if err != nil {
-		return v, err
-	}
-	var rep ReportSummary
-	err = tx.QueryRow(ctx, "SELECT id::text,revision,status,quality_verdict,body_sha256,octet_length(body),created_at FROM reports WHERE run_id=$1 ORDER BY revision DESC LIMIT 1", id).
-		Scan(&rep.ID, &rep.Revision, &rep.Status, &rep.QualityVerdict, &rep.BodySHA256, &rep.SizeBytes, &rep.CreatedAt)
-	switch {
-	case err == nil:
+	if rep.ID != "" {
 		rep.CreatedAt = rep.CreatedAt.UTC()
 		v.LatestReport = &rep
-	case err != pgx.ErrNoRows:
+	}
+	if kind != nil && host != nil {
+		v.SourceCredential = &SourceCredential{Kind: *kind, Host: *host}
+	}
+	if v.PullRequest, err = runPullRequest(ctx, tx, id, pin); err != nil {
 		return v, err
 	}
-	stages, err := loadRunStages(ctx, tx, []string{id})
-	if err != nil {
-		return v, err
-	}
-	v.Stages = stages[id]
-	v.StartedAt = v.Stages.LastLeaseAt
-	if err = tx.QueryRow(ctx, "SELECT max(content_removed_at) FROM artifacts WHERE run_id=$1", id).Scan(&v.RawEvidenceRemovedAt); err != nil {
-		return v, err
-	}
-	if v.PullRequest, err = loadRunPullRequest(ctx, tx, id); err != nil {
-		return v, err
-	}
-	if r.Status == domain.RunSkipped {
+	if v.Status == domain.RunSkipped {
 		if v.Skip, err = loadRunSkip(ctx, tx, id); err != nil {
 			return v, err
 		}
 	}
-	if err = tx.QueryRow(ctx, "SELECT "+inputsReasonSQL("r")+" FROM runs r WHERE r.id=$1", id).Scan(&v.InputsReason); err != nil {
-		return v, err
+	if recovered {
+		if v.OperatorRecoveries, err = loadRunRecoveries(ctx, tx, id); err != nil {
+			return v, err
+		}
 	}
-	if v.OperatorRecoveries, err = loadRunRecoveries(ctx, tx, id); err != nil {
-		return v, err
-	}
-	if v.SourceCredential, err = loadSourceCredential(ctx, tx, id); err != nil {
-		return v, err
-	}
-	if r.Status == domain.RunRecoveryRequired {
+	if v.Status == domain.RunRecoveryRequired {
 		if v.Recovery, err = loadRunRecovery(ctx, tx, id); err != nil {
 			return v, err
 		}
 	}
-	if r.Status != domain.RunQueued {
+	if v.Status != domain.RunQueued {
 		return v, nil
 	}
 	v.WaitingReason, err = waitingReason(ctx, tx, id)

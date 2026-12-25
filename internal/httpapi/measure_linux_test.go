@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -70,7 +71,22 @@ func TestMeasureAPI(t *testing.T) {
 	}
 }
 
+// The Go process runs both the HTTP server and the loopback client.
+// PostgreSQL has its own process and is not included in this number.
+func measuredCPU(t *testing.T) time.Duration {
+	t.Helper()
+	var r syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &r); err != nil {
+		t.Fatal(err)
+	}
+	return time.Duration(r.Utime.Nano() + r.Stime.Nano())
+}
+
 func TestMeasureContention(t *testing.T) {
+	writers := 8
+	if os.Getenv("CODEYE_TEST_WRITERS") == "16" {
+		writers = 16
+	}
 	e := newEnv(t)
 	u := e.newUser()
 	var projects []string
@@ -105,16 +121,16 @@ func TestMeasureContention(t *testing.T) {
 		seen := map[string]int{}
 		key := domain.NewID()
 		before := e.pool.Stat()
-		for i := 0; i < 8; i++ {
+		for i := 0; i < writers; i++ {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
 				p := projects[0]
 				if kind == "many" {
-					p = projects[i]
+					p = projects[i%len(projects)]
 				}
 				<-gate
-				for j := 0; j < 10; j++ {
+				for j := 0; j < 80/writers; j++ {
 					k := key
 					if kind != "replay" {
 						k = domain.NewID()
@@ -134,9 +150,11 @@ func TestMeasureContention(t *testing.T) {
 				}
 			}()
 		}
+		cpu := measuredCPU(t)
 		start := time.Now()
 		close(gate)
 		wg.Wait()
+		elapsed, used := time.Since(start), measuredCPU(t)-cpu
 		after := e.pool.Stat()
 		want := 80
 		if kind == "replay" {
@@ -145,7 +163,13 @@ func TestMeasureContention(t *testing.T) {
 		if len(seen) != want {
 			t.Fatalf("%s: %d distinct run IDs", kind, len(seen))
 		}
-		v, _ := json.Marshal(map[string]any{"name": kind + "-total", "step": step, "ms": float64(time.Since(start)) / 1e6, "unique": len(seen), "poolMs": float64(after.AcquireDuration()-before.AcquireDuration()) / 1e6, "acquires": after.AcquireCount() - before.AcquireCount()})
+		v, _ := json.Marshal(map[string]any{
+			"name": kind + "-total", "step": step, "writers": writers, "unique": len(seen),
+			"ms": float64(elapsed) / 1e6, "cpuMs": float64(used) / 1e6,
+			"maxConns": after.MaxConns(), "connections": after.TotalConns(),
+			"poolMs":   float64(after.AcquireDuration()-before.AcquireDuration()) / 1e6,
+			"acquires": after.AcquireCount() - before.AcquireCount(),
+		})
 		fmt.Println("MEASURE", string(v))
 	}
 }

@@ -78,11 +78,7 @@ func (s *Store) OperatorRunView(ctx context.Context, id string) (RunView, string
 		if err := tx.QueryRow(ctx, "SELECT p.name FROM runs r JOIN projects p ON p.id=r.project_id AND p.deleted_at IS NULL WHERE r.id=$1", id).Scan(&name); err != nil {
 			return result{}, notFound(err)
 		}
-		r, err := readRun(tx.QueryRow(ctx, "SELECT "+runColumns+" FROM runs WHERE id=$1", id))
-		if err != nil {
-			return result{}, err
-		}
-		v, err := buildRunView(ctx, tx, r)
+		v, err := buildRunView(ctx, tx, id)
 		return result{v, name}, err
 	})
 	return out.view, out.name, err

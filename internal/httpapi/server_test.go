@@ -71,9 +71,11 @@ func newPool(t *testing.T, url, schema string) *pgxpool.Pool {
 	}
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
 	cfg.ConnConfig.RuntimeParams["timezone"] = "UTC"
-	cfg.MaxConns = 4
+	cfg.MaxConns = postgres.MaxPoolConnections
 	if strings.HasPrefix(t.Name(), "TestMeasure") {
 		switch os.Getenv("CODEYE_TEST_POOL_SIZE") {
+		case "4":
+			cfg.MaxConns = 4
 		case "8":
 			cfg.MaxConns = 8
 		case "12":

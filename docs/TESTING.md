@@ -117,15 +117,17 @@ Linux에서 통합 시험과 같은 도구로 아래 명령을 하나씩 실행�
 python3 scripts/measure_performance.py verify --size 20
 python3 scripts/measure_performance.py verify --size 4
 python3 scripts/measure_performance.py api --pool 4
+python3 scripts/measure_performance.py api --pool 12
 python3 scripts/measure_performance.py contention --pool 4
 python3 scripts/measure_performance.py contention --pool 4 --reverse
+python3 scripts/measure_performance.py contention --pool 8 --writers 16
 python3 scripts/measure_performance.py claims
 python3 scripts/measure_performance.py cancel --cancel-count 1000
 npm --prefix web run test:e2e -- measure.spec.ts
 ```
 
 - 저장 보고서(TC-604~614)는 생성기 31의 예시에서 영향 문장을 키워 **합계** 500 MiB를 만든다. 하나에 20 MiB 또는 4 MiB다. 자료 준비를 뺀 확인 시간, 시험 프로세스의 CPU 시간과 누적 할당량(MiB), 준비 직후와 확인을 마친 뒤의 최대 RSS(MiB)를 구분한다. 두 RSS 값은 모두 프로세스 시작부터의 최고치다. 일반 보고서의 분포를 대표하지 않는다.
-- 실행 등록·상태·이력 50건(TC-50, TC-99)은 클라이언트 1·4·8개로 각 조건의 첫 요청을 클라이언트마다 빼고 잰다. SSE는 작업 생성 응답부터 상태 수신까지다. 등록 경합은 한 프로젝트와 여덟 프로젝트에 80건씩 번갈아 보내며 반대 순서로도 잰다. 한 조건의 요청 수를 해당 묶음의 경과 시간 합으로 나눠 처리량을 구한다. 풀은 4·8·12로 비교한다. 마지막에는 한 키로 다시 보내 실행이 하나인지 검사한다.
+- 실행 등록·상태·이력 50건(TC-50, TC-99)은 클라이언트 1·4·8개로 각 조건의 첫 요청을 클라이언트마다 빼고 잰다. SSE는 작업 생성 응답부터 상태 수신까지다. 등록 경합은 한 프로젝트와 여덟 프로젝트에 80건씩 번갈아 보내며 반대 순서로도 잰다. 한 조건의 요청 수를 해당 묶음의 경과 시간 합으로 나눠 처리량을 구한다. 풀은 4·8·12로 비교한다. 마지막에는 한 키로 다시 보내 실행이 하나인지 검사한다. `--pool`을 4·8·12로 바꾸어 순서를 맞바꿔 측정한다. `--writers 16`에서는 클라이언트를 16개로 늘려 연결 12개도 다 쓸 수 있게 한다. `connections`는 그 묶음이 끝났을 때 열린 풀 연결 수다. 묶음마다 `poolMs`는 연결을 얻는 시간의 합이고 `cpuMs`는 로컬 HTTP 서버와 시험 클라이언트가 함께 쓴 CPU 시간이다. PostgreSQL은 별도 프로세스로 돈다. 요청 수로 나눠 비교한다. 실행 등록과 활성 실행 상태 조회의 DB 명령 수는 `claims`의 `enqueue`와 `active`에서 확인한다. 트랜잭션 시작과 끝을 포함한다. 측정용 기본값 4개로 이전판과 비교하고 서비스 기본 상한으로 잴 때는 `--pool 12`를 쓴다.
 - 배정(TC-21, TC-73)은 노드가 읽을 수 없는 작업만 둔 대기열에서 후보 조회 횟수·행 수를 잰다. 취소(TC-63)는 세 프로세스가 시작된 뒤 취소부터 실행기 반환까지 재고 모두 종료됐는지 확인한다.
 - 웹은 빌드한 앱과 Chromium이 필요하다. 예시 응답으로 첫 화면의 모든 JS 파일 크기와 점검 목록의 입력부터 레이아웃 계산까지 잰다. 출력에서 `MEASURE `로 시작하는 줄이 표본이다.
 - 같은 머신에서 같은 도구 버전·CPU 한도(Go 기본 두 개)로 변경 전후를 잰다. 동시 작업과 메모리 압박이 다른 측정은 구분한다. p95는 오름차순 표본 수의 95%를 올림한 순위다. 정확도는 [평가](EVALUATION.md)에서 별도로 잰다.

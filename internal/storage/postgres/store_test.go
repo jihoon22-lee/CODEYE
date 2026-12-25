@@ -219,6 +219,13 @@ func TestConcurrentEnqueueAndClaim(t *testing.T) {
 			t.Fatal("duplicate enqueue")
 		}
 	}
+	var events, audits int
+	err := s.pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM events WHERE run_id=$1 AND type='run.queued' AND sequence=1 AND entity_version=1),
+		(SELECT count(*) FROM audit_events WHERE action='run.requested' AND target_id=$1::uuid::text)`, first).Scan(&events, &audits)
+	if err != nil || events != 1 || audits != 1 {
+		t.Fatalf("queued events %d, audit rows %d: %v", events, audits, err)
+	}
 	start = make(chan struct{})
 	results := make(chan error, 8)
 	for i := 0; i < 8; i++ {
@@ -488,5 +495,92 @@ func clearPostgresEnvironment(t *testing.T) {
 	}
 	if len(names) > 0 {
 		t.Logf("isolated PostgreSQL environment variable names: %v", names)
+	}
+}
+
+func TestEnqueueSharesTheProjectLockAndAuditsAtomically(t *testing.T) {
+	e := newNodeEnv(t)
+	project := e.project.ID
+	tx, err := e.s.pool.Begin(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(e.ctx)
+	if _, err = tx.Exec(e.ctx, "SELECT 1 FROM projects WHERE id=$1 FOR SHARE", project); err != nil {
+		t.Fatal(err)
+	}
+	issuer := e.newUser()
+	requestID := "req_0123456789abcdef01234567"
+	ctx := WithRequestID(WithSession(e.ctx, Session{UserID: e.user, LinkIssuedBy: &issuer}), requestID)
+	r, err := e.s.Enqueue(ctx, e.user, project, "independent", json.RawMessage(fullRun))
+	if err != nil || r.Version != 1 || r.EventSequence != 1 || r.ProjectRevision != e.project.Revision {
+		t.Fatalf("run %+v: %v", r, err)
+	}
+	if err = tx.Rollback(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if e.count(`SELECT count(*) FROM audit_events WHERE action='run.requested' AND actor_kind='user'
+		AND actor_user_id=$1 AND project_id=$2 AND target_type='run' AND target_id=$3 AND request_id=$4
+		AND detail->>'link_issued_by'=$5 AND detail->>'trigger'='manual'`, e.user, project, r.ID, requestID, issuer) != 1 {
+		t.Fatal("missing attribution")
+	}
+	// An audit write failure must leave neither the run nor its event.
+	if _, err = e.s.pool.Exec(e.ctx, `ALTER TABLE audit_events ADD CONSTRAINT reject_requests CHECK (action <> 'run.requested') NOT VALID`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = e.s.Enqueue(ctx, e.user, project, "rejected", json.RawMessage(fullRun)); err == nil {
+		t.Fatal("missing audit accepted")
+	}
+	if e.count("SELECT count(*) FROM runs WHERE project_id=$1", project) != 1 || e.count("SELECT count(*) FROM events") != 1 {
+		t.Fatal("partial enqueue committed")
+	}
+}
+
+func TestProjectRoleAfterQueuedLockWait(t *testing.T) {
+	e := newNodeEnv(t)
+	project, actor := e.project.ID, e.newUser()
+	if err := e.s.SetMember(e.ctx, e.user, project, actor, domain.RoleRunner); err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.s.Enqueue(e.ctx, actor, project, "before", json.RawMessage(fullRun))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := e.s.pool.Begin(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(e.ctx)
+	if err = requireProject(e.ctx, tx, e.user, project, true, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(e.ctx, "DELETE FROM project_members WHERE project_id=$1 AND user_id=$2", project, actor); err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 2)
+	go func() {
+		_, err := e.s.Enqueue(e.ctx, actor, project, "after", json.RawMessage(fullRun))
+		results <- err
+	}()
+	go func() { _, err := e.s.GetRunView(e.ctx, actor, r.ID); results <- err }()
+	// Both statements must already be waiting for this specific transaction.
+	end := time.Now().Add(4 * time.Second)
+	for e.count("SELECT count(*) FROM pg_stat_activity WHERE $1::int=ANY(pg_blocking_pids(pid))", int32(tx.Conn().PgConn().PID())) < 2 {
+		if time.Now().After(end) {
+			t.Fatal("read and enqueue did not wait on membership change")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err = tx.Commit(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		expect(t, <-results, domain.ErrNotFound)
+	}
+	if _, err := e.s.ReplayRun(e.ctx, actor, project, "before", json.RawMessage(fullRun)); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatal("replay after removal", err)
+	}
+	if e.count("SELECT count(*) FROM runs WHERE project_id=$1", project) != 1 {
+		t.Fatal("removed member enqueued a run")
 	}
 }

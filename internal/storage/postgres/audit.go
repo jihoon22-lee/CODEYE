@@ -233,8 +233,27 @@ func checkAuditDetail(detail map[string]any) error {
 // administrator's login link (WithSession) records that administrator as
 // "link_issued_by", whatever the action.
 func writeAudit(ctx context.Context, tx pgx.Tx, e auditEntry) error {
-	if err := checkAuditDetail(e.detail); err != nil {
+	raw, err := auditDetailJSON(ctx, e)
+	if err != nil {
 		return err
+	}
+	opt := func(s string) any {
+		if s == "" {
+			return nil
+		}
+		return s
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO audit_events(actor_kind,actor_user_id,actor_node_id,action,target_type,target_id,project_id,request_id,detail)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::text::jsonb)`,
+		e.kind, opt(e.user), opt(e.node), e.action, opt(e.targetType), opt(e.targetID), opt(e.project), requestIDFrom(ctx), raw)
+	return err
+}
+
+// Enqueue's INSERT and individual audit writes have the same allowlist
+// and session attribution.
+func auditDetailJSON(ctx context.Context, e auditEntry) (string, error) {
+	if err := checkAuditDetail(e.detail); err != nil {
+		return "", err
 	}
 	detail := e.detail
 	if detail == nil {
@@ -250,18 +269,9 @@ func writeAudit(ctx context.Context, tx pgx.Tx, e auditEntry) error {
 	}
 	raw, err := json.Marshal(detail)
 	if err != nil {
-		return domain.ErrInvalid
+		return "", domain.ErrInvalid
 	}
-	opt := func(s string) any {
-		if s == "" {
-			return nil
-		}
-		return s
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO audit_events(actor_kind,actor_user_id,actor_node_id,action,target_type,target_id,project_id,request_id,detail)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::text::jsonb)`,
-		e.kind, opt(e.user), opt(e.node), e.action, opt(e.targetType), opt(e.targetID), opt(e.project), requestIDFrom(ctx), string(raw))
-	return err
+	return string(raw), nil
 }
 
 // recordAudit writes e in its own transaction (events that change nothing

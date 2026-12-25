@@ -202,6 +202,12 @@ func TestReadsAndHeartbeatDoNotBlockOnShareLocks(t *testing.T) {
 	if _, err = s.Events(short, actor, r.ID, 0, 10); err != nil {
 		t.Fatal("Events blocked by run lock:", err)
 	}
+	for _, again := range []func(context.Context, string, string, string, json.RawMessage) (Run, error){s.ReplayRun, s.Enqueue} {
+		got, err := again(short, actor, p.ID, "first", json.RawMessage(`{"profile":"stages"}`))
+		if err != nil || got.ID != r.ID {
+			t.Fatalf("replay behind run lock: %+v %v", got, err)
+		}
+	}
 	// A heartbeat needs the run row, so it must wait for the run lock, not the project share lock.
 	if err = tx.Rollback(ctx); err != nil {
 		t.Fatal(err)
