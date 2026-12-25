@@ -51,7 +51,7 @@ export function parseTarget(raw: string): { target: QuickTarget | null; error: s
   const tree = path.match(/^(\/[^/]+\/[^/]+)\/tree\/(.+)$/);
   if (tree) {
     path = tree[1];
-    branch = decodeURIComponent(tree[2]);
+    try { branch = decodeURIComponent(tree[2]); } catch { return { target: null, error: v.notRepository }; }
   }
   const parts = path.split('/').filter(Boolean);
   if (parts.length < 2) return { target: null, error: v.notRepository };

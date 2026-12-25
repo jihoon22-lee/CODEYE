@@ -100,6 +100,7 @@ codeye user create [--name NAME]                                  # 사용자 �
 - `user create --username`은 비밀번호를 요구한다. 비밀번호 없이 사용자 이름만 가진 계정을 만들고 링크를 주려면 관리자 API(`POST /admin/users`)를 쓴다.
 - 마지막 활성 관리자는 `user disable`, `user admin --unset`이 종료 코드 1로 거부한다.
 - `user enable`은 비활성 동안 남아 있던 구성원 자격·소유 프로젝트·관리자 역할을 다시 적용한다. 다른 관리자가 `admin.json`의 첫 관리자를 비활성화하면 `codeye up`이 시작을 거부하므로 웹이나 `user enable --id`로 되살린다.
+- `user passwd`는 입력 전에 대상을 확인한다. 비밀번호를 입력하고 확인하는 동안에는 DB 작업의 제한 시간이 흐르지 않는다. 저장할 때 같은 계정이 여전히 대상인지 다시 확인한다.
 - `user passwd --email`은 사용자 이름도 이메일도 없는 계정에만 쓴다. 이후에도 `codeye open`·`login-link`가 발급하는 링크는 그 계정을 로그인시킨다.
 - 첫 관리자가 이메일을 정할 때 확인 메일은 보내지 않고, 정한 이메일은 바꿀 수 없다. 이메일을 정한 계정은 보통 계정이 되어 다른 관리자가 비밀번호를 재설정할 수 있다. 그때도 서비스 머신의 운영자가 `codeye open`으로 받는 링크가 이 계정을 되찾는 길이다.
 - 관리자가 비밀번호를 잊으면 서비스 머신에서 `codeye open --no-open`으로 새 링크를 받아 들어간다. 새 비밀번호는 서비스 머신에서 `codeye user passwd --id USER_ID`로 정하고, ID는 `codeye user list`로 본다.

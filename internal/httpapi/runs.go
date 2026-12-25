@@ -55,13 +55,18 @@ func (s *Server) createRun(q *request) {
 	}
 	var run postgres.Run
 	if req.PullRequest != nil {
-		pin, ok := s.pinPullRequest(q, q.params[0], *req.PullRequest)
-		if !ok {
-			return
-		}
 		ctx, cancel := q.ctx()
-		defer cancel()
-		run, err = s.store.EnqueuePullRequest(ctx, q.session.UserID, q.params[0], key, body, pin)
+		run, err = s.store.ReplayRun(ctx, q.session.UserID, q.params[0], key, body)
+		cancel()
+		if err == nil && run.ID == "" {
+			pin, ok := s.pinPullRequest(q, q.params[0], *req.PullRequest)
+			if !ok {
+				return
+			}
+			ctx, cancel := q.ctx()
+			defer cancel()
+			run, err = s.store.EnqueuePullRequest(ctx, q.session.UserID, q.params[0], key, body, pin)
+		}
 	} else {
 		ctx, cancel := q.ctx()
 		defer cancel()

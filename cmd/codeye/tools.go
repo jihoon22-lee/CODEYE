@@ -27,7 +27,11 @@ func toolsCommand(ctx context.Context, args []string, out, stderr io.Writer) int
 		fs.BoolVar(&asJSON, "json", false, "")
 		// A Markdown checklist for preparing a machine without the internet.
 		fs.BoolVar(&checklist, "checklist", false, "")
-	}) || (asJSON && checklist) {
+	}) {
+		return 2
+	}
+	if asJSON && checklist {
+		fmt.Fprintln(stderr, "--json and --checklist cannot be used together")
 		return 2
 	}
 	var cfg *instance.Config

@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError, type Api, type Project } from './api';
 import {
-  CHECK_KINDS, COMMANDS, NAME_LISTS, changed, draftOf, editOf, placeOf, wasRemoved,
+  CHECK_KINDS, COMMANDS, NAME_LISTS, afterSave, changed, draftOf, editOf, placeOf, wasRemoved,
   type CheckedItem, type ChecklistFault, type Draft, type DraftItem, type DraftRecipe, type ProjectChecklist as Checklist, type RecipeField, type RemovedItem,
 } from './checklist';
 import { describeError, formatInstant, type ErrorText } from './format';
@@ -35,11 +35,13 @@ export function ProjectChecklist({ api, project, runHref, onForbidden }: { api: 
   const [saved, setSaved] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const added = useRef(0);
+  const latest = useRef(draft);
   const manage = project.can_manage;
 
   function show(next: Checklist) {
     setRead(next);
-    setDraft(draftOf(next));
+    latest.current = draftOf(next);
+    setDraft(latest.current);
     setEditing(new Set());
     setProblem(null);
   }
@@ -71,6 +73,7 @@ export function ProjectChecklist({ api, project, runHref, onForbidden }: { api: 
 
   // Every change on the screen goes through here: the answer to an earlier save is about the past.
   function change(next: Draft) {
+    latest.current = next;
     setDraft(next);
     setSaved(false);
     setProblem(null);
@@ -85,11 +88,16 @@ export function ProjectChecklist({ api, project, runHref, onForbidden }: { api: 
     setBusy(true);
     setProblem(null);
     try {
-      show(await api.saveChecklist(project.id, editOf(read.revision, draft)));
+      const stored = await api.saveChecklist(project.id, editOf(read.revision, draft));
+      if (latest.current === draft) show(stored);
+      else {
+        setRead(stored);
+        change(afterSave(stored, draft, latest.current));
+      }
       setSaved(true);
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) setProblem({ kind: 'conflict' });
-      else if (e instanceof ApiError && e.faults.length > 0) setProblem({ kind: 'faults', faults: e.faults });
+      else if (e instanceof ApiError && e.faults.length > 0 && latest.current === draft) setProblem({ kind: 'faults', faults: e.faults });
       else setProblem({ kind: 'other', error: describeError(e) });
       if (e instanceof ApiError && e.status === 403) onForbidden();
     } finally {
@@ -97,7 +105,7 @@ export function ProjectChecklist({ api, project, runHref, onForbidden }: { api: 
     }
   }
 
-  const row = (x: DraftItem) => <Item key={x.key} item={x} checked={checked.get(x.key)} manage={manage} editing={editing.has(x.key)} bad={field => bad(x, field)}
+  const row = (x: DraftItem) => <Item key={x.key} item={x} checked={checked.get(x.saved?.id ?? x.key)} manage={manage} editing={editing.has(x.key)} bad={field => bad(x, field)}
     onEdit={() => startEditing(x.key)} onChange={part => setItem(x.key, part)}
     onRemove={() => (x.saved ? setItem(x.key, { out: true }) : change({ ...draft, items: draft.items.filter(y => y !== x) }))} />;
   const listed = draft.items.filter(x => !wasRemoved(x));

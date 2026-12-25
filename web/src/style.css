@@ -842,10 +842,11 @@ ol.stages-numbered { counter-reset: stage; grid-template-columns: minmax(0, 1fr)
   ol.stages { align-items: start; }
 }
 /* project list screen: the field comes first, the limits and options below it */
-.quick-form > .staged-note { grid-row: 3; margin: var(--s3) 0 var(--s1); }
-.quick-form > .limits-note { grid-row: 4; }
-.quick-form > details { grid-row: 5; }
-.quick-form > .field > :is(small, [role='alert']) { grid-row: 2; }
+.quick-form > .staged-note { grid-row: 4; margin: var(--s3) 0 var(--s1); }
+.quick-form > .limits-note { grid-row: 5; }
+.quick-form > details { grid-row: 6; }
+.quick-form > .field > small.small { grid-row: 2; }
+.quick-form > .field > [role='alert'] { grid-row: 3; }
 .quick-form > .field > input[type='text'] { grid-row: 1; }
 .quick-form > button[type='submit'] { grid-row: 1; }
 
