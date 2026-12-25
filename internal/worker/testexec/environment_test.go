@@ -268,6 +268,25 @@ func TestTestTempBelowTheShortRoot(t *testing.T) {
 	}
 }
 
+// The worker supplies a short root. t.TempDir includes the test name,
+// which can use up the space for a UNIX socket before the test starts.
+func workerTempForTest(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+			t.Errorf("worker temp after tests: %d entries, err=%v", len(entries), err)
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+	})
+	return dir
+}
+
 // TC-1492 with a real interpreter: a unittest that binds a UNIX socket in
 // tempfile.TemporaryDirectory fails below a deep task scratch and passes
 // below the short temp root.
@@ -276,12 +295,7 @@ func TestUnixSocketTestBelowTheShortRoot(t *testing.T) {
 	if python == "" {
 		t.Skip("set CODEYE_TEST_PYTHON to the operator-installed interpreter")
 	}
-	// t.TempDir carries the test name and is itself too deep.
-	short, err := os.MkdirTemp("", "s")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(short) })
+	short := workerTempForTest(t)
 	for _, tc := range []struct {
 		name, root string
 		status     domain.TaskStatus
