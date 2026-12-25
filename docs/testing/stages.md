@@ -58,7 +58,7 @@
 | TC-1710 | 분석기와 단계가 있는 계획. 워커의 핸들러 구성 | 비밀정보 검사가 맨 앞이고, 단계의 작업은 자기 도구 뒤에 순서대로 있다. 워커가 `analysis:stages`를 알린다 | REQ-055; [A212](../decisions/stages.md#분석-단계) |
 | TC-1711 | 정해 둔 답을 내는 대화로 열세 단계를 실행. 길이 상한을 넘는 도구 결과와 앞 기록 | 단계마다 지침과 양식 전체, 앞 결과를 받고 기록 하나를 남긴다. 상한을 넘으면 도구 결과와 앞 기록만 줄고 줄인 수가 적힌다 | REQ-055,061; [A212](../decisions/stages.md#분석-단계) |
 | TC-1712 | 모델 없음, 소스를 모델에 보내지 않음, 저장소 코드 실행 허가 없음, 격리 공간 없음 | 해당하는 단계만 이유 코드와 할 일을 적은 못 함이다. 열세 단계가 모두 있고 도구 작업은 그대로 돈다 | REQ-055,057; [A214](../decisions/stages.md#분석-단계) |
-| TC-1713 | 문제가 상한보다 많음, 재확인이 판정을 남기지 않음, 앞 단계가 넘긴 것이 없음 | 심각한 문제부터 하나씩 대화를 열고 보강할 부분은 맨 뒤에 한다. 판정이 없는 문제는 `unconfirmed`고, 얼마나 자주 생기는지는 문제를 적은 단계의 값이다. 넘긴 것이 없으면 해당 없음이고, 앞 단계를 못 했으면 못 함이다 | REQ-059; [A214, A265](../decisions/stages.md#분석-단계) |
+| TC-1713 | 문제가 상한보다 많음, 재확인이 판정을 남기지 않음, 앞 단계가 넘긴 것이 없음 | 심각한 문제부터 하나씩 대화를 열고 보강할 부분은 맨 뒤에 한다. 판정이 없는 문제는 `unconfirmed`고, 얼마나 자주 생기는지는 문제를 적은 단계의 값이다. 틀림과 고쳐짐은 같은 조건과 영향에 대한 반박을 별도 대화로 확인한다. 양수의 동작으로 음수의 문제를 반박하거나 호출 경로가 없거나 시간이 모자라면 확인 못 함이다. 넘긴 것이 없으면 해당 없음이고, 앞 단계를 못 했으면 못 함이다 | REQ-059; [A214, A265, A272](../decisions/stages.md#분석-단계) |
 | TC-1714 | 끝맺지 않는 대화, 무효가 된 대화, 답하지 않는 모델, 대화와 분석의 시간 한도, 확인하지 못한 정리 | 두 번까지 이어 묻는다. 답한 적이 있는 모델은 대화마다 한 번 기다리고 세 번 이어 실패하면 멈춘다. 한 번도 답하지 않은 모델은 첫 대화만 기다리고 뒤의 대화는 한 번씩만 묻는다. 답이 오면 다시 기다린다. 한도 뒤에는 새 말을 보내지 않고 남긴 기록은 남는다. 정리를 확인하지 못하면 뒤 단계를 시작하지 않는다 | REQ-055, NFR-002; [A214](../decisions/stages.md#분석-단계) |
 | TC-1715 | 비밀정보 검사가 값을 찾은 프로젝트 | 읽기 도구는 그 줄을 주지 않고, 공간의 출력, 프롬프트, 기록에서 값이 가려진다 | REQ-011,057, NFR-006; [A212](../decisions/stages.md#분석-단계) |
 | TC-1716 | 단계가 도는 동안 사용자가 취소함 | 실행은 `cancelled`이고, 끝난 작업의 산출물과 시작하지 않은 작업의 상태가 결과 목록에 있다. 하던 단계의 기록은 없다 | REQ-018,055; [A214](../decisions/stages.md#분석-단계) |
@@ -67,7 +67,7 @@
 | TC-1719 | 단계가 저장한 출력과 화면, 그 실행의 다른 산출물, 다른 실행의 파일, 내용이 바뀐 파일, 보존 정리가 지운 파일을 ID로 읽는다. 작은 앱의 보고서를 정답과 견주어 채점한다: 위치로만 짝지은 문제, 읽고 정한 짝, 틀림으로 끝난 문제, 상태가 기록과 맞지 않는 보고서, 정답이 든 폴더 | 앞의 둘만 글과 그림으로 나온다. 다른 산출물과 다른 실행의 파일은 404, 바뀐 파일은 500, 지운 파일은 410이다. 심어 둔 문제마다 찾음이나 못 찾음이 나오고 맞지 않는 곳의 수가 나온다. 정답이 든 폴더는 채점하지 않는다 | REQ-027,060, NFR-006; [A218](../decisions/stages.md#분석-단계), [A204](../decisions/stages.md#분석-단계) |
 | TC-1755 | 양식이 정한 수(60)를 넘는 약속, 같은 이름으로 다시 적은 약속 | 넘는 기록은 상한과 합치는 법을 답하며 거절한다. 같은 이름은 바꿔 넣는다 | REQ-056,061; [A228](../decisions/stages.md#분석-단계) |
 | TC-1756 | 점검 항목의 결과에 테스트 전체를 돌린 번호만 적음, 따로 돌린 번호를 함께 적음, 따로 돌린 번호를 전체 실행으로 적음 | 첫째와 셋째를 거절하고 둘째를 넣는다. 앞 대화가 남긴 전체 실행도 같다 | REQ-056; [A228](../decisions/stages.md#분석-단계) |
-| TC-1757 | 묶음으로 나눈 단계의 둘째 대화, 길이 상한을 넘는 앞 기록, 문제 재확인의 둘째 대화 | 앞 대화의 기록을 받고, 넘으면 오래된 것부터 줄이고 수를 적으며 문제는 모두 남긴다. 재확인은 앞 판정을 받지 않는다 | REQ-055; [A228](../decisions/stages.md#분석-단계) |
+| TC-1757 | 묶음으로 나눈 단계의 둘째 대화, 길이 상한을 넘는 앞 기록, 문제 재확인의 둘째 대화 | 앞 대화의 기록을 받고, 넘으면 오래된 것부터 줄이고 수를 적으며 문제는 모두 남긴다. 재확인은 다른 문제의 판정을 받지 않는다. 제외 전 대조에서만 그 문제 자체의 잠정 판정을 받는다 | REQ-055; [A228](../decisions/stages.md#분석-단계) |
 | TC-1774 | 끝난 단계가 넷(했음, 일부, 못 함, 해당 없음), 진행 중인 대화가 여덟 가운데 셋째인 단계, 작업이 실패한 단계, 게시 전의 종합, 다시 시도한 실행. 표지가 없는 작업을 받은 노드 | 진행 응답이 단계마다 기록의 결과를 주고 작업 상태는 그대로다. 대화 번호는 진행 중인 단계에만 있다. 실패한 단계, 게시 전의 종합, 이전 시도에는 값이 없다. 표지가 없으면 노드는 둘 다 보내지 않는다 | REQ-016,055; [A219](../decisions/stages.md#분석-단계) |
 | TC-1775 | `stages`로 요청한 실행, 기본 방식의 실행, 분석 방식이 적히지 않은 실행의 목록 | 앞의 둘은 `profile`과 분석 방식의 이름이 있고 마지막은 null이며 화면에 그 줄이 없다 | REQ-016; [A219](../decisions/stages.md#분석-단계) |
 | TC-1776 | 모델 없이 끝난 분석: 도구가 결과를 낸 것과 내지 않은 것. 단계에 넘기는 상한을 넘는 결과 | 앞은 `done`이 0이고 `total`이 넘길 결과의 수이며 "도구 결과 6개를 읽지 못함"이다. 뒤는 `total`도 0이고 "도구 결과 없음"이다. `total`은 상한을 넘지 않는다 | REQ-060; [A219](../decisions/stages.md#분석-단계) |
@@ -180,7 +180,7 @@
 | `TestWholeSuiteIsNoEvidenceForOneItem` | TC-1756 | 없음 |
 | `TestEarlierConversationsAreHandedOver`, `TestAnalysisGoesThroughEveryStage` | TC-1757 | 없음 |
 | `TestStagesWithoutTheirConditions`, `TestAttemptModelSaysWhetherItUsesTools` | TC-1712 | 없음 |
-| `TestProblemsAreArguedAgainOneByOne`, `TestStageWithNothingHandedOver` | TC-1713 | 없음 |
+| `TestProblemsAreArguedAgainOneByOne`, `TestStageWithNothingHandedOver`, `TestRefutationNeedsTheSameCase`, `TestRefutationCannotSpendTheSummaryReserve` | TC-1713 | 없음 |
 | `TestTheHundredMostSevereProblemsAreArguedAgain` | TC-1868 | 없음 |
 | `TestRecheckOutOfTimeLeavesTheLeastSevere`, `TestRecheckLeavesTimeForTheSummary` | TC-1869 | 없음 |
 | `TestConversationThatDoesNotFinish`, `TestForeignRequestVoidsTheConversation`, `TestProviderThatWentAway`, `TestProviderThatNeverAnswered`, `TestTimeLimits`, `TestNothingStartsAfterAnUnconfirmedCleanup` | TC-1714 | 없음 |

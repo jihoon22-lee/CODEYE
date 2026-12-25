@@ -55,6 +55,7 @@ type talk struct {
 	stage  *guide.Stage
 	share  guide.Share
 	book   *guide.Book
+	review *refutation
 	// gaps lists what the records leave open for this conversation.
 	gaps func() []guide.Gap
 	// unseen lists the screens it used and kept no picture of, unanswered what
@@ -145,6 +146,7 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 	m.deadline = end
 	pen := newPen(t.stage, hand, t.gaps, t.mask, m.left)
 	pen.unanswered = t.unanswered
+	pen.review = t.review
 	m.over = func() bool { return pen.finished() != nil }
 	sets := []stagetools.Toolset{metered{Toolset: files, meter: m}}
 	if t.commands {

@@ -197,6 +197,9 @@ func (b *Book) recordRules(list string, e Entry) []Fault {
 			}
 		}
 	case "recheck.verdicts":
+		if e.Str("verdict") == VerdictWrong && len(e.Strs("locations")) == 0 && !b.tried(e) {
+			add("evidence", "반박하려면 확인한 코드 위치나 끝까지 실행한 명령의 번호를 적는다")
+		}
 		if e.Str("verdict") == VerdictFixed {
 			if field, text := b.fixed(e); text != "" {
 				add(field, "%s", text)

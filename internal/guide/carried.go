@@ -98,14 +98,17 @@ func (b *Book) fixed(e Entry) (field, text string) {
 		return "verdict", "지난 분석 뒤 이 문제에 걸린 코드가 바뀌지 않았으니 고쳐진 것이 아니다. 일어나지 않는다는 증거가 있으면 wrong, 모자라면 unconfirmed로 적는다"
 	}
 	changed := slices.ContainsFunc(e.Strs("locations"), func(at string) bool { p, _ := ParsePlace(at); return c.Fix(p.Path) })
-	tried := slices.ContainsFunc(e.Strs("evidence"), func(id string) bool {
-		c, _ := b.command(id)
-		return c.Ready || c.Finished && c.ExitCode != nil
-	})
-	if changed || tried {
+	if changed || b.tried(e) {
 		return "", ""
 	}
 	return "locations", "고쳐졌다는 근거가 모자란다. 지난 분석 뒤 바뀐 파일에서 고친 줄을 적거나, 문제를 재현하던 일을 다시 해 보아 일어나지 않은 명령의 번호를 evidence에 적는다. 둘 다 없으면 unconfirmed로 적는다"
+}
+
+func (b *Book) tried(e Entry) bool {
+	return slices.ContainsFunc(e.Strs("evidence"), func(id string) bool {
+		c, _ := b.command(id)
+		return c.Ready || c.Finished && c.ExitCode != nil
+	})
 }
 
 // ownSeverity puts the severity the last verdict gave a problem in a new one

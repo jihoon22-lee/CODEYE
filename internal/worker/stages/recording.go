@@ -52,8 +52,9 @@ const (
 // pen is the recording set of one conversation: what it records goes into
 // the stage's book, and finish is its last word.
 type pen struct {
-	stage *guide.Stage
-	hand  *guide.Hand
+	review *refutation
+	stage  *guide.Stage
+	hand   *guide.Hand
 	// open lists what the records still leave open for this conversation.
 	open func() []guide.Gap
 	// mask hides secret values in what finish says; the book masks entries.
@@ -112,10 +113,17 @@ func (p *pen) Definitions() []stagetools.Definition {
 		}
 		return b
 	}
+	record := map[string]any{"list": list, "entry": map[string]any{"type": "object", "description": "The entry, in the form given for this stage."}}
+	if p.review != nil {
+		record["comparison"] = schema([]string{"condition", "impact", "path", "observed"}, map[string]any{
+			"condition": text("The exact original triggering condition, including the input."),
+			"impact":    text("The exact originally claimed impact."),
+			"path":      text("How that input reaches the cited check, naming both files for calls across files."),
+			"observed":  text("What the cited code or command establishes for that same input, in contrast to the claimed impact."),
+		})
+	}
 	return []stagetools.Definition{
-		{Name: toolRecord, Description: "Record one entry of one list. The same name again replaces the entry.", InputSchema: schema([]string{"list", "entry"}, map[string]any{
-			"list":  list,
-			"entry": map[string]any{"type": "object", "description": "The entry, in the form given for this stage."}})},
+		{Name: toolRecord, Description: "Record one entry of one list. The same name again replaces the entry.", InputSchema: schema([]string{"list", "entry"}, record)},
 		{Name: toolRecords, Description: "Show what is recorded so far.", InputSchema: schema([]string{}, map[string]any{"list": list})},
 		{Name: toolFinish, Description: "End this stage once everything is recorded.", InputSchema: schema([]string{"status"}, map[string]any{
 			"status":  map[string]any{"type": "string", "enum": []string{guide.StatusDone, guide.StatusPartial, guide.StatusNotDone, guide.StatusNotApplicable}, "description": "How the stage ended."},
@@ -156,11 +164,19 @@ func orEmpty(args json.RawMessage) json.RawMessage {
 
 func (p *pen) record(args json.RawMessage) stagetools.Result {
 	var in struct {
-		List  string          `json:"list"`
-		Entry json.RawMessage `json:"entry"`
+		List       string          `json:"list"`
+		Entry      json.RawMessage `json:"entry"`
+		Comparison comparison      `json:"comparison"`
 	}
 	if json.Unmarshal(orEmpty(args), &in) != nil || in.List == "" || len(in.Entry) == 0 {
 		return refusedText(refuseArguments, "list에 목록 이름, entry에 JSON 객체 하나를 준다")
+	}
+	if p.review != nil && in.List == listVerdicts {
+		checked, ok := p.review.compare(in.Entry, in.Comparison)
+		if !ok {
+			return refusedText(refuseEntry, "wrong이나 fixed로 제외하려면 comparison에 원래 condition과 impact를 그대로 쓰고, 같은 입력이 근거에 닿는 path와 그때의 결과 observed를 적는다. 서로 다른 파일을 잇는 path에는 양쪽 파일 경로를 적는다. 다른 입력으로 확인했거나 근거가 부족하면 unconfirmed로 남긴다")
+		}
+		in.Entry = checked
 	}
 	out, faults, err := p.hand.Record(in.List, in.Entry)
 	text := ""

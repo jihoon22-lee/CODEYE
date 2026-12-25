@@ -204,8 +204,14 @@ def check_progress(session, project_id, run_id, view, records):
             if line.startswith(b"data: "):
                 rows.append(json.loads(line[len(b"data: "):]))
     told = [(r["number"], r["total"]) for r in rows if r.get("type") == "task.progress"]
-    several = [len(went_on(r)) for r in sorted(records.values(), key=lambda r: r["order"]) if len(went_on(r)) > 1]
-    assert [n for n, _ in told] == [i + 1 for total in several for i in range(total)], (told, several)
+    # Rechecking an exclusion is part of the same problem's share.
+    def shares(name, record):
+        if name == "recheck":
+            return len(record["result"].get("verdicts", []))
+        return len(went_on(record))
+
+    sizes = [shares(name, r) for name, r in sorted(records.items(), key=lambda item: item[1]["order"])]
+    assert told == [(i + 1, total) for total in sizes if total > 1 for i in range(total)], (told, sizes)
     row = session.request("GET", f"projects/{project_id}/runs")["items"][0]
     assert row["id"] == run_id and row["profile"] == "stages", row
     return len(told)
@@ -224,7 +230,9 @@ def check_problems_went_on(last, report, earlier, records):
     again = [i for i, p in left.items() if p["state"] != "same" or p["verdict"]["verdict"] == "unconfirmed"]
     recheck = records["recheck"]
     verdicts = {v["problem_id"]: v["verdict"] for v in recheck["result"]["verdicts"]}
-    assert sorted(verdicts) == sorted(new + again) and len(recheck["conversations"]) == len(verdicts), (verdicts, new, again)
+    compared = [i for i, v in verdicts.items() if v in ("wrong", "fixed")]
+    assert sorted(verdicts) == sorted(new + again), (verdicts, new, again)
+    assert len(recheck["conversations"]) == len(verdicts) + len(compared), (verdicts, compared)
     fixed = [i for i, v in verdicts.items() if v == "fixed"]
     assert fixed == [i for i in mock.FIXED if i in left and left[i]["state"] == "changed"], verdicts
 
