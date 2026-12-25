@@ -38,6 +38,10 @@ type workerProc struct {
 	// (workerTestTemp); it goes with dir.
 	testTemp string
 
+	// Orders job delivery with controls that apply to the current job.
+	// Take this before Agent.mu, never while holding it.
+	delivery sync.Mutex
+
 	// guarded by Agent.mu
 	state      string
 	handlers   []workerproto.HandlerInfo
@@ -51,6 +55,8 @@ type workerProc struct {
 	// still saw the worker idle; it must not arm a second claim, which would
 	// either lease a second job to the worker or replay the first lease twice.
 	claimInFlight bool
+	// An acknowledged cancel can arrive before this worker sees its lease.
+	cancelBeforeDispatch string // attempt ID, only for the outstanding claim
 
 	uplink chan any // event/artifact/complete, served in order off the reader
 }
@@ -318,13 +324,15 @@ func (ag *Agent) handshake(ctx context.Context, w *workerProc, hello *workerprot
 	}
 }
 
+const workerExitGrace = 3 * time.Second
+
 // killWorker terminates a worker's process group after identity check.
 func (ag *Agent) killWorker(w *workerProc) {
 	_ = w.stdin.Close()
 	select {
 	case <-w.exited:
 		return
-	case <-time.After(3 * time.Second):
+	case <-time.After(workerExitGrace):
 	}
 	w.release()
 	_, _ = procid.TerminateVerifiedGroup(w.ident.PGID, w.ident.StartTime, 2*time.Second, 5*time.Second)
@@ -362,7 +370,7 @@ func (ag *Agent) readWorker(w *workerProc) {
 				w.state = nodeproto.WorkerIdle
 			}
 			// A drained worker exits once its attempt is done (drain).
-			drained := w.draining && w.att == nil && !ag.shutting
+			drained := w.draining && w.att == nil && !w.claimInFlight && !ag.shutting
 			ag.mu.Unlock()
 			if drained {
 				go ag.stopWorker(w)

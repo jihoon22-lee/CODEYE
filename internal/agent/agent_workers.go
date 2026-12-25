@@ -143,7 +143,19 @@ func (ag *Agent) retryProbe(ctx context.Context) {
 
 // stopWorker asks an idle worker to exit.
 func (ag *Agent) stopWorker(w *workerProc) {
-	_ = w.conn.Send(&workerproto.Shutdown{})
+	// A worker may have stopped reading, including halfway through a job.
+	// Give the request the same grace as exit, then close its input even
+	// when this write is still waiting for the previous one.
+	sent := make(chan struct{})
+	go func() {
+		_ = w.conn.Send(&workerproto.Shutdown{})
+		close(sent)
+	}()
+	select {
+	case <-sent:
+	case <-w.exited:
+	case <-time.After(workerExitGrace):
+	}
 	ag.killWorker(w)
 }
 
@@ -161,7 +173,7 @@ func (ag *Agent) awaitExit(w *workerProc) {
 		done := att.completed
 		att.mu.Unlock()
 		if !done {
-			ag.workerLost(w, att)
+			ag.workerLost(att)
 		}
 	}
 	uncertain := false
@@ -183,22 +195,30 @@ func (ag *Agent) awaitExit(w *workerProc) {
 
 // workerLost: the worker died during an attempt. Verify the journaled
 // processes, then complete the attempt with the real cleanup state.
-func (ag *Agent) workerLost(w *workerProc, att *activeAttempt) {
+func (ag *Agent) workerLost(att *activeAttempt) {
 	att.stopWatch()
 	state, method := ag.reconcileAttempt(att.lease.AttemptID, nil)
 	reason := "worker_lost"
-	req := nodeproto.CompleteRequest{WorkerID: w.id, LeaseEpoch: att.lease.LeaseEpoch, Outcome: nodeproto.OutcomeFailed, CleanupState: state, Reason: &reason}
+	ag.finishInterrupted(context.Background(), att.lease, nodeproto.CompleteRequest{
+		Outcome: nodeproto.OutcomeFailed, CleanupState: state, Reason: &reason,
+	}, method)
+	ag.log("warn", "attempt_worker_lost", "attempt_id", att.lease.AttemptID, "cleanup_state", state)
+}
+
+// finishInterrupted settles a journaled assignment that cannot run to
+// completion, preserving the cleanup evidence even when the ACK is lost.
+func (ag *Agent) finishInterrupted(ctx context.Context, l nodeproto.Lease, req nodeproto.CompleteRequest, method string) {
+	req.WorkerID, req.LeaseEpoch = l.WorkerID, l.LeaseEpoch
 	// Always try: the local watchdog margin may fire while the server lease is
 	// still valid; the controller decides staleness.
-	err := retry(context.Background(), 4, func() error {
-		_, e := ag.client.Complete(context.Background(), att.lease.AttemptID, req)
+	err := retry(ctx, 4, func() error {
+		_, e := ag.client.Complete(ctx, l.AttemptID, req)
 		return e
 	})
-	outcome := nodeproto.OutcomeFailed
+	outcome := req.Outcome
 	if err != nil {
 		outcome = "rejected"
-		_ = ag.journal.Append(Record{Kind: RecCleanupPending, AttemptID: att.lease.AttemptID, WorkerID: w.id, Epoch: att.lease.LeaseEpoch, CleanupState: state, Method: method, VerifiedAt: time.Now().UTC()})
+		_ = ag.journal.Append(Record{Kind: RecCleanupPending, AttemptID: l.AttemptID, WorkerID: l.WorkerID, Epoch: l.LeaseEpoch, CleanupState: req.CleanupState, Method: method, VerifiedAt: time.Now().UTC()})
 	}
-	_ = ag.journal.Append(Record{Kind: RecAttemptDone, AttemptID: att.lease.AttemptID, Outcome: outcome, CleanupState: state})
-	ag.log("warn", "attempt_worker_lost", "attempt_id", att.lease.AttemptID, "cleanup_state", state)
+	_ = ag.journal.Append(Record{Kind: RecAttemptDone, AttemptID: l.AttemptID, Outcome: outcome, CleanupState: req.CleanupState})
 }

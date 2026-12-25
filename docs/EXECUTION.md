@@ -810,11 +810,17 @@ codeye worker      # agent가 실행한다. 옵션 없음.
   - 능력 목록은 최대 128개다.
 - claim은 마지막 heartbeat에서 `idle`로 보고한 워커 하나당 한 번만 한다. attempt가 끝나면 즉시 heartbeat를 보낸다. 워커는 자신의 `idle` 메시지를 받은 뒤에야 idle로 바뀐다.
 - 한 워커의 claim은 한 번에 하나다. claim을 보낸 뒤 그 답을 처리하고 lease를 journal에 적어 설치할 때까지 그 워커에는 새 claim을 보내지 않는다. 그동안 답을 받은 heartbeat는 claim 전에 찍은 상태라 워커를 아직 `idle`로 보고하므로, 이것으로 claim을 다시 허용하면 같은 key의 replay로 같은 lease를 두 번 설치·전달하거나, 새 key로 lease를 가진 워커의 claim을 한 번 더 보낸다(controller는 이 claim을 409로 거절한다).
+- 배정을 기다리는 중에 drain이나 워커 중지 명령이 와도 응답을 처리할 때까지 워커를 남긴다. 이미 배정된 작업은 한 번 끝낸다. 강제 종료 등으로 그 워커가 먼저 사라졌으면 전달하지 않고 실패와 정리 결과를 보고한다.
+- 입력을 준비하는 중에 받은 취소는 같은 attempt를 실행하기 전에 적용한다. 실제로 실행한 뒤에도 작업 전달과 취소를 워커별로 순서대로 쓴다. 쓰기 차례에 이미 작업이 바뀌었다면 이전 취소를 보내지 않는다.
 - 이미 lease를 가진 워커에 다른 lease가 오면 실행하지 않는다. controller는 그 워커가 lease를 가졌다고 보므로 버려 두지 않고 곧바로 `failed`(reason `worker_busy`, 정리 `confirmed`, 실행한 것이 없다)로 끝낸다. 가진 lease와 같은 attempt·epoch의 replay는 무시한다.
-- claim `Idempotency-Key`는 `<worker_id>:<agent 실행 nonce>-<counter>`다. HTTP 응답을 확정적으로 받을 때까지 같은 key를 다시 쓴다. 그래서 commit됐지만 응답을 잃은 claim도 replay로 회수한다.
+- claim `Idempotency-Key`는 `<worker_id>:<agent 실행 nonce>-<counter>`다. 서버가 배정을 확정한 뒤 응답만 잃을 수 있다. 통신 실패·408·429·5xx로 한 묶음의 재시도를 마쳤거나 배정 응답에 식별자가 빠졌다면 다음 idle 보고 뒤에도 같은 key로 요청한다.
+- 재전송으로 받은 배정은 최초의 응답이다. 그동안 만료되거나 취소됐을 수 있다. 워커에 전달하기 전에 attempt heartbeat로 소유권과 취소 상태를 확인한다. 첫 응답도 보낸 뒤 [lease 여유](#lease와-만료)를 다 썼으면 똑같이 확인한다. 정시에 받은 첫 응답에는 왕복을 더하지 않는다.
+- 갱신 결과를 모르면 같은 key로 다시 시도한다. 만료된 배정은 실행하지 않는다. 이 노드가 전달하지 않은 배정임을 확인하면 `no_process_started`로 정리를 보고한다. 갱신에서 취소를 확인하면 전달 전에 취소로 끝낸다. [A280](decisions/execution.md#노드-프로토콜)
 - HTTP 요청 제한시간은 60초다. 연속 실패는 지수 backoff(최대 64초)로 재시도한다.
 
 ### 워커 프로세스
+
+정지할 때 워커가 입력을 읽지 않아도 정리 절차로 넘어간다. 종료 메시지를 쓰는 데 3초까지 기다린 뒤 입력을 닫는다. 워커가 실제로 끝났는지 확인하는 시간과 필요할 때 프로세스 그룹을 종료하는 시간은 별도다.
 
 - argv는 `<codeye> worker`다.
 - 환경은 `<state-dir>/workers/<id>/` 아래의 `HOME`·`TMPDIR`·`TMP`·`TEMP`, `LANG=C.UTF-8`, `--toolchain-path`의 `PATH`만 쓴다. 테스트 명령의 home·temp를 둘 짧은 디렉터리 `<state-dir>/t/<영숫자 4자>`는 hello의 `test_temp_root`로 준다([기존 테스트 실행](#기존-테스트-실행)). Windows는 `SystemRoot`를 더한다. 상속하는 값은 없다. 워커의 env·argv·IPC·journal에는 자격증명이 없다.

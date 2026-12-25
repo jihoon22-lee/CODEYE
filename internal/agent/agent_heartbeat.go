@@ -351,6 +351,8 @@ func (ag *Agent) applyCommand(c nodeproto.Command) error {
 		for _, w := range ag.workers {
 			if w.att != nil && c.AttemptID != nil && w.att.lease.AttemptID == *c.AttemptID {
 				ag.sendCancelLocked(w, w.att, workerproto.CancelRunRequested)
+			} else if w.att == nil && w.claimInFlight && c.WorkerID != nil && *c.WorkerID == w.id && c.AttemptID != nil {
+				w.cancelBeforeDispatch = *c.AttemptID
 			}
 		}
 	case nodeproto.CommandDrainWorker, nodeproto.CommandStopWorker:
@@ -359,7 +361,7 @@ func (ag *Agent) applyCommand(c nodeproto.Command) error {
 				w.draining = true
 				// A delayed stop may reach a worker that is already busy. Only an
 				// explicit attempt cancellation is allowed to interrupt that work.
-				if w.att == nil {
+				if w.att == nil && !w.claimInFlight {
 					go ag.stopWorker(w)
 				}
 			}
@@ -383,5 +385,18 @@ func (ag *Agent) sendCancelLocked(w *workerProc, att *activeAttempt, reason stri
 	if already {
 		return
 	}
-	go func() { _ = w.conn.Send(&workerproto.Cancel{Reason: reason}) }()
+	go ag.signalAttempt(w, att, &workerproto.Cancel{Reason: reason})
+}
+
+// Cancel and StopNewTasks apply to whichever job the worker is running
+// when it reads them. Send them after that job, never into the next one.
+func (ag *Agent) signalAttempt(w *workerProc, att *activeAttempt, signal any) {
+	w.delivery.Lock()
+	defer w.delivery.Unlock()
+	ag.mu.Lock()
+	active := ag.workers[w.id] == w && w.att == att
+	ag.mu.Unlock()
+	if active {
+		_ = w.conn.Send(signal)
+	}
 }

@@ -544,6 +544,47 @@ func TestUncertainCompletionKeepsReservation(t *testing.T) {
 	}
 }
 
+// Losing the cancellation response must not keep the agent resending an
+// already confirmed cleanup. The ownership fence also applies to replays.
+func TestCancelledClaimCleanupReplay(t *testing.T) {
+	e := newNodeEnv(t)
+	n := e.enroll("a", e.root.ID)
+	e.idle(n)
+	run := e.enqueue("r", fullRun)
+	claim := e.claimOK(n, n.workers[0], "claim")
+	o := owner(n, claim)
+	if _, _, err := e.s.CancelRun(e.ctx, e.user, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if replay := e.claimOK(n, n.workers[0], "claim"); replay.Lease.AttemptID != o.AttemptID {
+		t.Fatal("claim replay returned another attempt")
+	}
+	if renew, err := e.s.RenewAttempt(e.ctx, n.id, o); err != nil || !renew.CancelRequested {
+		t.Fatalf("expected pending cancellation, got %+v %v", renew, err)
+	}
+	got, err := e.s.CompleteAttempt(e.ctx, n.id, o, Completion{Outcome: nodeproto.OutcomeCancelled, Cleanup: nodeproto.CleanupConfirmed})
+	if err != nil || got.Status != domain.RunCancelled {
+		t.Fatalf("cancel %s %v", got.Status, err)
+	}
+	_, err = e.s.RenewAttempt(e.ctx, n.id, o)
+	expect(t, err, domain.ErrStaleAttempt)
+	wrong := o
+	wrong.Epoch++
+	_, err = e.s.ConfirmCleanupNode(e.ctx, n.id, wrong)
+	expect(t, err, domain.ErrStaleAttempt)
+	foreign := o
+	foreign.NodeID = domain.NewID()
+	_, err = e.s.ConfirmCleanupNode(e.ctx, foreign.NodeID, foreign)
+	expect(t, err, domain.ErrNotFound)
+	replay, err := e.s.ConfirmCleanupNode(e.ctx, n.id, o)
+	if err != nil || replay.Status != got.Status || replay.Version != got.Version {
+		t.Fatalf("cancelled cleanup replay %s %v", replay.Status, err)
+	}
+	if e.count("SELECT count(*) FROM attempts") != 1 || e.count("SELECT count(*) FROM capacity_reservations WHERE released_at IS NULL") != 0 {
+		t.Fatal("a replay allocated work")
+	}
+}
+
 func TestNodeCommandsCannotBeDeleted(t *testing.T) {
 	e := newNodeEnv(t)
 	n := e.enroll("a", e.root.ID)
