@@ -14,7 +14,7 @@ API와 인증, 계정과 권한, GitHub 연동의 시험이다. 표에 있는 "�
 | TC-47 | 일회용 launch token, 동시 교환·비활성화, 세션 만료/폐기 | 한 번만 교환되고 만료·폐기 뒤 거부 | REQ-002; NFR-006 |
 | TC-48 | 설명 없는 local/Git 선언 등록, root grant | 등록 성공, 소스 미검증 표시 | REQ-001,002,005 |
 | TC-49 | 비구성원·viewer·철회된 구성원의 접근 | 비구성원 404, viewer 403, 철회 후 접근 거부 | REQ-002 |
-| TC-50 | 멱등 요청·충돌·DB 실패·서버 재접속. 같은 프로젝트에서 서로 다른 키와 같은 키로 동시 요청, 감사 행 쓰기 실패, 권한 변경을 기다리던 실행 등록과 조회(`TestConcurrentEnqueueAndClaim`, `TestEnqueueSharesTheProjectLockAndAuditsAtomically`, `TestProjectRoleAfterQueuedLockWait`) | 멱등 202, 충돌 409, DB 실패 503, 재접속 후 상태 보존. 다른 키의 등록은 공유 잠금과 함께 진행한다. 같은 키에는 실행·첫 이벤트·감사 행이 하나씩만 있고 하나라도 실패하면 모두 취소한다. 잠금을 기다리는 동안 권한을 잃으면 거절한다 | REQ-022; NFR-002,003 |
+| TC-50 | 멱등 요청·충돌·DB 실패·서버 재접속. 같은 프로젝트에서 서로 다른 키와 같은 키로 동시 요청, 감사 행 쓰기 실패, 첫 이벤트 실패 뒤 같은 키로 재전송, 권한 변경을 기다리던 실행 등록과 조회(`TestEnqueueAfterFailedEventWrite`, `TestConcurrentEnqueueAndClaim`, `TestEnqueueSharesTheProjectLockAndAuditsAtomically`, `TestProjectRoleAfterQueuedLockWait`) | 멱등 202, 충돌 409, DB 실패 503, 재접속 후 상태 보존. 다른 키의 등록은 공유 잠금과 함께 진행한다. 같은 키에는 실행·첫 이벤트·감사 행이 하나씩만 있고 하나라도 실패하면 모두 취소한다. 잠금을 기다리는 동안 권한을 잃으면 거절한다 | REQ-022; NFR-002,003 |
 | TC-51 | readiness 조회, serve의 구/신/변조 schema | readiness는 읽기 전용, 맞지 않는 schema 거부 | NFR-003 |
 | TC-52 | 정적 파일 경계·CSP·비밀값 비노출·실브라우저 요청/취소 | 경계 밖 파일 없음, CSP 적용, 비밀값 없음, 브라우저에서 요청·취소 동작 | NFR-005,006 |
 

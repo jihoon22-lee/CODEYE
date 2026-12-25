@@ -57,7 +57,7 @@ func TestMeasureAPI(t *testing.T) {
 							r = e.do("GET", "/api/v1/projects/"+f.projectID+"/runs?limit=50", nil, u.o())
 						}
 						if (kind == "create" && r.status != 202) || (kind != "create" && r.status != 200) {
-							t.Errorf("%s: status %d", kind, r.status)
+							t.Errorf("%s: status %d %s after %v, clients %d", kind, r.status, r.code(), time.Since(start), w)
 							return
 						}
 						if j > 0 {
@@ -139,7 +139,7 @@ func TestMeasureContention(t *testing.T) {
 					r := e.do("POST", "/api/v1/projects/"+p+"/runs", map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}, opts{cookie: u.cookie, csrf: u.csrf, idem: k})
 					d := time.Since(start)
 					if r.status != 202 {
-						t.Errorf("%s: status %d", kind, r.status)
+						t.Errorf("%s: status %d %s after %v, writers %d, pool connections %d", kind, r.status, r.code(), d, writers, e.pool.Stat().TotalConns())
 						return
 					}
 					mu.Lock()
