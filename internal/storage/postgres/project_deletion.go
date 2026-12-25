@@ -486,10 +486,10 @@ func advance(ctx context.Context, tx pgx.Tx, d ProjectDeletion, remove FileRemov
 	return d, nil
 }
 
-// foreignKeyViolation is err when it is a foreign key violation (23503).
+// Keep the original constraint name for the row restart after rollback.
 func foreignKeyViolation(err error) *pgconn.PgError {
 	var pgerr *pgconn.PgError
-	if err != nil && errors.As(err, &pgerr) && pgerr.Code == "23503" {
+	if err != nil && errors.As(err, &pgerr) && isReferenceViolation(pgerr.Code) {
 		return pgerr
 	}
 	return nil

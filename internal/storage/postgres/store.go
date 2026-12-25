@@ -110,6 +110,12 @@ func connectionConfig(dsn string) (*pgxpool.Config, error) {
 	return config, nil
 }
 
+// PostgreSQL 18 distinguishes RESTRICT from other foreign key violations.
+// Both signal a referencing row when a parent is being deleted.
+func isReferenceViolation(code string) bool {
+	return code == "23503" || code == "23001"
+}
+
 // Public errors deliberately omit SQL text, detail, paths, and credentials.
 func classify(err error) error {
 	if err == nil {
@@ -135,7 +141,8 @@ func classify(err error) error {
 		switch pgerr.Code {
 		case "23505", "40001", "40P01", "CY001", "CY002", "CY003", "CY004":
 			return domain.ErrConflict
-		case "23503", "23514", "23502":
+		}
+		if isReferenceViolation(pgerr.Code) || pgerr.Code == "23514" || pgerr.Code == "23502" {
 			return domain.ErrInvalid
 		}
 		// Class 22 is a data exception (bad text, NUL escape, numeric overflow, ...):
