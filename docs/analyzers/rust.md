@@ -17,6 +17,8 @@ cargo check(기준)와 clippy(추가 깊이)는 build script `build.rs`, proc ma
 - 실제 바이너리를 쓰므로 `rust-toolchain.toml`은 효과가 없고, 있으면 `rust_toolchain_file_ignored`를 남긴다.
 - `rust`는 env.discover 런타임 이름으로 예약되어 있어 도구 이름은 `cargo`·`clippy`다.
 
+워커를 한 번 준비하는 동안 같은 경로의 `rustc -vV`와 `cargo --version`이 모두 성공하고 출력과 정리가 확인되면 Cargo 검사기·Clippy·rustdoc이 버전 결과를 함께 쓴다. Clippy 자체 버전과 rustdoc 설치 여부는 각각 확인한다. 실패한 조건은 다음 검사에서 새로 확인한다. 새 워커, 실제 분석 실행, 도구별 개별 확인은 다시 실행한다([A278](../decisions/execution.md#소스와-실행)).
+
 ### Rust 환경
 
 환경은 명시적이고 상속하지 않는다.

@@ -148,42 +148,76 @@ func (w *workerProc) removeDirs() {
 	}
 }
 
-// startWorker spawns and handshakes one worker. It journals worker_started
-// (identity read after spawn) before sending hello.
-func (ag *Agent) startWorker(ctx context.Context, id string) (*workerProc, error) {
-	dir := filepath.Join(ag.cfg.StateDir, "workers", id)
-	for _, d := range []string{dir, filepath.Join(dir, "home"), filepath.Join(dir, "tmp"), filepath.Join(dir, "scratch")} {
-		if err := os.MkdirAll(d, 0700); err != nil {
-			return nil, err
-		}
+// startWorker returns a stable reason on failure. Do not log errors from
+// exec, the file system or the protocol: they can include paths or data.
+// Journal the process identity before sending hello.
+func (ag *Agent) startWorker(ctx context.Context, id string) (*workerProc, string) {
+	if ctx.Err() != nil {
+		return nil, "cancelled"
 	}
-	testTemp := ag.workerTestTemp()
+	dir := filepath.Join(ag.cfg.StateDir, "workers", id)
+	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
+		return nil, "worker_directory"
+	}
+	err := os.Mkdir(dir, 0700)
+	created := err == nil
+	if err != nil && !errors.Is(err, fs.ErrExist) {
+		return nil, "worker_directory"
+	}
 	started := false
+	var testTemp string
+	var exited <-chan struct{}
 	defer func() {
-		// A worker that never became ready ran no test there.
-		if !started && testTemp != "" {
-			_ = os.RemoveAll(testTemp)
+		if started {
+			return
+		}
+		if exited != nil {
+			select {
+			case <-exited:
+			default:
+				return // Retain the state of a worker whose exit is uncertain.
+			}
+		}
+		// No attempt has been assigned. Remove only empty directories
+		// created by this start, keeping existing or unexpected files.
+		if testTemp != "" {
+			_ = os.Remove(testTemp)
+		}
+		if created {
+			for _, name := range []string{"scratch", "tmp", "home", ""} {
+				_ = os.Remove(filepath.Join(dir, name))
+			}
 		}
 	}()
+	for _, name := range []string{"home", "tmp", "scratch"} {
+		if err := os.MkdirAll(filepath.Join(dir, name), 0700); err != nil {
+			return nil, "worker_directory"
+		}
+	}
+	testTemp = ag.workerTestTemp()
 	argv := ag.cfg.WorkerCommand
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.Env = ag.workerEnv(dir) // non-nil: never inherit
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, err
+		return nil, "stdin_pipe"
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, err
+		_ = stdin.Close()
+		return nil, "stdout_pipe"
 	}
 	w := &workerProc{id: id, dir: dir, testTemp: testTemp, cmd: cmd, stdin: stdin, exited: make(chan struct{}), stderr: &ringBuffer{n: 64 << 10}, state: nodeproto.WorkerStarting, uplink: make(chan any, 64)}
 	cmd.Stderr = w.stderr
 	release, err := ag.spawner.start(cmd)
 	if err != nil {
 		release()
-		return nil, err
+		_ = stdin.Close()
+		_ = stdout.Close()
+		return nil, "spawn"
 	}
+	exited = w.exited
 	w.release = release
 	pid := cmd.Process.Pid
 	w.ident = procid.Identity{PID: pid, PGID: pid}
@@ -205,7 +239,7 @@ func (ag *Agent) startWorker(ctx context.Context, id string) (*workerProc, error
 	if journalErr != nil {
 		// Never hand a job to an unjournaled worker.
 		ag.killWorker(w)
-		return nil, journalErr
+		return nil, "journal_write"
 	}
 	w.conn = workerproto.NewConn(stdout, stdin)
 	w.conn.Transcript = ag.cfg.Transcript
@@ -225,39 +259,63 @@ func (ag *Agent) startWorker(ctx context.Context, id string) (*workerProc, error
 	hello.JavaClasspathCatalog = ag.cfg.JavaClasspathCatalog
 	hello.Dependencies = ag.dependencies()
 	hello.TestTempRoot = testTemp
-	if err := w.conn.Send(hello); err != nil {
+	if why := ag.handshake(ctx, w, hello, 60*time.Second); why != "" {
 		ag.killWorker(w)
-		return nil, err
-	}
-	timeout := time.After(60 * time.Second) // toolchain probes run before ready
-handshake:
-	for {
-		select {
-		case m, ok := <-w.conn.Incoming():
-			if l, isLog := m.(*workerproto.Log); ok && isLog {
-				ag.log("warn", "worker_log", "worker_id", id, "worker_code", l.Code, "detail", l.Message)
-				continue
-			}
-			r, isReady := m.(*workerproto.Ready)
-			if !ok || !isReady || r.Protocol != workerproto.Protocol {
-				ag.killWorker(w)
-				return nil, errors.New("worker handshake failed")
-			}
-			w.handlers = r.Handlers
-			break handshake
-		case <-timeout:
-			ag.killWorker(w)
-			return nil, errors.New("worker handshake timeout")
-		case <-ctx.Done():
-			ag.killWorker(w)
-			return nil, ctx.Err()
-		}
+		return nil, why
 	}
 	w.state = nodeproto.WorkerIdle
 	started = true
 	go ag.serveUplink(w)
 	go ag.readWorker(w)
-	return w, nil
+	return w, ""
+}
+
+// The same deadline covers both directions. A worker that never reads
+// hello can fill the pipe before a toolchain probe even starts. On failure
+// the caller closes stdin and terminates the verified worker.
+func (ag *Agent) handshake(ctx context.Context, w *workerProc, hello *workerproto.Hello, limit time.Duration) string {
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	written := make(chan error, 1)
+	go func() { written <- w.conn.Send(hello) }()
+	select {
+	case err := <-written:
+		if err != nil {
+			return "hello_write"
+		}
+	case <-timer.C:
+		return "hello_timeout"
+	case <-ctx.Done():
+		return "cancelled"
+	}
+	for {
+		select {
+		case m, ok := <-w.conn.Incoming():
+			if !ok {
+				if errors.Is(w.conn.Err(), workerproto.ErrProtocol) {
+					return "ready_protocol"
+				}
+				return "ready_stream_closed"
+			}
+			if l, isLog := m.(*workerproto.Log); isLog {
+				ag.log("warn", "worker_log", "worker_id", w.id, "worker_code", l.Code, "detail", l.Message)
+				continue
+			}
+			r, isReady := m.(*workerproto.Ready)
+			if !isReady || r.Protocol != workerproto.Protocol {
+				return "ready_protocol"
+			}
+			if ctx.Err() != nil {
+				return "cancelled"
+			}
+			w.handlers = r.Handlers
+			return ""
+		case <-timer.C:
+			return "ready_timeout"
+		case <-ctx.Done():
+			return "cancelled"
+		}
+	}
 }
 
 // killWorker terminates a worker's process group after identity check.

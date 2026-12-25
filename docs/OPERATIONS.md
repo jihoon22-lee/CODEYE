@@ -1261,6 +1261,19 @@ codeye restore --config "$HOME/.config/codeye/restored.json" --from /mnt/backup/
 
 ## 장애 대응 runbook
 
+**워커가 준비되지 않을 때**([A278](decisions/execution.md#소스와-실행)). `logs/agent.log`에서 `worker_start_failed`·`capability_probe_failed`의 `worker_id`, `reason`, `startup_ms`를 본다. `startup_ms`는 준비 시도부터 결과를 반환하기까지의 밀리초이며 실패 뒤 종료를 기다린 시간도 포함한다. 성공은 `worker_ready`·`capability_probe`에 같은 단위로 남는다.
+
+| 사유 | 확인할 곳 |
+|---|---|
+| `worker_directory`, `journal_write` | 노드 상태 디렉터리의 쓰기 권한과 남은 디스크, journal 상태 |
+| `stdin_pipe`, `stdout_pipe`, `spawn` | 파일·프로세스 수 한도, 메모리, 워커 실행 파일 |
+| `hello_write`, `hello_timeout` | 워커가 시작 메시지를 받기 전에 종료했거나 아직 읽지 못하는지 확인 |
+| `ready_stream_closed`, `ready_protocol` | 워커 종료와 에이전트·워커 버전 일치 여부 |
+| `ready_timeout` | 노드 부하와 도구 버전 확인 지연. `hello` 전송부터 `ready`까지 합쳐 60초 |
+| `cancelled` | 에이전트 취소와 종료 시각 |
+
+준비를 마치기 전에는 작업을 받지 않는다. 다음 시작 성공과 배정은 `worker_ready`와 `attempt_claimed`의 워커 ID로 연결한다. 이전 워커의 상태가 불확실하면 해당 상태 디렉터리를 보존한다.
+
 상황마다 운영자가 보는 것, 할 일, 확인 방법을 적는다. "훈련" 열은 `scripts/test_postgres.py --ops-drill`(TC-255)과 `--multinode`(TC-250~254)의 결과다. 시간은 한 WSL2 호스트에서 잰 값이고 보장값이 아니다.
 
 | 상황 | 보이는 것 | 할 일 | 확인 | 훈련 |

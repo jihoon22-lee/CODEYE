@@ -68,6 +68,8 @@ type Config struct {
 	// unsupported, so a run on a node without tools finishes with the gaps
 	// recorded instead of waiting for a node that never appears.
 	AdvertiseWithoutBaseline bool
+	// rustProbes is local to one call of composeVersions.
+	rustProbes *rustpack.StartupProbes
 }
 
 // Unavailable explains why a known analyzer, a configured toolchain (or the
@@ -202,7 +204,12 @@ func probeBuilt(ctx context.Context, cfg Config, runner executor.Runner, name st
 	if runner == nil || cfg.ProbeDir == "" {
 		return unavailable(name, "probe_failed", "no runner or probe dir", pack.ReasonToolUnavailable)
 	}
-	v, err := a.Probe(ctx, runner, cfg.ProbeDir)
+	var v string
+	if rust, ok := a.(*rustpack.Analyzer); ok && cfg.rustProbes != nil {
+		v, err = rust.ProbeStartup(ctx, runner, cfg.ProbeDir, cfg.rustProbes)
+	} else {
+		v, err = a.Probe(ctx, runner, cfg.ProbeDir)
+	}
 	if err != nil {
 		return unavailable(name, "probe_failed", err.Error(), pack.ReasonToolUnavailable)
 	}
@@ -347,6 +354,7 @@ func compose(ctx context.Context, cfg Config, runner executor.Runner, entries []
 
 func composeVersions(ctx context.Context, cfg Config, runner executor.Runner, entries []entry) (*pack.Composite, []Unavailable, map[string]string, error) {
 	versions := map[string]string{}
+	cfg.rustProbes = &rustpack.StartupProbes{}
 	goh := goHandler(cfg)
 	// Shared toolchains are validated once, before any analyzer is built.
 	states, missing := validateToolchains(ctx, cfg, runner)

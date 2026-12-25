@@ -67,6 +67,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-21 | **한 호스트**(여러 물리 머신은 미실행). 두 agent가 같은 run을 동시에 claim | 한 활성 epoch만 소유, 노드/전역 예산 중복 차감 없음. 동시 claim은 TC-60, 한 호스트의 노드 신원 8개 배정·대기·사망·분할·drain·갱신은 TC-250~254가 실행한다 | REQ-018,019,022,035; NFR-002,003 |
 | TC-22 | **한 호스트**(여러 물리 머신의 실제 network partition은 미실행). node partition 후 오래된 complete 도착 | lease fence 409, 최신 보고서 미덮어쓰기. 로컬 TCP 프록시 차단과 SIGSTOP·SIGKILL로 TC-251·TC-252이 실행한다(늦은 complete 409, 새 attempt 결과 유지, 중복 실행 없음) | REQ-022,035; NFR-006,007 |
 | TC-23 | controller/agent 재시작·PID 재사용 | journal/DB reconciliation, 중복 워커 방지, 다른 PID 오살 없음 | REQ-022,035; NFR-001,002,003,009 |
+| TC-1940 | 워커 시작 메시지 전송 정지·응답 정지·잘못된 응답과 대체 워커, Rust 도구별 첫 버전 확인 실패 | 시작 실패 사유와 밀리초는 남고 경로·오류 원문은 남지 않는다. 잘못된 응답을 보낸 워커는 배정받지 않고 대체 워커만 한 번 수행한다. 새로 만들어 비어 있는 디렉터리만 정리한다. 같은 워커의 확인된 버전만 재사용하고 실패는 보존한다. | REQ-018,022,035; TC-21,23 |
 | TC-24 | **설계(미구현)**: endpoint별 모델 동시 요청 상한과 수요 기반 증감([실행](../EXECUTION.md)). 모델 endpoint 포화·CPU 여유 | 모델 동시 제한 유지, 가능한 CPU task는 진행, 과도한 worker 증가 억제 | REQ-018,019; NFR-008,010 |
 | TC-59 | 일회용 등록, 철회·만료 | 사용자와 노드 credential 분리 | REQ-019; NFR-006 |
 | TC-60 | 두 노드의 동시 claim | 한 epoch·예약·이벤트, 재전송과 실패 rollback | REQ-018,019,022; TC-21 |

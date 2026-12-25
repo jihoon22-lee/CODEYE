@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -113,5 +114,57 @@ func TestHandlersProbeRealRustToolchain(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(probe); len(entries) != 0 {
 		t.Fatalf("probe left files: %v", entries)
+	}
+}
+
+type startupCounter struct {
+	runner    executor.Executor
+	calls     map[string]int
+	failFirst string
+}
+
+func (r *startupCounter) Run(ctx context.Context, s executor.Spec) executor.Result {
+	name := filepath.Base(s.Executable)
+	r.calls[name]++
+	res := r.runner.Run(ctx, s)
+	if r.calls[name] == 1 && r.failFirst == name {
+		res.ExitCode = new(1)
+	}
+	return res
+}
+
+func TestRustProbesBelongToOneWorkerStartup(t *testing.T) {
+	dir := fakeRust(t, false)
+	if err := os.WriteFile(filepath.Join(dir, "rustdoc"), []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{Tools: map[string]string{"cargo": filepath.Join(dir, "cargo"), "clippy": filepath.Join(dir, "cargo-clippy")}, ProbeDir: t.TempDir()}
+	for _, fail := range []string{"", "cargo", "rustc", "cargo-clippy", ""} {
+		r := &startupCounter{calls: map[string]int{}, failFirst: fail}
+		_, missing, v, err := composeVersions(t.Context(), cfg, r, catalog())
+		want := map[string]int{"rustc": 1, "cargo": 1, "cargo-clippy": 1}
+		if fail == "cargo" || fail == "rustc" {
+			want["rustc"]++
+			if fail == "cargo" {
+				want["cargo"]++
+			}
+			if err != ErrNoBaseline || v["cargo-check"] != "" {
+				t.Errorf("%s lost its failure: %v %v", fail, v, err)
+			}
+		} else if err != nil || v["cargo-check"] == "" || v["cargo-doc"] != v["cargo-check"] {
+			t.Fatalf("%v: %v", v, err)
+		}
+		if (v["clippy"] == "") != (fail == "cargo-clippy") || v["cargo-doc"] == "" || !maps.Equal(want, r.calls) {
+			t.Errorf("failed %q, versions %v, calls %v", fail, v, r.calls)
+		}
+		if fail != "" {
+			name := "cargo-check"
+			if fail == "cargo-clippy" {
+				name = "clippy"
+			}
+			if !slices.Contains(reasons(missing), name+":probe_failed") {
+				t.Errorf("failure of %s disappeared", name)
+			}
+		}
 	}
 }

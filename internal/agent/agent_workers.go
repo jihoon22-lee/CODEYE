@@ -44,13 +44,15 @@ func (ag *Agent) reconcileWorkers(ctx context.Context) {
 	ag.mu.Unlock()
 	go func() {
 		for _, id := range ids {
-			w, err := ag.startWorker(ctx, id)
+			started := time.Now()
+			w, reason := ag.startWorker(ctx, id)
+			elapsed := fmt.Sprint(time.Since(started).Milliseconds())
 			ag.mu.Lock()
 			ag.starting--
-			if err != nil {
+			if reason != "" {
 				ag.failures++
 				ag.mu.Unlock()
-				ag.log("error", "worker_start_failed", "worker_id", id)
+				ag.log("error", "worker_start_failed", "worker_id", id, "reason", reason, "startup_ms", elapsed)
 				continue
 			}
 			ag.failures = 0
@@ -68,7 +70,7 @@ func (ag *Agent) reconcileWorkers(ctx context.Context) {
 				go ag.stopWorker(w)
 				continue
 			}
-			ag.log("info", "worker_ready", "worker_id", id, "pid", fmt.Sprint(w.ident.PID), "handlers", fmt.Sprint(len(w.handlers)))
+			ag.log("info", "worker_ready", "startup_ms", elapsed, "worker_id", id, "pid", fmt.Sprint(w.ident.PID), "handlers", fmt.Sprint(len(w.handlers)))
 			if len(w.handlers) == 0 {
 				ag.log("warn", "no_analysis_handler", "worker_id", id)
 			}
@@ -102,9 +104,12 @@ func (ag *Agent) probe(ctx context.Context) {
 		ag.probing = false
 		ag.mu.Unlock()
 	}()
-	w, err := ag.startWorker(ctx, domain.NewID())
-	if err != nil {
-		ag.log("warn", "capability_probe_failed")
+	id := domain.NewID()
+	started := time.Now()
+	w, reason := ag.startWorker(ctx, id)
+	elapsed := fmt.Sprint(time.Since(started).Milliseconds())
+	if reason != "" {
+		ag.log("warn", "capability_probe_failed", "worker_id", id, "reason", reason, "startup_ms", elapsed)
 		return
 	}
 	ag.stopWorker(w)
@@ -117,7 +122,7 @@ func (ag *Agent) probe(ctx context.Context) {
 	ag.mu.Lock()
 	ag.probeHandlers, ag.probed = w.handlers, true
 	ag.mu.Unlock()
-	ag.log("info", "capability_probe", "worker_id", w.id, "handlers", fmt.Sprint(len(w.handlers)))
+	ag.log("info", "capability_probe", "startup_ms", elapsed, "worker_id", w.id, "handlers", fmt.Sprint(len(w.handlers)))
 	if len(w.handlers) == 0 {
 		ag.log("warn", "no_analysis_handler", "worker_id", w.id)
 	}
