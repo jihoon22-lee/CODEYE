@@ -199,6 +199,7 @@ jobs:
         run: |
           python -m unittest discover -s scripts -p test_ci_coverage.py -v
           python -m unittest discover -s scripts -p test_fake_model_upstream.py -v
+          python -m unittest discover -s scripts -p test_native_operations.py -v
           python -m unittest discover -s scripts -p test_guide_score.py -v
           python -m unittest discover -s scripts -p test_offline_pack.py -v
           python -m unittest discover -s scripts -p test_install_check.py -v
