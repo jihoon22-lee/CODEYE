@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jihoon22-lee/CODEYE/internal/worker/space"
+
 	"github.com/jihoon22-lee/CODEYE/internal/checklist"
 )
 
@@ -210,4 +212,29 @@ func mustJSON(t *testing.T, v any) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+func TestConversationProgramsKeepOnlyKnownNames(t *testing.T) {
+	want := Expect{RunID: "r", AttemptID: "a", Snapshot: "d", TaskKey: "stage.build"}
+	d := sample()
+	b, err := Encode(d)
+	if err != nil || strings.Contains(string(b), `"programs"`) {
+		t.Fatalf("absence changed: %v", err)
+	}
+	if old, err := Decode(b, want); err != nil || old.Conversations[0].Programs != nil {
+		t.Fatal("old record acquired a result")
+	}
+	d.Conversations[0].Programs = &space.ProgramCheck{Found: []string{"psql"}, Missing: []string{"ffmpeg"}}
+	b, err = Encode(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Decode(b, want); err != nil || !got.Conversations[0].Programs.Valid() {
+		t.Fatalf("space record: %v", err)
+	}
+	for _, bad := range []string{"psql", "/tmp/ffmpeg", "a program", ""} {
+		if _, err := Decode([]byte(strings.Replace(string(b), `"ffmpeg"`, `"`+bad+`"`, 1)), want); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
 }

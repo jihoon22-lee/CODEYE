@@ -179,7 +179,7 @@ func setupMain() int {
 	if err := dropPrivileges(); err != nil {
 		return give(failed(ReasonInitFailed, "drop the privileges", err))
 	}
-	return give(syscall.Exec(s.Self, []string{"codeye", InitCommand, "serve"}, []string{"GATEWAY=" + strconv.Itoa(s.GatewayPort)}))
+	return give(syscall.Exec(s.Self, []string{"codeye", InitCommand, "serve"}, []string{"GATEWAY=" + strconv.Itoa(s.GatewayPort), "PATH=" + s.CommandPath}))
 }
 
 // raiseLoopback turns lo on: a new network namespace has it down.
@@ -234,6 +234,36 @@ type initd struct {
 	lead  map[string]int // and its number, which is the command's session
 }
 
+// Run this only after entering the new root and dropping privileges.
+// Ignore absent directories once per space, especially the optional bin
+// directories in the attempt home. Never run a project executable here.
+func checkPrograms() *ProgramCheck {
+	var dirs []string
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		if f, err := os.Stat(dir); err == nil && f.IsDir() {
+			dirs = append(dirs, dir+"/")
+		}
+	}
+	p := &ProgramCheck{Found: []string{}, Missing: []string{}}
+next:
+	for _, name := range checkedPrograms {
+		for _, dir := range dirs {
+			path := dir + name
+			if unix.Access(path, unix.X_OK) == nil {
+				if f, err := os.Stat(path); err == nil && f.Mode().IsRegular() {
+					p.Found = append(p.Found, name)
+					continue next
+				}
+			}
+		}
+		p.Missing = append(p.Missing, name)
+	}
+	return p
+}
+
 func serveMain() int {
 	// Commands run under the same account: they may not look into the init.
 	_ = unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0)
@@ -259,7 +289,7 @@ func serveMain() int {
 		}
 	}()
 	go d.reap()
-	if err := w.send(answer{Event: eventReady}, ready...); err != nil {
+	if err := w.send(answer{Event: eventReady, Programs: checkPrograms()}, ready...); err != nil {
 		return 1
 	}
 	closeFiles(ready)

@@ -377,6 +377,9 @@ func TestAnalysisGoesThroughEveryStage(t *testing.T) {
 		t.Error("a later stage is not told what was put back")
 	}
 	c := test.Conversations[0]
+	if !c.Programs.Valid() || !slices.Equal(c.Programs.Found, []string{"python3"}) || !slices.Equal(c.Programs.Missing, []string{"ffmpeg"}) {
+		t.Fatalf("the space check was lost: %+v", c.Programs)
+	}
 	if c.Messages != 1 || c.Records != 8 || c.Finish == nil || c.Tools["record"].Count != 8 || c.Tools["run"].Count != 1 || c.Model != "fake/model" || c.Steps != 1 {
 		t.Errorf("%+v", c)
 	}

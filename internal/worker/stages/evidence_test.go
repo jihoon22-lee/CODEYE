@@ -75,7 +75,7 @@ func (s *fakeSpace) add(kind space.Kind, line, purpose, output string, change fu
 }
 
 func (s *fakeSpace) Offers() space.Offers {
-	return space.Offers{Browser: !s.f.blind, Packages: s.stage.Packages}
+	return space.Offers{Browser: !s.f.blind, Packages: s.stage.Packages, Programs: &space.ProgramCheck{Found: []string{"python3"}, Missing: []string{"ffmpeg"}}}
 }
 func (s *fakeSpace) Run(_ context.Context, line, purpose string) (space.Reply, error) {
 	if s.f.onRun != nil {

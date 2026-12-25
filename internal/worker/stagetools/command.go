@@ -63,6 +63,15 @@ func (c *commandSet) Definitions() []Definition {
 	case offers.Packages:
 		packages = "In this step package managers reach this node's own package registries through the proxy set in the environment; nothing else is there."
 	}
+	if p := offers.Programs; p.Valid() {
+		packages += " Executable files checked on this space's initial PATH (startup and versions untested)."
+		if len(p.Found) > 0 {
+			packages += " Found " + strings.Join(p.Found, ", ") + "."
+		}
+		if len(p.Missing) > 0 {
+			packages += " Missing from PATH were " + strings.Join(p.Missing, ", ") + "."
+		}
+	}
 	defs := []Definition{
 		{Name: ToolRun, Description: "Run one shell command in the working copy of the project (/work) and return its number, exit code and output. " +
 			"Files, installed packages and the home directory stay for the next commands; each command starts in /work with a fresh shell. " +

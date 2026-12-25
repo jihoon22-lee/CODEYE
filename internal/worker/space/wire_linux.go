@@ -30,6 +30,8 @@ type setup struct {
 	// Covers are paths of the space that show an empty directory or file.
 	Covers []string `json:"covers"`
 	Self   string   `json:"self"` // the codeye executable inside
+	// CommandPath is the PATH of the commands in the new root.
+	CommandPath string `json:"command_path"`
 	// GatewayPort is the inner loopback port of the package gateway (0: none).
 	GatewayPort int `json:"gateway_port"`
 	// OldMounts makes the mounts read-only the way a kernel before 5.12
@@ -94,6 +96,8 @@ type answer struct {
 	ID     string `json:"id,omitempty"`
 	Exit   *int   `json:"exit,omitempty"`
 	Signal string `json:"signal,omitempty"`
+	// Programs is present on the ready event only.
+	Programs *ProgramCheck `json:"programs,omitempty"`
 	// Left are the processes of the command that are still there.
 	Left int `json:"left,omitempty"`
 }

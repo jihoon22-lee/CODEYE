@@ -260,6 +260,7 @@
 | [A274](decisions/stages.md#분석-단계) | 단계 보고서는 문제와 우선순위를 한 번 정한다 |
 | [A275](decisions/execution.md#소스와-실행) | 긴 Go 테스트는 독립된 패키지를 나눠 실행한다 |
 | [A276](decisions/analyzers.md#분석기) | Cargo 작업 공간과 별도 앱을 실행 단위로 구분한다 |
+| [A277](decisions/stages.md#분석-단계) | 프로그램은 대화의 격리 공간에서 확인한다 |
 
 ## 지운 기능의 결정
 

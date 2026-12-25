@@ -199,6 +199,8 @@ func (w *toolWork) of(stage string) facts {
 		w.structure(&f)
 	case domain.StageTest:
 		w.tests(&f)
+	case domain.StageApp:
+		w.appPreparation(&f)
 	}
 	return f
 }
@@ -263,7 +265,10 @@ func (w *toolWork) documents(f *facts) {
 	}
 }
 
-func (w *toolWork) build(f *facts) {
+// Dependency tasks and automatic tests share the worker's own workspace.
+// The app runs in a different copy. Keep the actual command outcomes
+// separate from preparation and from what this space can execute.
+func (w *toolWork) dependencies() []string {
 	var lines []string
 	for _, t := range w.all(func(s analysis.TaskSpec) bool { return strings.HasPrefix(s.Key, depdoc.TaskPrefix) }) {
 		var d depdoc.Record
@@ -281,13 +286,23 @@ func (w *toolWork) build(f *facts) {
 		if d.Reason != nil {
 			line += ". " + whyText(t.result.Status, *d.Reason)
 		}
+		switch {
+		case d.TreeUsable():
+			line += " · 자동 검사 사본에 설치"
+		case d.Usable():
+			line += " · 자동 검사용 공유 캐시"
+		}
 		for _, x := range d.FailedItems[:min(len(d.FailedItems), 10)] {
 			line += "; " + x.Name + " " + x.Reason
 		}
 		lines = append(lines, line)
 	}
-	f.add("플랫폼이 분석기를 위해 미리 받아 본 의존성(작업 사본에는 들어 있지 않다)", lines...)
-	lines = nil
+	return lines
+}
+
+func (w *toolWork) build(f *facts) {
+	f.add("자동 검사의 의존성 준비 결과(이 대화의 작업 사본은 별도)", w.dependencies()...)
+	var lines []string
 	for _, t := range w.all(func(s analysis.TaskSpec) bool {
 		return s.Stage == domain.StageBuild && !strings.HasPrefix(s.Key, depdoc.TaskPrefix)
 	}) {
@@ -613,11 +628,34 @@ func (w *toolWork) goImports() map[string][]string {
 	return out
 }
 
+func testTarget(t work) string {
+	line := t.spec.Key + ": " + whyText(t.result.Status, t.result.Reason)
+	for _, e := range t.result.Executions {
+		if e.Name != "test.run" {
+			continue
+		}
+		if dir := analysis.RelativeDir(e.Result.Command.Dir); dir != analysis.RedactedMarker {
+			line += fmt.Sprintf(" · 실행 폴더 %q", dir)
+		}
+		break
+	}
+	return line
+}
+
+func (w *toolWork) appPreparation(f *facts) {
+	f.add("자동 검사의 의존성 준비 결과(앱 실행 공간에서는 별도로 확인)", w.dependencies()...)
+	var lines []string
+	for _, t := range w.all(func(s analysis.TaskSpec) bool { return s.Stage == domain.StageTest }) {
+		lines = append(lines, testTarget(t))
+	}
+	f.add("자동 테스트 실행 결과(앱 기동은 별도로 확인)", lines...)
+}
+
 func (w *toolWork) tests(f *facts) {
 	var lines []string
 	var parts report.GoTestParts
 	for _, t := range w.all(func(s analysis.TaskSpec) bool { return s.Stage == domain.StageTest }) {
-		line := t.spec.Key + ": " + whyText(t.result.Status, t.result.Reason)
+		line := testTarget(t)
 		var d resultdoc.Document
 		hasCases := t.artifact(resultdoc.MediaType, &d)
 		var counts *resultdoc.Counts
