@@ -154,6 +154,15 @@ func RenderReport(rec postgres.ReportRecord, format string, includeCode bool, de
 type PreparedReport struct {
 	original    reportProjection
 	withoutCode *reportProjection
+	// Verification renders Markdown and HTML consecutively. Hold at
+	// most one layout, never the Markdown or HTML bytes.
+	markdown *verifiedMarkdown
+}
+
+type verifiedMarkdown struct {
+	projection *reportProjection
+	detail     string
+	layout     *report.TextLayout
 }
 
 type reportProjection struct {
@@ -186,6 +195,8 @@ func (p *PreparedReport) VerifyExport(format string, includeCode bool, detail st
 }
 
 func (p *PreparedReport) render(format string, includeCode bool, detail string, discard bool) (RenderedReport, error) {
+	previous := p.markdown
+	p.markdown = nil
 	projection := &p.original
 	if !includeCode {
 		if p.withoutCode == nil {
@@ -210,10 +221,19 @@ func (p *PreparedReport) render(format string, includeCode bool, detail string, 
 		if discard {
 			w = io.Discard
 		}
-		if format == report.FormatMarkdown {
-			err = report.WriteMarkdownAt(w, doc, digest, report.Korean, detail)
+		var layout *report.TextLayout
+		if discard && format == report.FormatHTML && previous != nil && previous.projection == projection && previous.detail == detail {
+			layout = previous.layout
 		} else {
-			err = report.WriteHTMLAt(w, doc, digest, report.Korean, detail)
+			layout = report.PrepareText(doc, digest, report.Korean, detail)
+		}
+		if format == report.FormatMarkdown {
+			err = layout.WriteMarkdown(w)
+			if discard && err == nil {
+				p.markdown = &verifiedMarkdown{projection, detail, layout}
+			}
+		} else {
+			err = layout.WriteHTML(w)
 		}
 		if err != nil {
 			return RenderedReport{}, ErrReportInvalid

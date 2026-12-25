@@ -689,7 +689,7 @@ codeye run report RUN_ID [--format markdown|html|json|sarif] [--output FILE] [--
 codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] [--limit N] [--failures 20] [--timeout 2h] [--revision-timeout 5m] [--strict-policy] [--format text|json]
 ```
 
-- 리비전마다 JSON·Markdown·HTML(두 상세 수준)·SARIF를 코드 포함·미포함으로 모두 렌더링한다. Markdown과 HTML은 내보내기와 같은 경로로 쓰되 출력은 바로 버린다.
+- 리비전마다 JSON·Markdown·HTML(두 상세 수준)·SARIF를 코드 포함·미포함으로 모두 렌더링한다. Markdown과 HTML은 내보내기와 같은 경로로 쓰되 출력은 바로 버린다. 코드 포함 여부와 상세 수준이 같은 Markdown과 HTML을 한 쌍씩 확인한다. 각 쌍에서 번역한 문단과 표를 한 번만 구성하고 HTML을 쓴 뒤에는 보관하지 않는다.
   - 경로는 `codeye run report`·`GET /runs/{id}/report`의 `httpapi.RenderReport`가 쓰는 `PrepareReport`와 `Render`다. 저장 바이트의 SHA-256 대조, 엄격한 해석, [저장 리비전 검증](REPORT.md#생성할-때와-읽을-때의-검증), projection을 거친다.
   - 저장 본문을 읽는 다른 곳도 같은 `report.OpenStored`로 SHA-256을 먼저 대조한 뒤 읽는다. 비교, 추세, 발견 판정 기록, 이슈 만들기와 그 선점 확인, PR 댓글과 미리보기다.
   - 몇 필드만 읽는 건너뛰기 기준과 언어 목록도 대조를 먼저 한다.
@@ -697,7 +697,7 @@ codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] 
 - **메모리와 시간.** 리비전은 하나씩 확인하고 내보내기 형식은 차례로 하나씩 만든다. 한 리비전의 저장 바이트는 한 번만 대조·해석·검증한다. 코드 미포함 JSON과 해시도 한 번만 만든다. 내용 정책은 원래 문서에 적용한다. 요청이나 리비전 사이에 자료를 공유하지 않는다.
   - 그래서 한 때 메모리에 있는 것은 본문 하나, 해석한 보고서와 코드 미포함 문서·JSON, 현재 형식의 임시 자료, ID 한 쪽, 실패·정책 목록이다. 목록은 생성기마다 `--failures`개까지다. 본문 크기의 몇 배이고 리비전 수에는 비례하지 않는다.
   - 대량 확인 중에는 32 MiB 이상을 읽은 뒤 다음 리비전에 들어가기 전에 사용하지 않는 메모리를 운영체제에 돌려준다. 웹 요청에서는 이 처리를 하지 않는다.
-  - [성능 시험](TESTING.md#성능-측정)은 생성기 31 예시의 영향 문장을 키워 합계 500 MiB로 잰다. WSL2, Go 1.27.4(논리 CPU 두 개 사용), PostgreSQL 18에서 각각 한 번 확인한 값이다. 최대 RSS에는 자료를 준비하는 과정도 들어간다. 실제 시간은 문장과 발견 수, 머신의 부하에 따라 다르다.
+  - [성능 시험](TESTING.md#성능-측정)은 생성기 31 예시의 영향 문장을 키워 합계 500 MiB로 잰다. WSL2, Go 1.27.4(논리 CPU 두 개 사용), PostgreSQL 18에서 각각 한 번 확인한 값이다. 최대 RSS에는 자료를 준비하는 과정도 들어간다. 같은 용량이라도 리비전이 많으면 내보내기를 더 많이 실행한다. 표가 많은 보고서의 확인 비용은 [구조화된 보고서 시험](TESTING.md#성능-측정)으로 따로 잰다. 실제 시간은 문장과 발견 수, 머신의 부하에 따라 다르다.
 
   | 리비전 | 경과 시간 | CPU 시간 | 누적 할당 | 최대 RSS |
   |---|---|---|---|---|

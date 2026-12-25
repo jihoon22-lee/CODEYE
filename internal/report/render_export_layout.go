@@ -351,29 +351,30 @@ type guideParas struct {
 
 var guideLabelKeys = []string{"static.lead", "metrics.lead", "secrets.lead"}
 
-func isGuideParagraph(l Locale, text string) bool {
+// GuideLabels indexes this export's translations once. A paragraph of
+// any part may be a measurement meaning, in the selected locale.
+func (v secView) GuideLabels() map[string]bool {
+	guide := make(map[string]bool)
 	for _, key := range guideLabelKeys {
-		if l.Label(key) == text {
-			return true
+		guide[v.L.Label(key)] = true
+	}
+	for key, label := range v.L.Labels {
+		if strings.HasPrefix(key, "measurement.meaning.") {
+			guide[label] = true
 		}
 	}
-	for key, label := range l.Labels {
-		if strings.HasPrefix(key, "measurement.meaning.") && label == text {
-			return true
-		}
-	}
-	return false
+	return guide
 }
 
-func splitGuide(l Locale, paras []string) guideParas {
-	var out guideParas
-	for _, p := range paras {
-		switch {
-		case isGuideParagraph(l, p):
+func splitGuide(guide map[string]bool, paras []string) guideParas {
+	out := guideParas{Before: paras}
+	for i, p := range paras {
+		if guide[p] {
+			if len(out.Guide) == 0 {
+				out.Before = paras[:i]
+			}
 			out.Guide = append(out.Guide, p)
-		case out.Guide == nil:
-			out.Before = append(out.Before, p)
-		default:
+		} else if len(out.Guide) > 0 {
 			out.After = append(out.After, p)
 		}
 	}

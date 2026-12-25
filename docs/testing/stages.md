@@ -534,7 +534,7 @@
 
 | TC | 상황 | 기대 | 요구 |
 |---|---|---|---|
-| TC-1806 | 저장된 이전 보고서의 모든 예시와 생성기마다의 리비전(`report`의 `TestStoredReportsReadAsBefore`, 고정값 `internal/report/testdata/stored-outputs.json`) | 열기와 검증의 결과, Markdown·HTML 두 상세도, JSON의 코드 포함·미포함, SARIF, 요약의 바이트가 옛 검토를 지우기 전과 같다 | REQ-012,036; [A241](../decisions/stages.md#분석-단계) |
+| TC-1806 | 저장된 이전 보고서의 모든 예시와 생성기마다의 리비전(`report`의 `TestStoredReportsReadAsBefore`, 고정값 `internal/report/testdata/stored-outputs.json`) | 열기와 검증의 결과, Markdown·HTML 두 상세도, JSON의 코드 포함·미포함, SARIF, 요약의 바이트가 옛 검토를 지우기 전과 같다. Markdown과 HTML은 같은 문단·표를 공유해 연속으로 출력해도 따로 내보낼 때와 바이트가 같다 | REQ-012,036; [A241](../decisions/stages.md#분석-단계) |
 | TC-1807 | 지운 모델 설정이 있는 서비스 설정, 지운 선택지로 시작한 에이전트, 이전 판의 에이전트가 보낸 hello, 연결이 relay뿐인 설정(`instance`의 `TestRetiredModelSettingsAreIgnored`, `cmd/codeye`의 `TestAgentIgnoresRetiredOptions`·`TestRelayOnlyConfigurationHasNoModel`·`TestStartNamesRetiredSettings`·`TestWorkerReadsAnEarlierHello`, `doctor`의 `TestDoctorNamesRetiredSettings`) | 값을 쓰지 않고 이름만 한 줄로 알린다. 다른 설정은 그대로 쓴다. relay뿐인 설정은 모델이 없는 것이고, 다른 공급자의 키를 대신 쓰지 않으며 정할 것을 말한다 | REQ-026; [A241](../decisions/stages.md#분석-단계) |
 | TC-1808 | 이전 판의 노드가 옛 방식으로 끝낸 실행의 보고서를 만듦(`report`의 `TestRunOfAnEarlierReleaseReviewKeepsItsToolResults`) | 도구 결과와 작업의 상태는 그대로 실린다. AI 검토는 하지 않음이고 한계 `review_records_not_read`가 있으며 비밀정보 절의 모델 입력은 `records_not_read`다 | REQ-012,035; [A241](../decisions/stages.md#분석-단계) |
 | TC-1809 | 서비스의 OpenCode 사본과 설정한 실행 파일의 판이 다름(`cmd/codeye`의 `TestToolsFollowTheKeptCopy`) | 단계의 대화가 도구를 쓸 수 있는지는 사본의 판으로 정한다. 사본의 기록에 없는 판은 워커마다 한 번만 읽는다 | REQ-026; [A241](../decisions/stages.md#분석-단계) |

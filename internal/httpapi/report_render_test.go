@@ -61,6 +61,26 @@ func TestRenderReportValidatesAndRenders(t *testing.T) {
 			}
 		}
 	}
+	if prepared.markdown != nil {
+		t.Fatal("an ordinary download held onto its layout")
+	}
+	for _, include := range []bool{true, false} {
+		for _, detail := range []string{report.DetailSummary, report.DetailFull} {
+			if err := prepared.VerifyExport(report.FormatMarkdown, include, detail); err != nil {
+				t.Fatal(err)
+			}
+			md := prepared.markdown
+			if md == nil || md.detail != detail || (md.projection == &prepared.original) != include {
+				t.Fatal("held the wrong Markdown layout")
+			}
+			if err := prepared.VerifyExport(report.FormatHTML, include, detail); err != nil {
+				t.Fatal(err)
+			}
+			if prepared.markdown != nil {
+				t.Fatal("retained a consumed layout")
+			}
+		}
+	}
 	if err := prepared.VerifyExport("pdf", false, report.DetailFull); !errors.Is(err, domain.ErrInvalid) {
 		t.Fatal("verification accepted unknown format")
 	}

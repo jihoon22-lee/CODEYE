@@ -64,10 +64,11 @@ var verifyExports = []struct {
 	includeCode    bool
 }{
 	{report.FormatJSON, report.DetailSummary, true}, {report.FormatJSON, report.DetailSummary, false},
-	{report.FormatMarkdown, report.DetailSummary, true}, {report.FormatMarkdown, report.DetailFull, true},
-	{report.FormatMarkdown, report.DetailSummary, false}, {report.FormatMarkdown, report.DetailFull, false},
-	{report.FormatHTML, report.DetailSummary, true}, {report.FormatHTML, report.DetailFull, true},
-	{report.FormatHTML, report.DetailSummary, false}, {report.FormatHTML, report.DetailFull, false},
+	// Each adjacent pair uses one layout and releases it before the next.
+	{report.FormatMarkdown, report.DetailSummary, true}, {report.FormatHTML, report.DetailSummary, true},
+	{report.FormatMarkdown, report.DetailFull, true}, {report.FormatHTML, report.DetailFull, true},
+	{report.FormatMarkdown, report.DetailSummary, false}, {report.FormatHTML, report.DetailSummary, false},
+	{report.FormatMarkdown, report.DetailFull, false}, {report.FormatHTML, report.DetailFull, false},
 	{report.FormatSARIF, report.DetailSummary, true}, {report.FormatSARIF, report.DetailSummary, false},
 }
 

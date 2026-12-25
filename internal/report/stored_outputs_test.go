@@ -113,12 +113,24 @@ func readOutputs(t *testing.T, raw []byte, others map[string]report.Report) map[
 		}
 		put("json-"+form, b)
 		for _, detail := range []string{report.DetailSummary, report.DetailFull} {
-			put("markdown-"+detail+"-"+form, report.RenderMarkdownAt(p, digest, report.Korean, detail))
+			md := report.RenderMarkdownAt(p, digest, report.Korean, detail)
+			put("markdown-"+detail+"-"+form, md)
 			h, err := report.RenderHTMLAt(p, digest, report.Korean, detail)
 			if err != nil {
 				t.Fatal(err)
 			}
 			put("html-"+detail+"-"+form, h)
+			// The verifier reuses this projection's layout between formats.
+			// Neither write may change the bytes of the independent exports.
+			layout := report.PrepareText(p, digest, report.Korean, detail)
+			var out bytes.Buffer
+			if err := layout.WriteMarkdown(&out); err != nil || !bytes.Equal(out.Bytes(), md) {
+				t.Fatalf("shared Markdown %s/%s: %v", form, detail, err)
+			}
+			out.Reset()
+			if err := layout.WriteHTML(&out); err != nil || !bytes.Equal(out.Bytes(), h) {
+				t.Fatalf("shared HTML %s/%s: %v", form, detail, err)
+			}
 		}
 		s, err := report.RenderSARIF(p, digest, report.Korean)
 		if err != nil {

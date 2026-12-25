@@ -200,7 +200,7 @@ func (p analysisPage) lookedAt(looked []AnalysisLookedAt) string {
 
 func (p analysisPage) results() secBlock {
 	l, r := p.l, p.a.Results
-	var parts []secPart
+	parts := make([]secPart, 0, 6)
 	add := func(item, count, text string, more ...secPart) {
 		part := secPart{Heading: lab(l, "analysis.item", item) + " · " + count, Anchor: resultAnchor + item, Parts: more}
 		if said(text) != "" {
@@ -215,11 +215,16 @@ func (p analysisPage) results() secBlock {
 		for _, fold := range []struct {
 			key   string
 			ids   []string
-			table func([]string) *secTable
-		}{{"folded", x.FindingIDs[open:], p.problemTable}, {"outside", x.OutsideFindingIDs, p.problemTable}, {"fixed", x.FixedFindingIDs, p.fixedTable},
-			{"wrong", x.WrongFindingIDs, p.problemTable}, {"hidden", x.HiddenFindingIDs, p.problemTable}} {
+			table func(analysisPage, []string) *secTable
+		}{
+			{"folded", x.FindingIDs[open:], analysisPage.problemTable},
+			{"outside", x.OutsideFindingIDs, analysisPage.problemTable},
+			{"fixed", x.FixedFindingIDs, analysisPage.fixedTable},
+			{"wrong", x.WrongFindingIDs, analysisPage.problemTable},
+			{"hidden", x.HiddenFindingIDs, analysisPage.problemTable},
+		} {
 			if len(fold.ids) > 0 {
-				inside = append(inside, secPart{Fold: tf(l, "analysis."+fold.key, len(fold.ids)), Table: fold.table(fold.ids)})
+				inside = append(inside, secPart{Fold: tf(l, "analysis."+fold.key, len(fold.ids)), Table: fold.table(p, fold.ids)})
 			}
 		}
 		add(item, p.problemCount(*x), x.Text, append(inside, more...)...)
