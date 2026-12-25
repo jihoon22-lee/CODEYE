@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { LoadError, Skeleton } from './LoadState';
+import { ErrorNote, LoadError, Skeleton } from './LoadState';
 import { AUDIT_ACTIONS, UUID, type AuditEvent, type AuditFilter, type AuditPage } from './accounts';
 import { ApiError } from './api';
 import { describeError, formatInstant, shorten, type ErrorText } from './format';
 import { ko as t } from './locales/ko';
-import { ErrorNote } from './RunPanel';
 
 // The audit log (docs/SECURITY.md#감사): newest first, filtered by time range, actor, action and,
 // for the server-wide log, project. Pages come from the server's cursor; nothing is re-sorted here.

@@ -5,7 +5,7 @@ import type { GitHubCapability, GitHubPermissionCheck, ProjectGitHubPermissions 
 import { githubCredentialsKo, githubPermissionsKo as p, projectGitHubPermissionsKo as own } from './locales/github-credentials-ko';
 import { ko } from './locales/ko';
 import { reasonWithHint } from './reasonHints';
-import { ErrorNote } from './RunPanel';
+import { ErrorNote } from './LoadState';
 
 // The permission check (docs/GITHUB.md#권한-확인): the administrator's of the platform credential on any
 // repository, and the list of a project's settings tab. Both show each capability from the service's

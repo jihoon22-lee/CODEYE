@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
-import { advance, backend, flush, renderApp } from './harness';
+import { advance, backend, flush, openSample, renderApp } from './harness';
 import { formatClock } from './format';
 import { ko as t } from './locales/ko';
 import { runProgressKo as rp } from './locales/run-progress-ko';
@@ -144,9 +144,7 @@ describe('run detail stages', () => {
       'GET /api/v1/runs/run1': () => json(200, view),
     }));
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: /sample/ }));
-    // Selecting the project opens its latest run.
-    await flush();
+    await openSample();
   };
   const progress = (stages: unknown[], over: Record<string, unknown> = {}) => ({ detail: 'recorded', stages, last_event_at: '2026-11-18T03:01:10Z', checked_at: '2026-11-18T03:01:12Z', ...over });
 
@@ -221,9 +219,7 @@ describe('run detail stages', () => {
       'GET /api/v1/runs/run1': () => (fail ? apiError(503, 'UNAVAILABLE', 'm', true) : json(200, runView({ status: 'running' }, progress([stage('static_analysis', 'running')])))),
     }));
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: /sample/ }));
-    // Selecting the project opens its latest run.
-    await flush();
+    await openSample();
     const confirmed = formatClock(new Date());
     fail = true;
     await advance(5000);

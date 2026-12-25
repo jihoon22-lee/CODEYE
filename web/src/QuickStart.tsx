@@ -4,7 +4,7 @@ import { describeError, isTerminalRun, type ErrorText } from './format';
 import type { Idempotency } from './idempotency';
 import { ko as t } from './locales/ko';
 import { CHOICE_AVAILABILITY, choiceLocked, choicesFor, parseTarget, quickBody, unavailableReason } from './quickStart';
-import { ErrorNote } from './RunPanel';
+import { ErrorNote } from './LoadState';
 import { INLINE_DEFAULT_LIMIT, pullRequestRunBody } from './pullRequest';
 import { StagedNote } from './StagedNote';
 

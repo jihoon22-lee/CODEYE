@@ -153,21 +153,48 @@ export function afterSave(stored: ProjectChecklist, sent: Draft, current: Draft)
 
 export const wasRemoved = (x: DraftItem): boolean => x.saved !== null && 'removed_by' in x.saved;
 
+function names({ saved, text }: DraftRecipe, field: (typeof NAME_LISTS)[number]): string[] {
+  return text[field] === lines(saved[field]) ? saved[field] : text[field].split('\n').map(s => s.trim()).filter(Boolean);
+}
+
 // The whole list as it is sent. A list of names nobody touched goes back as it came.
 export function editOf(revision: number, d: Draft): ChecklistEdit {
   return {
     revision,
     items: d.items.filter(x => !x.out).map(x => ({ ...(x.saved ? { id: x.saved.id } : {}), kind: x.kind, name: x.name, how_to_check: x.how })),
     removed: d.items.filter(x => x.out && x.saved).map(x => ({ id: x.saved!.id, reason: x.reason })),
-    recipes: d.recipes.map(({ saved, text: t }) => {
-      const names = (field: (typeof NAME_LISTS)[number]) => (t[field] === lines(saved[field]) ? saved[field] : t[field].split('\n').map(s => s.trim()).filter(s => s !== ''));
-      return { component_id: saved.component_id, install: t.install, build: t.build, test: t.test, start: t.start, ready_check: t.ready_check, stop: t.stop, settings: names('settings'), services: names('services') };
+    recipes: d.recipes.map(r => {
+      const { saved, text: t } = r;
+      return { component_id: saved.component_id, install: t.install, build: t.build, test: t.test, start: t.start, ready_check: t.ready_check, stop: t.stop, settings: names(r, 'settings'), services: names(r, 'services') };
     }),
   };
 }
 
-export const changed = (c: ProjectChecklist, d: Draft): boolean =>
-  JSON.stringify(editOf(c.revision, d)) !== JSON.stringify(editOf(c.revision, draftOf(c)));
+// Compare the two ordered sequences editOf sends, without constructing a
+// second draft or serializing the entire checklist on every keystroke.
+export function changed(c: ProjectChecklist, d: Draft): boolean {
+  let active = 0;
+  let removed = 0;
+  for (const x of d.items) {
+    if (x.out) {
+      if (!x.saved) continue;
+      const old = c.removed[removed++];
+      if (!old || old.id !== x.saved.id || old.reason !== x.reason) return true;
+    } else {
+      const old = c.items[active++];
+      if (!old || old.id !== x.saved?.id || old.kind !== x.kind || old.name !== x.name || old.how_to_check !== x.how) return true;
+    }
+  }
+  if (active !== c.items.length || removed !== c.removed.length || d.recipes.length !== c.recipes.length) return true;
+  return d.recipes.some((r, i) => {
+    const old = c.recipes[i]!;
+    if (old.component_id !== r.saved.component_id || COMMANDS.some(f => r.text[f] !== old[f])) return true;
+    return NAME_LISTS.some(f => {
+      const list = names(r, f);
+      return list.length !== old[f].length || list.some((name, j) => name !== old[f][j]);
+    });
+  });
+}
 
 // Where a refused part stands on the screen: the item or the component and its field. The server
 // counts the items and the removed ones as they were sent, and names an item it missed by its id.

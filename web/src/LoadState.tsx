@@ -1,6 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { ErrorText } from './format';
-import { ErrorNote } from './RunPanel';
+import { ko as t } from './locales/ko';
+
+export function ErrorNote({ error }: { error: ErrorText }) {
+  return <p role="alert" className="error">{error.message}{error.detail ? <> {error.detail}</> : null}{error.requestId ? <small> {t.errors.requestId(error.requestId)}</small> : null}</p>;
+}
 
 // What a screen shows before its data arrives and when reading it failed. The skeleton takes the
 // rough shape of what is coming (list rows, a table, a block of text) and carries the loading

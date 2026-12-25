@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
-import { LoadError, Skeleton } from './LoadState';
+import { ErrorNote, LoadError, Skeleton } from './LoadState';
 import type { Api, RunListItem, RunTrigger } from './api';
 import { describeError, formatInstant, isKnownRunStatus, runStatusLabel, shorten, type ErrorText } from './format';
 import { analysisStagesKo } from './locales/analysis-stages-ko';
 import { ko } from './locales/ko';
-import { ErrorNote } from './RunPanel';
 import { HelpLink } from './HelpLink';
 
 const t = ko.runHistory;

@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { LoadError, Skeleton } from './LoadState';
+import { ErrorNote, LoadError, Skeleton } from './LoadState';
 import { ApiError, type Api } from './api';
 import { describeError, shorten, type ErrorText } from './format';
 import type { GitCredential } from './gitCredentials';
 import { gitTokensKo as g } from './locales/git-tokens-ko';
 import { ko as t } from './locales/ko';
-import { ErrorNote } from './RunPanel';
 import { HelpLink } from './HelpLink';
 
 // The caller's own personal Git access tokens on the account screen: one row per configured host with

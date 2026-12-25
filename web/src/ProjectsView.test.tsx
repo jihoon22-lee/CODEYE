@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { act } from 'react';
 import sectioned from '../../examples/report.json';
-import { PROVIDERS, advance, backend, flush, openAccountMenu, renderApp, runCalls, startRun } from './harness';
+import { PROVIDERS, advance, backend, flush, openSample, openAccountMenu, renderApp, runCalls, startRun } from './harness';
 import { ko as t } from './locales/ko';
 import { runProgressKo as rp } from './locales/run-progress-ko';
 import { reportKo } from './locales/report-ko';
@@ -28,7 +28,7 @@ const goTo = async (hash: string) => {
 async function openProject() {
   const app = renderApp();
   await flush();
-  fireEvent.click(screen.getByRole('button', { name: /sample/ }));
+  await openSample();
   return app;
 }
 
@@ -54,7 +54,7 @@ describe('projects', () => {
   it('shows an unknown source status and capability as such, not as verified', async () => {
     renderApp(backend({ 'GET /api/v1/projects': () => json(200, { items: [{ ...PROJECT, source_status: 'verified', capability_gaps: ['mystery'] }], next_cursor: null }) }));
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: /sample/ }));
+    await openSample();
     expect(screen.getByText(t.projects.sourceStatusUnknown)).toBeTruthy();
     expect(screen.getByText('mystery')).toBeTruthy();
   });
@@ -185,8 +185,8 @@ describe('shared run links', () => {
   it.each(['', `#project=${projectId}`])('keeps ordinary project selection at the project details (%s)', async url => {
     open(report, url);
     await flush();
-    if (!url) fireEvent.click(screen.getByRole('button', { name: /sample/ }));
-    await flush();
+    if (url) await flush();
+    else await openSample();
     expect(reportHeading()).toBeTruthy();
     expect(reportScrolls()).toHaveLength(0);
   });
@@ -302,7 +302,7 @@ describe('starting a run', () => {
     let attempt = 0;
     const { calls } = renderApp(backend({ 'POST /api/v1/projects/p1/runs': () => (++attempt === 1 ? 'network' : undefined) }));
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: /sample/ }));
+    await openSample();
     const field = screen.getByLabelText<HTMLInputElement>(t.runs.pathScope.label);
     fireEvent.change(field, { target: { value: '../outside' } });
     expect(screen.getByText(t.runs.pathScope.invalid)).toBeTruthy();
@@ -328,7 +328,7 @@ describe('starting a run', () => {
     let attempt = 0;
     const { calls } = renderApp(backend({ 'POST /api/v1/projects/p1/runs': () => (++attempt === 1 ? 'network' : undefined) }));
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: /sample/ }));
+    await openSample();
     startRun();
     await flush();
     expect(screen.getByText(t.runs.retryNote)).toBeTruthy();
@@ -349,7 +349,7 @@ describe('starting a run', () => {
     let attempt = 0;
     const { calls } = renderApp(backend({ 'POST /api/v1/projects/p1/runs': () => (++attempt === 1 ? apiError(503, 'UNAVAILABLE', 'm', true) : undefined) }));
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: /sample/ }));
+    await openSample();
     startRun();
     await flush();
     startRun();
@@ -362,7 +362,7 @@ describe('starting a run', () => {
     await (async () => {
       renderApp();
       await flush();
-      fireEvent.click(screen.getByRole('button', { name: /sample/ }));
+      await openSample();
       startRun();
       await flush();
     })();
@@ -378,8 +378,7 @@ describe('starting a run', () => {
     const { calls } = renderApp(backend({ 'GET /api/v1/projects': () => json(200, { items: [{ ...PROJECT, last_run: { id: 'run1', status: 'queued' } }], next_cursor: null }) }));
     await flush();
     expect(runCalls(calls)).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: /sample/ }));
-    await flush();
+    await openSample();
     expect(runCalls(calls)).toHaveLength(1);
     expect(screen.getByText(t.runs.statusLabels.queued!)).toBeTruthy();
     // The latest run is already shown: no button to open it.
@@ -391,7 +390,7 @@ describe('run polling', () => {
   async function started(handler = backend()) {
     const app = renderApp(handler);
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: /sample/ }));
+    await openSample();
     startRun();
     await flush();
     return app;
@@ -502,7 +501,7 @@ describe('cancellation', () => {
   async function running() {
     const app = renderApp();
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: /sample/ }));
+    await openSample();
     startRun();
     await flush();
     return app;
@@ -515,7 +514,7 @@ describe('cancellation', () => {
       'GET /api/v1/runs/run1': () => (cancelled ? json(200, { id: 'run1', project_id: 'p1', status: 'cancelled', version: 3, snapshot_id: null, progress: { stage: '', plan_revision: null, completed_tasks: 0, total_tasks: null, estimated_percent: null, waiting_reason: null } }) : undefined),
     }));
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: /sample/ }));
+    await openSample();
     startRun();
     await flush();
     click(t.runs.cancel);
@@ -534,7 +533,7 @@ describe('cancellation', () => {
     const view = { id: 'run1', project_id: 'p1', status: 'queued', version: 1, snapshot_id: null, progress: { stage: '', plan_revision: null, completed_tasks: 0, total_tasks: null, estimated_percent: null, waiting_reason: null } };
     renderApp(backend({ 'GET /api/v1/runs/run1': () => json(200, view) }));
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: /sample/ }));
+    await openSample();
     startRun();
     await flush();
     click(t.runs.cancel);
@@ -547,7 +546,7 @@ describe('cancellation', () => {
   it('reports a failed cancellation and allows going back', async () => {
     renderApp(backend({ 'POST /api/v1/runs/run1/cancel': () => apiError(409, 'CONFLICT') }));
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: /sample/ }));
+    await openSample();
     startRun();
     await flush();
     click(t.runs.cancel);
@@ -561,7 +560,7 @@ describe('cancellation', () => {
   it('does not offer cancel when the run is already being cancelled', async () => {
     renderApp(backend({ 'GET /api/v1/runs/run1': () => json(200, { id: 'run1', project_id: 'p1', status: 'cancelling', version: 3, snapshot_id: null, progress: { stage: '', plan_revision: null, completed_tasks: 0, total_tasks: null, estimated_percent: null, waiting_reason: null } }) }));
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: /sample/ }));
+    await openSample();
     startRun();
     await flush();
     // The button stays, disabled, with the reason; the flow shows where the cancel stands.

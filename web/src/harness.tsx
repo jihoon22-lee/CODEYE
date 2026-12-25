@@ -1,9 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { vi } from 'vitest';
 import { App } from './App';
-// The app loads the report screen on demand (RunPanel.tsx). Loading it here first lets that
-// import settle within the fake-timer flushes the tests use.
-import './ReportPanel';
 import { createApi, type EventSourceFactory } from './api';
 import { createIdempotency } from './idempotency';
 import { ko as t } from './locales/ko';
@@ -100,10 +97,21 @@ export function renderApp(handler: Handler = backend(), options: { hash?: string
 
 // Let queued promises and zero-delay timers run (works with vitest fake timers).
 export const flush = async (times = 6) => {
-  for (let i = 0; i < times; i++) await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  for (let i = 0; i < times; i++) await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+    // A newly selected screen can import more modules after rendering.
+    await vi.dynamicImportSettled();
+  });
 };
 export const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 export const runCalls = (calls: Call[]) => calls.filter(c => c.method === 'GET' && c.url === '/api/v1/runs/run1');
+
+// Selecting the sample project may need to load the run tab before
+// a test can press the start button or read its settings.
+export async function openSample() {
+  fireEvent.click(screen.getByRole('button', { name: /sample/ }));
+  await flush();
+}
 
 // The account menu in the header holds the password change, the theme choice and sign-out.
 export function openAccountMenu() {

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ApiError, type Api, type RetentionStatus, type RetentionSweep } from './api';
 import { describeError, formatInstant, label, type ErrorText } from './format';
 import { ko } from './locales/ko';
-import { ErrorNote } from './RunPanel';
+import { ErrorNote } from './LoadState';
 
 const t = ko.retention;
 

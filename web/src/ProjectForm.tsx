@@ -3,7 +3,7 @@ import type { Api, Project, Provider } from './api';
 import { describeError, type ErrorText } from './format';
 import { ko as t } from './locales/ko';
 import { validateProjectForm, type FormErrors, type FormValues } from './projectForm';
-import { ErrorNote } from './RunPanel';
+import { ErrorNote } from './LoadState';
 
 const empty: FormValues = { name: '', kind: 'local', localPath: '', providerId: '', repositoryUrl: '', branch: '' };
 

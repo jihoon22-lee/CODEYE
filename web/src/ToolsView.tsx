@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { LoadError, Skeleton } from './LoadState';
 import type { Api, Setup, SetupTool } from './api';
-import { DoctorView } from './DoctorView';
+import { DoctorView } from './LazyDoctor';
 import { describeError, formatInstant, type ErrorText } from './format';
 import { CopyText } from './CopyText';
 import { HelpLink } from './HelpLink';
@@ -31,7 +31,7 @@ export function ToolsView({ api, onOpenCode, onRuntimePaths }: { api: Api; onOpe
   if (!setup) return <>{head}<section className="section"><Skeleton label={t.loading} shape="table" count={6} /></section></>;
   const openCode = setup.is_admin && onOpenCode && <button type="button" onClick={onOpenCode}>{ko.accounts.admin.tabs.opencode}</button>;
   const runtimePaths = setup.is_admin && onRuntimePaths && <button type="button" onClick={onRuntimePaths}>{ko.accounts.admin.tabs.runtimes}</button>;
-  if (setup.tools === null && setup.model === null) return <>{runtimePaths}{openCode}<DoctorView /></>;
+  if (setup.tools === null && setup.model === null) return <>{runtimePaths}{openCode}<Suspense fallback={<Skeleton label={t.loading} shape="block" />}><DoctorView /></Suspense></>;
   const tools = setup.tools?.tools ?? [];
   const status = (s: string) => (Object.hasOwn(t.statuses, s) ? t.statuses[s] : t.statusUnknown(s));
   const model = setup.model;

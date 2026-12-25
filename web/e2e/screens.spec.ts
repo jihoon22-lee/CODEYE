@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { checkEntry } from './entry';
 import { openStubbed, stubTrend, type Who } from './screenStubs';
 
 // Every screen of the web app, from the built web app (web/dist) with made-up API answers and no service
@@ -28,10 +29,12 @@ for (const width of [390, 1440]) {
     test.use({ viewport: { width, height: 900 } });
 
     test('the project list keeps the limit line and the stage markers in view', async ({ page }) => {
+      const verifySize = checkEntry(page);
       await open(page, '#/projects');
       await expect(page.getByRole('heading', { name: '프로젝트', exact: true })).toBeVisible();
       // The field's label is not drawn, but it still names the field.
       await expect(page.getByLabel('폴더 경로 또는 Git 주소', { exact: true })).toBeVisible();
+      verifySize();
       const limits = page.locator('#start-unavailable');
       await expect(limits.locator('summary')).toBeVisible();
       await expect(limits.locator('summary')).toContainText('쓸 수 없는 기능 1건');
@@ -49,10 +52,31 @@ for (const width of [390, 1440]) {
       await page.locator('#start-submit').click();
       const error = page.locator('.quick-form .field [role=alert]');
       await expect(error).toBeVisible();
-      const help = (await page.locator('.quick-form > .field > small.small').boundingBox())!;
-      expect(await top(error)).toBeGreaterThanOrEqual(help.y + help.height);
+      for (const scale of ['100%', '200%']) {
+        await page.evaluate(size => { document.documentElement.style.fontSize = size; }, scale);
+        const help = (await page.locator('.quick-form > .field > small.small').boundingBox())!;
+        expect(await top(error)).toBeGreaterThanOrEqual(help.y + help.height);
+        await expect(input).toHaveValue('github.com/example/sample/tree/%');
+      }
       await input.fill('github.com/example/sample/tree/topic');
       await expect(error).toHaveCount(0);
+    });
+
+    test('the start shortcut waits for the first load of the analysis tab before moving focus', async ({ page }) => {
+      await open(page, '#/projects/p1/members');
+      const shortcut = page.getByRole('button', { name: '새로 분석…', exact: true });
+      await shortcut.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('button', { name: '새로 분석', exact: true })).toBeFocused();
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    });
+
+    test('focus follows a newly loaded screen and leaves no hidden project form', async ({ page }) => {
+      await open(page, '#/projects');
+      await expect(page.locator('#start-target')).toBeVisible();
+      await page.getByRole('button', { name: '도구', exact: true }).click();
+      await expect(page.locator('#tools-title')).toBeFocused();
+      await expect(page.locator('#start-target')).toHaveCount(0);
     });
 
     test('a running run shows its failed and partial stages with their reasons', async ({ page }) => {

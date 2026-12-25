@@ -244,16 +244,46 @@ export const judgedEarlier = (x: Problem) => x.earlier?.state === 'kept' || x.ea
 // change of a pull request, of what is fixed, of what is wrong or of what a person's judgement hid.
 // null for a finding no item lists (a tool finding).
 export type ProblemPlace = { item: ProblemItem; list: 'open' | 'outside' | 'fixed' | 'wrong' | 'hidden' };
+const lists = ['open', 'outside', 'fixed', 'wrong', 'hidden'] as const;
 export function problemPlace(analysis: StagedAnalysis, id: string): ProblemPlace | null {
   for (const item of PROBLEM_ITEMS) {
     const r = analysis.results[item];
-    if (r.findings.includes(id)) return { item, list: 'open' };
-    if (r.outside.includes(id)) return { item, list: 'outside' };
-    if (r.fixed.includes(id)) return { item, list: 'fixed' };
-    if (r.wrong.includes(id)) return { item, list: 'wrong' };
-    if (r.hidden.includes(id)) return { item, list: 'hidden' };
+    for (const list of lists) if (r[list === 'open' ? 'findings' : list].includes(id)) return { item, list };
   }
   return null;
+}
+
+// Keep the first match just as a single lookup does, even in older reports
+// where more than one row can refer to the same finding.
+export function problemIndex(analysis: StagedAnalysis) {
+  const places = new Map<string, ProblemPlace>();
+  for (const item of PROBLEM_ITEMS) {
+    const r = analysis.results[item];
+    for (const list of lists) {
+      for (const id of r[list === 'open' ? 'findings' : list]) {
+        if (!places.has(id)) places.set(id, { item, list });
+      }
+    }
+  }
+  const promiseByFinding = new Map<string, DocPromise>();
+  for (const promise of analysis.promises) {
+    for (const id of promise.findings) if (!promiseByFinding.has(id)) promiseByFinding.set(id, promise);
+  }
+  return {
+    placeOf: (id: string) => places.get(id) ?? null,
+    promiseByFinding,
+    promises: firstBy(analysis.promises, x => x.id),
+    checklist: firstBy(analysis.checklist, x => x.id),
+  };
+}
+
+export function firstBy<T>(rows: T[], id: (row: T) => string): ReadonlyMap<string, T> {
+  const index = new Map<string, T>();
+  for (const row of rows) {
+    const key = id(row);
+    if (!index.has(key)) index.set(key, row);
+  }
+  return index;
 }
 
 // How a stage ended, for what an entry of looked_at says: a count, or that the stage did not run.

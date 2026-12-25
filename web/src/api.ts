@@ -1,4 +1,4 @@
-import { analysisFileURL, parseAnalysisReport, reportURL } from './analysisReport';
+import { analysisFileURL, reportURL } from './reportLinks';
 import { providerErrors } from './providerErrors';
 import { comparisonURL, parseComparison, parseFindingReview, type FindingReviewBody } from './comparison';
 import { parseCommentPreview, parseRunPullRequest, pullRequestRunBody, type RunPullRequest } from './pullRequest';
@@ -37,6 +37,12 @@ export class ApiError extends Error {
     this.name = 'ApiError';
   }
 }
+
+export const retryable = (error: unknown) => {
+  if (!(error instanceof ApiError)) return false;
+  if (error.kind === 'network' || error.kind === 'invalid_response') return true;
+  return error.retryable && ![401, 403, 404].includes(error.status);
+};
 
 export type Source =
   | { kind: 'local'; source_root_id: string; relative_path: string }
@@ -446,7 +452,10 @@ export function createApi(options: ApiOptions = {}) {
   }
 
   async function request<T>(q: Query, parse: (value: unknown) => T): Promise<T> {
-    const { text, status } = await requestText(q);
+    return parseResponse(await requestText(q), parse);
+  }
+
+  function parseResponse<T>({ text, status }: { text: string; status: number }, parse: (value: unknown) => T): T {
     let value: unknown = undefined;
     if (text !== '') {
       try {
@@ -599,7 +608,16 @@ export function createApi(options: ApiOptions = {}) {
     // The comment the run posts or would post; nothing is posted.
     previewPullRequestComment: (id: string, signal?: AbortSignal) => json({ method: 'GET', path: `${run(id)}/pull-request-comment`, signal }, parseCommentPreview),
     getRun: (id: string, signal?: AbortSignal) => json({ method: 'GET', path: run(id), signal }, parseRun),
-    getReport: (id: string, signal?: AbortSignal) => json({ method: 'GET', path: reportURL(id, 'json', true), signal }, v => parseAnalysisReport(v, id)),
+    getReport: async (id: string, signal?: AbortSignal) => {
+      // Start both transfers together. A server error still takes precedence
+      // if the parser chunk also fails to load.
+      const loading = import('./analysisReport').catch(() => null);
+      const response = await requestText({ method: 'GET', path: reportURL(id, 'json', true), signal });
+      const parser = await loading;
+      if (signal?.aborted) throw new ApiError('aborted', 0, 'aborted', false);
+      if (!parser) throw new ApiError('network', 0, 'network', true);
+      return parseResponse(response, v => parser.parseAnalysisReport(v, id));
+    },
     // The saved output of a staged run's command, as the text it is.
     getAnalysisFile: async (id: string, artifactId: string, signal?: AbortSignal) =>
       (await requestText({ method: 'GET', path: analysisFileURL(id, artifactId), headers: { Accept: 'text/plain, */*;q=0.1' }, signal })).text,

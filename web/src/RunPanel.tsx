@@ -1,3 +1,4 @@
+import { ErrorNote } from './LoadState';
 import { BaselinePicker } from './RunHistory';
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -24,10 +25,6 @@ import { PullRequestPanel } from './PullRequestPanel';
 import { requestedRunScope, RunScopeField } from './RunScopeField';
 import { StagedNote } from './StagedNote';
 
-export function ErrorNote({ error }: { error: ErrorText }) {
-  return <p role="alert" className="error">{error.message}{error.detail ? <> {error.detail}</> : null}{error.requestId ? <small> {t.errors.requestId(error.requestId)}</small> : null}</p>;
-}
-
 // onRunChange lets the project list re-read its aggregate after this run was accepted or changed state.
 // onOpenRun puts a run this panel started (or a retry's new run) into the address; baseline is the
 // comparison base the address names for the open run's report.
@@ -49,6 +46,7 @@ type Props = {
   // Left out (undefined), the buttons stay in the panel; null means the header exists but its area
   // is not mounted yet, and the buttons wait for it rather than appear in the panel and then move.
   actionsTarget?: HTMLElement | null;
+  focusStart?: () => void;
   // runScreen: the panel is a run's own screen; its heading stays for assistive technology only
   // (the run's own heading leads), the settings still serve the header's start button.
   runScreen?: boolean;
@@ -61,7 +59,7 @@ type Props = {
   settingsTarget?: HTMLElement | null;
 };
 
-export function RunPanel({ api, userId, project, idempotency, openRunId = null, onRunChange, setup = null, claimReportLanding, onOpenRun, baseline = null, onBaseline, finding = null, findingHref, comparisonRunId = null, isAdmin = false, actionsTarget, runScreen = false, onRunTime, settingsTarget }: Props) {
+export function RunPanel({ api, userId, project, idempotency, openRunId = null, onRunChange, setup = null, claimReportLanding, onOpenRun, baseline = null, onBaseline, finding = null, findingHref, comparisonRunId = null, isAdmin = false, actionsTarget, focusStart, runScreen = false, onRunTime, settingsTarget }: Props) {
   const [runId, setRunId] = useState<string | null>(null);
   // Another run chosen from outside (the address) replaces the one this panel started.
   useEffect(() => setRunId(null), [openRunId]);
@@ -88,6 +86,11 @@ export function RunPanel({ api, userId, project, idempotency, openRunId = null, 
   const startToggle = useRef<HTMLButtonElement>(null);
   const startButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (startOpen) startButton.current?.focus(); }, [startOpen]);
+  useEffect(() => {
+    if (!focusStart || !startToggle.current) return;
+    startToggle.current.focus();
+    focusStart();
+  }, [actionsTarget, focusStart]);
   const closeStart = () => { setStartOpen(false); startToggle.current?.focus(); };
 
   async function start() {

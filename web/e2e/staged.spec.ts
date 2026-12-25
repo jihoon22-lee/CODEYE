@@ -96,6 +96,25 @@ for (const width of [390, 1440]) {
       await expect(judged.locator('[data-since]')).toHaveCount(0);
     });
 
+    test('search and a shared address focus the same finding after loading the report', async ({ page }) => {
+      const article = await report(page, 'run-staged');
+      const id = 'problem_review-create-loan-double-lend';
+      const problem = article.locator(`details[data-finding-id="${id}"]`);
+      await article.getByRole('button', { name: '보고서 검색' }).click();
+      const input = article.getByRole('searchbox');
+      await expect(input).toBeFocused();
+      await input.fill('같은 책이 두 회원에게 동시에 대여된다');
+      await input.press('Enter');
+      await expect(problem).toHaveAttribute('open', '');
+      await expect(problem.locator(':scope > summary')).toBeFocused();
+      await page.evaluate(key => { location.hash = `#/projects/p1/runs/run-staged/findings/${key}`; }, id);
+      await page.reload();
+      await expect(problem).toHaveAttribute('open', '');
+      await expect(problem.locator(':scope > summary')).toBeFocused();
+      await expect(problem).toBeInViewport();
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    });
+
     test('a problem, its command and the whole output open with the keyboard alone', async ({ page }) => {
       const article = await report(page, 'run-staged');
       await article.getByRole('tab', { name: '요약', exact: true }).focus();

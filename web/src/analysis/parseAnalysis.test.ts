@@ -5,13 +5,29 @@ import pullExample from '../../../examples/report-stages-pull-request.json';
 import earlier from '../../../examples/report.json';
 import { parseAnalysisReport } from '../analysisReport';
 import { storedReport } from '../test-utils';
-import { PROBLEM_ITEMS, STAGE_IDS, nothingLookedAt, problemPlace } from './model';
+import { PROBLEM_ITEMS, STAGE_IDS, firstBy, nothingLookedAt, problemIndex, problemPlace } from './model';
 import { reportOfTools, reportWithoutProblems, stagedReport } from './testReports';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const parse = (d: any) => parseAnalysisReport(d, d.run_id);
 
 describe('report.analysis of a staged run', () => {
+  it('indexes problems and their first references just like a direct lookup', () => {
+    for (const raw of [example, pullExample, continuedExample]) {
+      const report = parse(stagedReport(raw));
+      const a = report.analysis!;
+      const index = problemIndex(a);
+      for (const f of report.findings) {
+        expect(index.placeOf(f.id)).toEqual(problemPlace(a, f.id));
+        expect(index.promiseByFinding.get(f.id)).toBe(a.promises.find(p => p.findings.includes(f.id)));
+      }
+      for (const x of a.checklist) expect(index.checklist.get(x.id)).toBe(x);
+      for (const x of a.promises) expect(index.promises.get(x.id)).toBe(x);
+    }
+    const rows = [{ id: 'one' }, { id: 'one' }];
+    expect(firstBy(rows, row => row.id).get('one')).toBe(rows[0]);
+  });
+
   it('reads the thirteen stages in order, the six items and the lists of the example', () => {
     const a = parse(stagedReport(example)).analysis!;
     expect(a.stages.map(s => s.id)).toEqual([...STAGE_IDS]);

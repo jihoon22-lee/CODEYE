@@ -45,6 +45,17 @@ describe('request policy', () => {
     expect(ack).toEqual({ id: 'run1', status: 'queued', version: 1, url: '/api/v1/runs/run1' });
   });
 
+  it('starts the report request immediately and respects cancellation before parsing', async () => {
+    const m = mockFetch(() => json(200, { not_a_report: true }));
+    const api = createApi({ fetch: m.fetch });
+    const abort = new AbortController();
+    const result = api.getReport('run/1', abort.signal);
+    expect(m.calls[0]?.url).toBe('/api/v1/runs/run%2F1/report?format=json&include_code=true');
+    abort.abort();
+    expect(await rejection(result)).toMatchObject({ kind: 'aborted', retryable: false });
+    expect(await rejection(api.getReport('run/1'))).toMatchObject({ kind: 'invalid_response', status: 200 });
+  });
+
   it('encodes pagination cursors', async () => {
     const m = mockFetch(() => json(200, { items: [], next_cursor: null }));
     await createApi({ fetch: m.fetch }).listProjects('a b&c');

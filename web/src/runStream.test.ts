@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, parseRun, type RunView } from './api';
+import { retryable, ApiError, parseRun, type RunView } from './api';
 import { createRunStream, isNotOlder, type RunStreamOptions, type StreamMode } from './runStream';
 import { FakeEventSource, runView } from './test-utils';
-import { retryable } from './useRunPolling';
 
 beforeEach(() => { vi.useFakeTimers(); FakeEventSource.reset(); });
 afterEach(() => { vi.useRealTimers(); });
@@ -91,6 +90,27 @@ describe('run event stream', () => {
     expect(second.closed).toBe(true);
     await tick();
     expect(h.opened).toEqual([3, 9, 9]);
+  });
+
+  it('recovers from a temporarily unavailable view without showing late events from the old stream', async () => {
+    const h = setup([view(3, 2), view(8, 4)]);
+    h.s.start();
+    await tick();
+    const old = FakeEventSource.last();
+    old.open();
+    old.row(4);
+    old.emit('state.resync', { run_id: 'run1', reason: 'view_unavailable', head: 4 });
+    expect(old.closed).toBe(true);
+    await tick();
+    expect(h.fetch).toHaveBeenCalledTimes(2);
+    expect(h.opened).toEqual([3, 8]);
+    old.emit('run.view', wire(view(11, 7)));
+    const current = FakeEventSource.last();
+    current.open();
+    current.row(9);
+    current.emit('run.view', wire(view(9, 5)));
+    expect(h.shown.map(v => v.event_sequence)).toEqual([3, 8, 9]);
+    h.s.stop();
   });
 
   it('ignores a view older than the one shown (event_sequence first, then version)', async () => {

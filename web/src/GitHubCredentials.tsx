@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { LoadError, Skeleton } from './LoadState';
+import { ErrorNote, LoadError, Skeleton } from './LoadState';
 import { ApiError, type Api } from './api';
 import { describeError, formatInstant, shorten, type ErrorText } from './format';
 import type { GitHubCheck, GitHubCredential, GitHubCredentials as Credentials } from './githubCredentials';
 import { GitHubPermissions } from './GitHubPermissions';
 import { githubCredentialsKo as g } from './locales/github-credentials-ko';
 import { ko as t } from './locales/ko';
-import { ErrorNote } from './RunPanel';
 
 // The platform GitHub credentials on the administrator's Git provider tab: each host's state and reason
 // (the same structured values codeye status shows), the last check, and a re-check of the stored token.
