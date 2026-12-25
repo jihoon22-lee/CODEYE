@@ -21,15 +21,11 @@ func waitingReason(ctx context.Context, tx pgx.Tx, runID string) (*string, error
 	if !hasRequest {
 		return reason(nodeproto.WaitingRequestUnavailable)
 	}
-	var nodes []string
-	rows, err := tx.Query(ctx, "SELECT id::text FROM nodes WHERE revoked_at IS NULL ORDER BY id")
+	views, err := loadNodeViews(ctx, tx, nil, runID)
 	if err != nil {
 		return nil, err
 	}
-	if nodes, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
-		return nil, err
-	}
-	if len(nodes) == 0 {
+	if len(views) == 0 {
 		return reason(nodeproto.WaitingExecutionUnavailable)
 	}
 	c, ok, err := scanCandidate(tx.QueryRow(ctx, candidateSQL+"AND r.id=$1", runID))
@@ -51,14 +47,6 @@ func waitingReason(ctx context.Context, tx pgx.Tx, runID string) (*string, error
 	}
 	if c.snapshotID == nil && c.source.Kind == domain.SourceGit && !freshGitAllowed(ctx, c.gitHost) {
 		return reason(nodeproto.WaitingNoCapableNode)
-	}
-	var views []nodeView
-	for _, id := range nodes {
-		v, _, err := loadNode(ctx, tx, id, false)
-		if err != nil {
-			return nil, err
-		}
-		views = append(views, v)
 	}
 	if c.snapshotID != nil {
 		located := false
@@ -90,13 +78,40 @@ func waitingReason(ctx context.Context, tx pgx.Tx, runID string) (*string, error
 	case !capable:
 		return reason(nodeproto.WaitingNoCapableNode)
 	}
+	// Fetch budgets for the whole set of compatible pools. A pool with
+	// several compatible nodes has one policy and one reservation count.
+	var ids []string
+	for _, v := range capableViews {
+		ids = append(ids, v.poolID)
+	}
+	rows, err := tx.Query(ctx, `SELECT pools.id::text,coalesce(pol.max_workers,$3),
+		(SELECT count(*) FROM capacity_reservations c JOIN nodes n ON n.id=c.node_id
+			WHERE c.released_at IS NULL AND n.pool_id=pools.id),
+		l.global_max_running,l.project_max_running,l.artifact_quota_bytes,
+		(SELECT count(*) FROM capacity_reservations WHERE released_at IS NULL),
+		(SELECT count(*) FROM capacity_reservations c JOIN attempts a ON a.id=c.attempt_id
+			JOIN runs ar ON ar.id=a.run_id WHERE c.released_at IS NULL AND ar.project_id=$1)
+		FROM scheduler_limits l CROSS JOIN (SELECT DISTINCT unnest($2::uuid[]) AS id) pools
+		LEFT JOIN LATERAL (SELECT max_workers FROM pool_policies WHERE pool_id=pools.id ORDER BY revision DESC LIMIT 1) pol ON true
+		WHERE l.singleton`, c.projectID, ids, DefaultPoolPolicy.MaxWorkers)
+	if err != nil {
+		return nil, err
+	}
 	var limit, projectLimit, active, projectActive int64
 	var artifactQuota *int64
-	if err := tx.QueryRow(ctx, `SELECT global_max_running,project_max_running,(SELECT count(*) FROM capacity_reservations WHERE released_at IS NULL),
-		(SELECT count(*) FROM capacity_reservations c JOIN attempts a ON a.id=c.attempt_id JOIN runs ar ON ar.id=a.run_id WHERE c.released_at IS NULL AND ar.project_id=$1),
-		artifact_quota_bytes
-		FROM scheduler_limits WHERE singleton`, c.projectID).Scan(&limit, &projectLimit, &active, &projectActive, &artifactQuota); err != nil {
+	type budget struct{ maxWorkers, active int64 }
+	budgets := make(map[string]budget)
+	var pool string
+	var b budget
+	_, err = pgx.ForEachRow(rows, []any{&pool, &b.maxWorkers, &b.active, &limit, &projectLimit, &artifactQuota, &active, &projectActive}, func() error {
+		budgets[pool] = b
+		return nil
+	})
+	if err != nil {
 		return nil, err
+	}
+	if len(budgets) == 0 {
+		return nil, pgx.ErrNoRows
 	}
 	if projectActive >= projectLimit {
 		return reason(nodeproto.WaitingProjectLimit)
@@ -106,19 +121,12 @@ func waitingReason(ctx context.Context, tx pgx.Tx, runID string) (*string, error
 	// has no room; quotaOnly records that it would have otherwise.
 	paused, room, quotaOnly := true, false, false
 	for _, v := range capableViews {
-		pol, err := currentPolicy(ctx, tx, v.poolID)
-		if err != nil {
-			return nil, err
-		}
-		if pol.MaxWorkers == 0 {
+		b := budgets[v.poolID]
+		if b.maxWorkers == 0 {
 			continue
 		}
 		paused = false
-		var poolActive int64
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM capacity_reservations c JOIN nodes n ON n.id=c.node_id WHERE c.released_at IS NULL AND n.pool_id=$1", v.poolID).Scan(&poolActive); err != nil {
-			return nil, err
-		}
-		free := v.hasRoom() && poolActive < int64(pol.MaxWorkers)
+		free := v.available() > 0 && b.active < b.maxWorkers
 		room = room || (free && len(v.quotaExceeded) == 0)
 		quotaOnly = quotaOnly || (free && len(v.quotaExceeded) > 0)
 	}

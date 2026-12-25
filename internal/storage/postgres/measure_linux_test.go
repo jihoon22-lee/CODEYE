@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 )
 
 type countTrace struct {
@@ -39,6 +40,7 @@ func (c *countTrace) TraceQueryEnd(ctx context.Context, conn *pgx.Conn, d pgx.Tr
 func TestMeasureTrace(t *testing.T) {
 	e := newNodeEnv(t)
 	n := e.enroll("no-source")
+	other := e.enroll("git-only")
 	c := &countTrace{}
 	cfg := e.s.pool.Config()
 	cfg.ConnConfig.Tracer = c
@@ -59,13 +61,27 @@ func TestMeasureTrace(t *testing.T) {
 			e.enqueue(domain.NewID(), fullRun)
 			ct++
 		}
-		for i := -1; i < 11; i++ {
-			e.idle(n)
-			*c = countTrace{}
-			now := time.Now()
-			e.noClaim(n, n.workers[0], domain.NewID())
-			if i >= 0 {
-				show("miss", now)
+		// A node without a source can answer immediately. A node with a
+		// different source must ask the database but receive no candidates.
+		for _, tc := range []struct {
+			node testNode
+			name string
+			caps []string
+		}{
+			{n, "miss", capable(e.root.ID)},
+			{other, "mismatch", append(capable(), nodeproto.GitSourceCapability("github.com"))},
+		} {
+			for i := -1; i < 11; i++ {
+				e.beat(tc.node, hb(tc.node.workers, "idle", tc.caps))
+				*c = countTrace{}
+				now := time.Now()
+				e.noClaim(tc.node, tc.node.workers[0], domain.NewID())
+				if i >= 0 {
+					show(tc.name, now)
+				}
+				if c.rows != 0 || c.pages > 1 || tc.name == "mismatch" && c.pages != 1 {
+					t.Fatalf("%s: %d unnecessary candidates, %d pages", tc.name, c.rows, c.pages)
+				}
 			}
 		}
 	}
