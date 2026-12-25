@@ -35,6 +35,21 @@ func TestMain(m *testing.M) {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 		defer stop()
 		switch os.Args[1] {
+		case "worker-retry":
+			f, err := os.OpenFile(os.Args[2], os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+			if err == nil {
+				f.Close()
+				var hello workerproto.Hello
+				if json.NewDecoder(os.Stdin).Decode(&hello) != nil {
+					os.Exit(2)
+				}
+				_, _ = os.Stdout.WriteString("unexpected startup output sentinel\n")
+				os.Exit(1)
+			}
+			if !os.IsExist(err) {
+				os.Exit(2)
+			}
+			fallthrough
 		case "worker":
 			os.Exit(run.Main(ctx, run.Config{In: os.Stdin, Out: os.Stdout, Stderr: os.Stderr, Handlers: func(context.Context, *workerproto.Hello, executor.Runner) ([]analysis.Handler, []string, error) {
 				return []analysis.Handler{modeHandler{}}, nil, nil

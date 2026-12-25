@@ -342,11 +342,33 @@ func (a *Analyzer) env(home, target, host string) map[string]string {
 	return env
 }
 
+// StartupProbes holds the successful toolchain probe of one serial
+// assembly of a worker's analyzers. It is never stored in an analyzer.
+type StartupProbes struct {
+	cargo, rustc, version string
+}
+
 // Probe runs the tool's version command in a fresh directory under dir
 // (outside any source tree). An analyzer whose probe fails is not used.
 func (a *Analyzer) Probe(ctx context.Context, runner executor.Runner, dir string) (string, error) {
+	return a.ProbeStartup(ctx, runner, dir, nil)
+}
+
+// ProbeStartup shares the rustc and Cargo checks across cargo check,
+// rustdoc and Clippy. Clippy still needs its own version command.
+func (a *Analyzer) ProbeStartup(ctx context.Context, runner executor.Runner, dir string, checked *StartupProbes) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if !filepath.IsAbs(dir) {
 		return "", errors.New("probe dir must be absolute")
+	}
+	var version string
+	if checked != nil && checked.cargo == a.cargo && checked.rustc == a.rustc {
+		version = checked.version
+		if version != "" && a.kind != KindClippy {
+			return version, nil
+		}
 	}
 	work, err := os.MkdirTemp(dir, a.kind.descriptor().Name+"-probe-")
 	if err != nil {
@@ -371,31 +393,38 @@ func (a *Analyzer) Probe(ctx context.Context, runner executor.Runner, dir string
 		}
 		return res, nil
 	}
-	rc, err := run(a.rustc, "-vV")
-	if err != nil {
-		return "", err
-	}
-	if _, ok := ParseRustcVV(rc.Stdout.Data); !ok {
-		return "", errors.New("rustc version output not recognized")
-	}
-	cg, err := run(a.cargo, "--version")
-	if err != nil {
-		return "", err
-	}
-	v, ok := ParseCargoVersion(cg.Stdout.Data)
-	if !ok {
-		return "", errors.New("cargo version output not recognized")
+	if version == "" {
+		rc, err := run(a.rustc, "-vV")
+		if err != nil {
+			return "", err
+		}
+		if _, ok := ParseRustcVV(rc.Stdout.Data); !ok {
+			return "", errors.New("rustc version output not recognized")
+		}
+		cg, err := run(a.cargo, "--version")
+		if err != nil {
+			return "", err
+		}
+		v, ok := ParseCargoVersion(cg.Stdout.Data)
+		if !ok {
+			return "", errors.New("cargo version output not recognized")
+		}
+		version = v
+		if checked != nil && rc.Cleanup == executor.CleanupConfirmed && cg.Cleanup == executor.CleanupConfirmed && pack.StreamsComplete(&rc) && pack.StreamsComplete(&cg) {
+			*checked = StartupProbes{cargo: a.cargo, rustc: a.rustc, version: v}
+		}
 	}
 	if a.kind == KindClippy {
 		cl, err := run(a.toolExe, "--version")
 		if err != nil {
 			return "", err
 		}
-		if v, ok = ParseClippyVersion(cl.Stdout.Data); !ok {
+		var ok bool
+		if version, ok = ParseClippyVersion(cl.Stdout.Data); !ok {
 			return "", errors.New("clippy version output not recognized")
 		}
 	}
-	return v, nil
+	return version, nil
 }
 
 // Run executes one cargo check or clippy task.

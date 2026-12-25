@@ -820,10 +820,10 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 - 환경은 `<state-dir>/workers/<id>/` 아래의 `HOME`·`TMPDIR`·`TMP`·`TEMP`, `LANG=C.UTF-8`, `--toolchain-path`의 `PATH`만 쓴다. 테스트 명령의 home·temp를 둘 짧은 디렉터리 `<state-dir>/t/<영숫자 4자>`는 hello의 `test_temp_root`로 준다([기존 테스트 실행](#기존-테스트-실행)). Windows는 `SystemRoot`를 더한다. 상속하는 값은 없다. 워커의 env·argv·IPC·journal에는 자격증명이 없다.
 - Linux: 자체 process group(pgid = pid)으로 만들고 `PR_SET_PDEATHSIG=SIGTERM`을 건다. PDEATHSIG는 fork한 OS thread가 끝날 때 발동하므로 agent 수명 동안 유지하는 전용 locked thread에서 시작한다.
 - Windows: suspended 워커를 전용 Job에 넣고 시작한다. 에이전트가 강제 종료되면 Job이 닫혀 워커와 자손이 종료된다. 재시작 뒤 이전 Job의 상태를 확인할 수 없으면 복구 상태를 유지한다.
-- 시작 직후 `/proc` identity를 journal에 fsync하고 나서 `hello`를 보낸다. `hello` 뒤 `ready`까지 최대 60초를 기다린다(도구 probe가 이 사이에 실행된다).
+- 시작 직후 `/proc` identity를 journal에 fsync하고 나서 `hello`를 보낸다. `hello`를 보내기 시작할 때부터 `ready`까지 최대 60초를 기다린다. 도구 버전을 확인하는 동안과 쓰기 파이프가 막힌 동안에도 같은 제한을 적용한다([A278](decisions/execution.md#소스와-실행)).
 - 워커의 stdin EOF나 SIGTERM은 실행 중 attempt를 취소하고, 정리 결과를 확인한 뒤 종료하게 한다.
 - 제품 빌드의 handler registry에는 실제 분석기만 있다. 시험용 fixture handler(capability `analysis:stages`)는 `-tags codeye_fixture` 빌드에만 들어가며 분석 결과가 아니다.
-- 워커 능력 probe(예: `go version`)는 attempt 전 워커 시작 때 실행하며 journal하지 않는다. 실행기 timeout으로만 제한된다.
+- 워커의 도구 버전 확인은 작업 배정 전이어서 개별 명령을 journal에 쓰지 않는다. 실행기의 명령별 제한과 워커 준비 시간 제한을 함께 적용한다. 시작에 실패하면 워커를 종료하고 비어 있는 새 디렉터리만 정리한다. [시작 사유와 시간](OPERATIONS.md#장애-대응-runbook)은 에이전트 로그에 남긴다.
 
 ### 에이전트–워커 IPC
 

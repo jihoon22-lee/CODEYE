@@ -261,6 +261,7 @@
 | [A275](decisions/execution.md#소스와-실행) | 긴 Go 테스트는 독립된 패키지를 나눠 실행한다 |
 | [A276](decisions/analyzers.md#분석기) | Cargo 작업 공간과 별도 앱을 실행 단위로 구분한다 |
 | [A277](decisions/stages.md#분석-단계) | 프로그램은 대화의 격리 공간에서 확인한다 |
+| [A278](decisions/execution.md#소스와-실행) | 워커 준비 시간은 첫 메시지부터 재고 같은 도구의 버전은 한 번 확인한다 |
 
 ## 지운 기능의 결정
 
