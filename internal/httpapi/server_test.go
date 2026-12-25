@@ -71,9 +71,11 @@ func newPool(t *testing.T, url, schema string) *pgxpool.Pool {
 	}
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
 	cfg.ConnConfig.RuntimeParams["timezone"] = "UTC"
-	cfg.MaxConns = 4
+	cfg.MaxConns = postgres.MaxPoolConnections
 	if strings.HasPrefix(t.Name(), "TestMeasure") {
 		switch os.Getenv("CODEYE_TEST_POOL_SIZE") {
+		case "4":
+			cfg.MaxConns = 4
 		case "8":
 			cfg.MaxConns = 8
 		case "12":
@@ -641,6 +643,49 @@ func TestDatabaseFailureNeverAccepts(t *testing.T) {
 		t.Fatalf("runs after failure = %d %v", runs, err)
 	}
 	e.pool = nil
+}
+
+// TC-50: a request can fail in the write, after the session and ACL have
+// been checked. The same key must still be usable when storage recovers.
+func TestEnqueueAfterFailedEventWrite(t *testing.T) {
+	e := newEnv(t)
+	u := e.newUser()
+	project := registerProject(e, u)
+	path := "/api/v1/projects/" + project + "/runs"
+	opts := u.o()
+	opts.idem = "interrupted"
+	body := map[string]any{"profile": "stages", "source_policy": "latest_at_acquire", "scope": map[string]any{"kind": "full"}}
+	exec := func(q string) {
+		t.Helper()
+		if _, err := e.pool.Exec(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want int) {
+		t.Helper()
+		var runs, events, audits int
+		err := e.pool.QueryRow(t.Context(), `SELECT
+			(SELECT count(*) FROM runs WHERE project_id=$1),
+			(SELECT count(*) FROM events e JOIN runs r ON r.id=e.run_id WHERE r.project_id=$1 AND e.type='run.queued'),
+			(SELECT count(*) FROM audit_events WHERE project_id=$1 AND action='run.requested')`, project).Scan(&runs, &events, &audits)
+		if err != nil || runs != want || events != want || audits != want {
+			t.Fatalf("runs %d events %d audit %d want %d: %v", runs, events, audits, want, err)
+		}
+	}
+	exec(`CREATE FUNCTION reject_queued() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'write unavailable'; END $$`)
+	exec(`CREATE TRIGGER reject_queued BEFORE INSERT ON events FOR EACH ROW EXECUTE FUNCTION reject_queued()`)
+	failed := e.do("POST", path, body, opts).want(t, 503, "UNAVAILABLE")
+	if failed.body["error"].(map[string]any)["retryable"] != true {
+		t.Fatal("retryable error required")
+	}
+	check(0)
+	exec("DROP TRIGGER reject_queued ON events")
+	run := e.do("POST", path, body, opts).want(t, 202, "")
+	repeat := e.do("POST", path, body, opts).want(t, 202, "")
+	if run.body["id"] != repeat.body["id"] {
+		t.Fatal("second run on replay")
+	}
+	check(1)
 }
 
 func TestRestartKeepsRunsAndSessions(t *testing.T) {

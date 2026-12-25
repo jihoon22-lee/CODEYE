@@ -30,9 +30,13 @@ type Event struct {
 
 const runColumns = "id::text,project_id::text,actor_id::text,project_revision,snapshot_id::text,status,version,event_sequence,lease_epoch,created_at"
 
+func (r *Run) targets() []any {
+	return []any{&r.ID, &r.ProjectID, &r.ActorID, &r.ProjectRevision, &r.SnapshotID, &r.Status, &r.Version, &r.EventSequence, &r.LeaseEpoch, &r.CreatedAt}
+}
+
 func readRun(row pgx.Row) (Run, error) {
 	var r Run
-	err := row.Scan(&r.ID, &r.ProjectID, &r.ActorID, &r.ProjectRevision, &r.SnapshotID, &r.Status, &r.Version, &r.EventSequence, &r.LeaseEpoch, &r.CreatedAt)
+	err := row.Scan(r.targets()...)
 	return r, err
 }
 func lockRun(ctx context.Context, tx pgx.Tx, id string) (Run, error) {
@@ -56,14 +60,20 @@ func authorizeRun(ctx context.Context, tx pgx.Tx, actor, id string, run bool) (R
 // authorizeRunRead is authorizeRun for pure reads: the project is locked FOR SHARE
 // and the run row is not locked.
 func authorizeRunRead(ctx context.Context, tx pgx.Tx, actor, id string) (Run, error) {
-	project, err := runProject(ctx, tx, id)
-	if err != nil {
-		return Run{}, err
-	}
-	if err = requireProject(ctx, tx, actor, project, false, false); err != nil {
+	if err := authorizeRunProjectRead(ctx, tx, actor, id); err != nil {
 		return Run{}, err
 	}
 	return readRun(tx.QueryRow(ctx, "SELECT "+runColumns+" FROM runs WHERE id=$1", id))
+}
+
+func authorizeRunProjectRead(ctx context.Context, tx pgx.Tx, actor, id string) error {
+	var project, owner string
+	err := tx.QueryRow(ctx, `SELECT p.id::text,p.owner_id::text FROM projects p
+		JOIN runs r ON r.project_id=p.id WHERE r.id=$1 AND p.deleted_at IS NULL FOR SHARE OF p`, id).Scan(&project, &owner)
+	if err != nil {
+		return err
+	}
+	return checkProjectRole(ctx, tx, actor, project, owner, false, false)
 }
 
 // runProject is safe to read unlocked because runs.project_id is immutable.
@@ -153,7 +163,7 @@ func (s *Store) ReplayRun(ctx context.Context, actor, project, key string, body 
 	}
 	digest := domain.Digest(canonical)
 	return transaction(ctx, s, func(tx pgx.Tx) (Run, error) {
-		if err := requireProject(ctx, tx, actor, project, false, true); err != nil {
+		if _, err := lockEnqueueProject(ctx, tx, actor, project); err != nil {
 			return Run{}, err
 		}
 		return replayRun(ctx, tx, actor, project, key, digest)
@@ -161,19 +171,40 @@ func (s *Store) ReplayRun(ctx context.Context, actor, project, key string, body 
 }
 
 func replayRun(ctx context.Context, tx pgx.Tx, actor, project, key, digest string) (Run, error) {
-	var existing, stored string
-	err := tx.QueryRow(ctx, "SELECT id::text,request_digest FROM runs WHERE project_id=$1 AND actor_id=$2 AND idempotency_key=$3", project, actor, key).Scan(&existing, &stored)
-	if err == nil {
-		// A repeated request returns the run it made, even after archiving.
-		if stored != digest {
-			return Run{}, domain.ErrConflict
-		}
-		return lockRun(ctx, tx, existing)
-	}
+	var r Run
+	var stored string
+	// The idempotency key and digest are immutable. The caller holds the
+	// project lock and returns the committed run without changing it.
+	err := tx.QueryRow(ctx, "SELECT "+runColumns+",request_digest FROM runs WHERE project_id=$1 AND actor_id=$2 AND idempotency_key=$3", project, actor, key).
+		Scan(append(r.targets(), &stored)...)
 	if err == pgx.ErrNoRows {
 		return Run{}, nil
 	}
-	return Run{}, err
+	if err != nil {
+		return Run{}, err
+	}
+	if stored != digest {
+		return Run{}, domain.ErrConflict
+	}
+	return r, nil
+}
+
+type enqueueProject struct {
+	revision int64
+	archived bool
+}
+
+// Enqueues may share the project lock. Changes to permissions, archival,
+// deletion and revision still take an exclusive lock.
+func lockEnqueueProject(ctx context.Context, tx pgx.Tx, actor, project string) (enqueueProject, error) {
+	var p enqueueProject
+	var owner string
+	err := tx.QueryRow(ctx, `SELECT owner_id::text,current_revision,archived_at IS NOT NULL
+		FROM projects WHERE id=$1 AND deleted_at IS NULL FOR SHARE`, project).Scan(&owner, &p.revision, &p.archived)
+	if err != nil {
+		return p, err
+	}
+	return p, checkProjectRole(ctx, tx, actor, project, owner, false, true)
 }
 
 // RunOrigin is the non-manual trigger of a run.
@@ -190,11 +221,58 @@ type RunOrigin struct {
 // body is ErrConflict. origin binds a scheduled run to its occurrence row,
 // which must already exist in tx.
 func enqueueTx(ctx context.Context, tx pgx.Tx, actor, project, key string, canonical json.RawMessage, origin *RunOrigin, pin json.RawMessage) (Run, error) {
+	// Prepare the immutable parts before taking the project lock.
 	digest := domain.Digest(canonical)
-	if err := requireProject(ctx, tx, actor, project, false, true); err != nil {
+	var req struct {
+		PullRequest *domain.PullRequestRef `json:"pull_request"`
+		Profile     string                 `json:"profile"`
+		Scope       struct {
+			Kind string `json:"kind"`
+		} `json:"scope"`
+	}
+	if json.Unmarshal(canonical, &req) != nil || (req.PullRequest != nil) != (pin != nil) {
+		return Run{}, domain.ErrInvalid
+	}
+	var pr domain.PullRequest
+	var err error
+	if pin != nil {
+		if pr, err = domain.ParsePullRequest(pin); err != nil || pr.Number != req.PullRequest.Number {
+			return Run{}, domain.ErrInvalid
+		}
+	}
+	var scheduleID *string
+	var scheduledFor *time.Time
+	payload := map[string]any{"status": domain.RunQueued, "trigger": TriggerManual}
+	webhook := origin != nil && origin.Webhook
+	if webhook {
+		payload["trigger"] = TriggerWebhook
+	} else if origin != nil {
+		at := origin.ScheduledFor.UTC()
+		scheduleID, scheduledFor = &origin.ScheduleID, &at
+		payload["trigger"], payload["schedule_id"], payload["scheduled_for"] = TriggerSchedule, origin.ScheduleID, at
+	}
+	event, err := json.Marshal(payload)
+	if err != nil {
+		return Run{}, domain.ErrInvalid
+	}
+	detail := map[string]any{"profile": truncateAudit(req.Profile), "scope_kind": truncateAudit(req.Scope.Kind), "trigger": payload["trigger"]}
+	if scheduleID != nil {
+		detail["schedule_id"] = *scheduleID
+	}
+	if pin != nil {
+		detail["pull_request"] = pr.Number
+	}
+	audit := userAudit(ctx, actor, AuditRunRequested).with(detail)
+	raw, err := auditDetailJSON(ctx, audit)
+	if err != nil {
 		return Run{}, err
 	}
-	if origin != nil && origin.Webhook {
+	id := domain.NewID()
+	p, err := lockEnqueueProject(ctx, tx, actor, project)
+	if err != nil {
+		return Run{}, err
+	}
+	if webhook {
 		var enabled bool
 		if err := tx.QueryRow(ctx, "SELECT disabled_at IS NULL FROM users WHERE id=$1 FOR SHARE", actor).Scan(&enabled); err != nil {
 			return Run{}, err
@@ -203,95 +281,78 @@ func enqueueTx(ctx context.Context, tx pgx.Tx, actor, project, key string, canon
 			return Run{}, domain.ErrForbidden
 		}
 	}
-	if existing, err := replayRun(ctx, tx, actor, project, key, digest); err != nil || existing.ID != "" {
-		return existing, err
+	_, offline := ctx.Value(offlineGitHostsKey{}).([]string)
+	if p.archived || offline || pin != nil {
+		// A replay keeps its original source even after a project change.
+		if existing, err := replayRun(ctx, tx, actor, project, key, digest); err != nil || existing.ID != "" {
+			return existing, err
+		}
+		if p.archived {
+			return Run{}, ErrProjectArchived
+		}
 	}
-	if err := requireUnarchived(ctx, tx, project); err != nil {
-		return Run{}, err
-	}
-	// A request that names a pull request needs its pin, and a pin needs a
-	// request of the same pull request.
-	var named struct {
-		PullRequest *domain.PullRequestRef `json:"pull_request"`
-	}
-	if json.Unmarshal(canonical, &named) != nil || (named.PullRequest != nil) != (pin != nil) {
-		return Run{}, domain.ErrInvalid
-	}
-	var err error
-	var source domain.Source
-	var analysis []byte
-	var gitHost string
-	if _, offline := ctx.Value(offlineGitHostsKey{}).([]string); offline || pin != nil {
-		var raw []byte
-		if err := tx.QueryRow(ctx, `SELECT pr.config->'source',pr.config->'analysis'
-			FROM projects p JOIN project_revisions pr ON pr.project_id=p.id AND pr.revision=p.current_revision WHERE p.id=$1`, project).Scan(&raw, &analysis); err != nil {
+	var pinText *string
+	if offline || pin != nil {
+		var sourceJSON, analysis []byte
+		if err := tx.QueryRow(ctx, `SELECT config->'source',config->'analysis' FROM project_revisions
+			WHERE project_id=$1 AND revision=$2`, project, p.revision).Scan(&sourceJSON, &analysis); err != nil {
 			return Run{}, err
 		}
-		source, err = domain.ParseSource(raw)
+		source, err := domain.ParseSource(sourceJSON)
 		if err != nil {
 			return Run{}, err
 		}
+		var gitHost string
 		if source.Kind == domain.SourceGit {
 			gitHost, _ = domain.RepositoryHost(source.RepositoryURL)
 			if !freshGitAllowed(ctx, gitHost) {
 				return Run{}, domain.ErrUnsupported
 			}
 		}
-	}
-	var pinText *string
-	if pin != nil {
-		p, err := domain.ParsePullRequest(pin)
-		if err != nil || p.Number != named.PullRequest.Number || !strings.EqualFold(gitHost, p.Host) ||
-			!strings.EqualFold(domain.RepositoryPath(source.RepositoryURL), p.Repository) {
-			return Run{}, domain.ErrInvalid
-		}
-		if origin != nil && origin.Webhook {
-			p.Comment = domain.AnalysisChoicesOf(analysis, source.Kind).CommentOnPullRequest
-			pin, err = p.Marshal()
-			if err != nil {
-				return Run{}, err
+		if pin != nil {
+			if !strings.EqualFold(gitHost, pr.Host) || !strings.EqualFold(domain.RepositoryPath(source.RepositoryURL), pr.Repository) {
+				return Run{}, domain.ErrInvalid
 			}
+			if webhook {
+				pr.Comment = domain.AnalysisChoicesOf(analysis, source.Kind).CommentOnPullRequest
+				pin, err = pr.Marshal()
+				if err != nil {
+					return Run{}, err
+				}
+			}
+			t := string(pin)
+			pinText = &t
 		}
-		t := string(pin)
-		pinText = &t
 	}
-	var scheduleID *string
-	var scheduledFor *time.Time
-	payload := map[string]any{"status": domain.RunQueued, "trigger": TriggerManual}
-	if origin != nil && origin.Webhook {
-		payload["trigger"] = TriggerWebhook
-	} else if origin != nil {
-		at := origin.ScheduledFor.UTC()
-		scheduleID, scheduledFor = &origin.ScheduleID, &at
-		payload["trigger"], payload["schedule_id"], payload["scheduled_for"] = TriggerSchedule, origin.ScheduleID, at
-	}
-	// The canonical request is stored so a claim can build the job from it.
-	r, err := readRun(tx.QueryRow(ctx, "INSERT INTO runs(id,project_id,actor_id,idempotency_key,request_digest,project_revision,status,request,schedule_id,scheduled_for,pull_request) SELECT $1,id,$2,$3,$4,current_revision,'queued',$6::text::jsonb,$7,$8,$9::text::jsonb FROM projects WHERE id=$5 RETURNING "+runColumns,
-		domain.NewID(), actor, key, digest, project, string(canonical), scheduleID, scheduledFor, pinText))
-	if err != nil {
-		return Run{}, err
-	}
-	if err = appendEvent(ctx, tx, &r, "run.queued", payload, false); err != nil {
+	r, err := readRun(tx.QueryRow(ctx, insertQueuedRunSQL, id, project, actor, key, digest, p.revision,
+		string(canonical), scheduleID, scheduledFor, pinText, event, audit.kind, audit.action, requestIDFrom(ctx), raw))
+	if err != pgx.ErrNoRows {
 		return r, err
 	}
-	var req struct {
-		Profile string `json:"profile"`
-		Scope   struct {
-			Kind string `json:"kind"`
-		} `json:"scope"`
+	// A concurrent enqueue won the unique key. READ COMMITTED needs a new
+	// statement to see it. No event or audit row was written for the loser.
+	r, err = replayRun(ctx, tx, actor, project, key, digest)
+	if err == nil && r.ID == "" {
+		return Run{}, domain.ErrConflict
 	}
-	_ = json.Unmarshal(canonical, &req)
-	detail := map[string]any{"profile": truncateAudit(req.Profile), "scope_kind": truncateAudit(req.Scope.Kind), "trigger": payload["trigger"]}
-	if scheduleID != nil {
-		detail["schedule_id"] = origin.ScheduleID
-	}
-	if pin != nil {
-		if p, err := domain.ParsePullRequest(pin); err == nil {
-			detail["pull_request"] = p.Number
-		}
-	}
-	return r, writeAudit(ctx, tx, userAudit(ctx, actor, AuditRunRequested).target("run", r.ID).in(project).with(detail))
+	return r, err
 }
+
+// The queued event is always the first, at the run's initial version.
+// Both dependent writes consume only the inserted row, never a replay.
+const insertQueuedRunSQL = `WITH queued AS (
+	INSERT INTO runs(id,project_id,actor_id,idempotency_key,request_digest,project_revision,status,request,schedule_id,scheduled_for,pull_request,event_sequence)
+	VALUES($1,$2,$3,$4,$5,$6,'queued',$7::text::jsonb,$8,$9,$10::text::jsonb,1)
+	ON CONFLICT (project_id,actor_id,idempotency_key) DO NOTHING
+	RETURNING id,project_id,actor_id,project_revision,snapshot_id,status,version,event_sequence,lease_epoch,created_at
+), logged AS (
+	INSERT INTO events(run_id,sequence,entity_version,type,payload)
+	SELECT id,event_sequence,version,'run.queued',$11::jsonb FROM queued
+), audited AS (
+	INSERT INTO audit_events(actor_kind,actor_user_id,action,target_type,target_id,project_id,request_id,detail)
+	SELECT $12,actor_id,$13,'run',id::text,project_id,$14,$15::text::jsonb FROM queued
+)
+SELECT ` + runColumns + ` FROM queued`
 
 // Run triggers (RunView.Origin, run.queued payload).
 const (

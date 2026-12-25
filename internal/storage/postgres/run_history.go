@@ -58,17 +58,18 @@ type runCursor struct {
 const terminalRuns = `('completed','partial','failed','cancelled','skipped')`
 
 // runHistorySQL reads one page of a project's runs with one statement; each
-// lateral is an indexed per-run lookup.
+// lateral is an indexed per-run lookup. Epoch zero means no attempt has
+// ever leased this run. A retry waiting in the queue keeps its epoch.
 const runHistorySQL = `SELECT r.id::text,r.status,r.request->>'profile',r.created_at,r.schedule_id::text,r.scheduled_for,
 	EXISTS(SELECT 1 FROM github_webhook_deliveries w WHERE w.run_id=r.id),
 	COALESCE((r.pull_request->>'number')::int,0),
-	(SELECT max(e.created_at) FROM events e WHERE e.run_id=r.id AND e.type='attempt.leased'),
+	CASE WHEN r.lease_epoch>0 THEN (SELECT max(e.created_at) FROM events e WHERE e.run_id=r.id AND e.type='attempt.leased') END,
 	CASE WHEN r.status IN ` + terminalRuns + ` THEN (SELECT e.created_at FROM events e WHERE e.run_id=r.id AND e.sequence=r.event_sequence) END,
 	s.digest,rp.revision,rp.quality_verdict,
 	CASE WHEN r.status='skipped' THEN (SELECT a.inputs_basis_run_id::text FROM attempts a WHERE a.run_id=r.id AND a.inputs_decision='skip' ORDER BY a.number DESC LIMIT 1) END
 	FROM runs r
 	LEFT JOIN snapshots s ON s.id=r.snapshot_id
-	LEFT JOIN LATERAL (SELECT revision,quality_verdict FROM reports WHERE run_id=r.id ORDER BY revision DESC LIMIT 1) rp ON true
+	LEFT JOIN LATERAL (SELECT revision,quality_verdict FROM reports WHERE r.lease_epoch>0 AND run_id=r.id ORDER BY revision DESC LIMIT 1) rp ON true
 	WHERE r.project_id=$1 AND ($2::timestamptz IS NULL OR (r.created_at,r.id) < ($2::timestamptz,$3::uuid))
 	ORDER BY r.created_at DESC,r.id DESC LIMIT $4`
 

@@ -193,6 +193,10 @@ func loadRunPullRequest(ctx context.Context, tx pgx.Tx, runID string) (*RunPullR
 	if err := tx.QueryRow(ctx, "SELECT pull_request FROM runs WHERE id=$1", runID).Scan(&raw); err != nil {
 		return nil, err
 	}
+	return runPullRequest(ctx, tx, runID, raw)
+}
+
+func runPullRequest(ctx context.Context, tx pgx.Tx, runID string, raw []byte) (*RunPullRequest, error) {
 	if raw == nil {
 		return nil, nil
 	}

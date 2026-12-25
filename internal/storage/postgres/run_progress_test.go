@@ -50,7 +50,11 @@ func TestTC99PlanRevisionAndWeightedProgress(t *testing.T) {
 	}
 	// A task created after the plan was fixed: revision 2, denominator 4 -> 6.
 	extra := create("review.more", cr, weightp(2))
-	p = e.runStages(r.ID).Plan
+	view, err := e.s.GetRunView(e.ctx, e.user, r.ID)
+	if err != nil || view.Status != view.Stages.Status || view.TotalTasks != 3 || view.CompletedTasks != 1 {
+		t.Fatalf("inconsistent run progress: %+v %v", view, err)
+	}
+	p = view.Stages.Plan
 	if *p.Revision != 2 || *p.PlannedWeight != 6 || *p.EstimatedPercent != 16.7 || len(p.Changes) != 1 {
 		t.Fatalf("revision 2 %+v", p)
 	}

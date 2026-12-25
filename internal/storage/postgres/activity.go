@@ -11,7 +11,7 @@ import (
 )
 
 // Stage display (docs/ARCHITECTURE.md#표시-단계와-task-단계). Both the project list/detail and the run
-// detail load their facts with loadRunStages (one statement, so one consistent
+// detail load their facts with the same SELECT (one statement, so one consistent
 // read per call) and compute them with progress.Compute.
 
 // RunStages is the stage view of one run plus the facts it was computed from.
@@ -43,7 +43,7 @@ const lifecycleTypes = `('attempt.leased','run.retried','run.status','snapshot.f
 // run after the latest lease or retry: the controller failed or cancelled it
 // while it waited in the queue (actor_revoked, snapshot_unavailable,
 // profile_replaced), and that is why it ended.
-const runStagesSQL = `SELECT x.id::text,x.status,x.snapshot_id IS NOT NULL,x.created_at,
+const stageSelect = `SELECT x.id::text,x.status,x.snapshot_id IS NOT NULL,x.created_at,
 	(SELECT e.created_at FROM events e WHERE e.run_id=x.id AND e.sequence=x.event_sequence),
 	(SELECT max(l.created_at) FROM events l WHERE l.run_id=x.id AND l.type='attempt.leased'),
 	cur.leased_at,cur.snapshot_at,cur.running_at,cur.running_seq,cur.finalizing_at,
@@ -61,8 +61,9 @@ const runStagesSQL = `SELECT x.id::text,x.status,x.snapshot_id IS NOT NULL,x.cre
 	COALESCE((SELECT json_agg(json_build_object('task_id',w.payload->>'task_id','record_status',w.payload->>'record_status','number',w.payload->'number','total',w.payload->'total') ORDER BY w.sequence)
 		FROM events w WHERE x.request->>'profile'='stages' AND w.run_id=x.id AND w.sequence>COALESCE(bound.seq,0)
 		AND (w.type='task.progress' OR w.type='task.status' AND w.payload ? 'record_status')),'[]'::json),
-	statement_timestamp()
-	FROM runs x
+	statement_timestamp()`
+
+const stageFrom = ` FROM runs x
 	LEFT JOIN LATERAL (SELECT max(b.sequence) AS seq FROM events b
 		WHERE b.run_id=x.id AND b.type IN ` + lifecycleTypes + ` AND b.type IN ('attempt.leased','run.retried')) bound ON true
 	LEFT JOIN LATERAL (SELECT
@@ -71,8 +72,9 @@ const runStagesSQL = `SELECT x.id::text,x.status,x.snapshot_id IS NOT NULL,x.cre
 		min(c.created_at) FILTER (WHERE c.type='run.status' AND c.payload->>'status'='running') AS running_at,
 		min(c.sequence) FILTER (WHERE c.type='run.status' AND c.payload->>'status'='running') AS running_seq,
 		min(c.created_at) FILTER (WHERE c.type='run.status' AND c.payload->>'status'='finalizing') AS finalizing_at
-		FROM events c WHERE c.run_id=x.id AND c.type IN ` + lifecycleTypes + ` AND c.sequence>=COALESCE(bound.seq,0)) cur ON true
-	WHERE x.id=ANY($1::uuid[])`
+		FROM events c WHERE c.run_id=x.id AND c.type IN ` + lifecycleTypes + ` AND c.sequence>=COALESCE(bound.seq,0)) cur ON true`
+
+const runStagesSQL = stageSelect + stageFrom + ` WHERE x.id=ANY($1::uuid[])`
 
 type stageTaskRow struct {
 	ID         string     `json:"id"`
@@ -123,48 +125,69 @@ func loadRunStages(ctx context.Context, tx pgx.Tx, ids []string) (map[string]Run
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var (
-			id                           string
-			in                           progress.Run
-			rs                           RunStages
-			lastEvent, lastLease, report *time.Time
-			attemptReason, queueReason   *string
-			reject                       *string
-			tasks, words                 []byte
-		)
-		if err := rows.Scan(&id, &rs.Status, &in.SnapshotFixed, &rs.RequestedAt, &lastEvent, &lastLease,
-			&in.LeasedAt, &in.SnapshotAt, &in.RunningAt, &in.RunningSeq, &in.FinalizingAt, &report, &attemptReason, &queueReason, &reject, &tasks, &in.Staged, &words, &rs.CheckedAt); err != nil {
+		f, err := readStageFacts(rows)
+		if err != nil {
 			return nil, err
 		}
-		var stored []stageTaskRow
-		if err := json.Unmarshal(tasks, &stored); err != nil {
-			return nil, err
-		}
-		var told []stageWordRow
-		if err := json.Unmarshal(words, &told); err != nil {
-			return nil, err
-		}
-		records, talks := map[string]string{}, map[string]*progress.Conversation{}
-		for _, w := range told {
-			if w.RecordStatus != nil {
-				records[w.TaskID] = *w.RecordStatus
-			} else {
-				talks[w.TaskID] = &progress.Conversation{Number: w.Number, Total: w.Total}
-			}
-		}
-		in.Status = rs.Status
-		in.LeasedAt, in.SnapshotAt, in.RunningAt, in.FinalizingAt, in.ReportAt = utc(in.LeasedAt), utc(in.SnapshotAt), utc(in.RunningAt), utc(in.FinalizingAt), utc(report)
-		in.AttemptReason, in.QueueReason, in.ReportRejection = deref(attemptReason), deref(queueReason), deref(reject)
-		for _, t := range stored {
-			in.Tasks = append(in.Tasks, progress.Task{Stage: domain.Stage(deref(t.Stage)), Status: domain.TaskStatus(t.Status), Reason: deref(t.Reason),
-				StartedAt: utc(t.StartedAt), FinishedAt: utc(t.FinishedAt), Weight: t.Weight, CreatedSeq: t.CreatedSeq, CreatedAt: utc(t.CreatedAt),
-				RecordStatus: records[t.ID], Conversation: talks[t.ID]})
-		}
-		rs.View = progress.Compute(in)
-		rs.RequestedAt, rs.LastEventAt, rs.LastLeaseAt, rs.CheckedAt = rs.RequestedAt.UTC(), utc(lastEvent), utc(lastLease), rs.CheckedAt.UTC()
-		out[id] = rs
+		out[f.id] = f.stages
 	}
 	return out, rows.Err()
+}
+
+type stageFacts struct {
+	id               string
+	stages           RunStages
+	completed, total int64
+}
+
+// The run view adds its own columns after stageSelect. Counts and progress
+// are derived from the very same task rows even when a worker is active.
+func readStageFacts(row pgx.Row, more ...any) (stageFacts, error) {
+	var (
+		id                           string
+		in                           progress.Run
+		rs                           RunStages
+		lastEvent, lastLease, report *time.Time
+		attemptReason, queueReason   *string
+		reject                       *string
+		tasks, words                 []byte
+	)
+	if err := row.Scan(append([]any{&id, &rs.Status, &in.SnapshotFixed, &rs.RequestedAt, &lastEvent, &lastLease,
+		&in.LeasedAt, &in.SnapshotAt, &in.RunningAt, &in.RunningSeq, &in.FinalizingAt, &report, &attemptReason, &queueReason, &reject, &tasks, &in.Staged, &words, &rs.CheckedAt}, more...)...); err != nil {
+		return stageFacts{}, err
+	}
+	var stored []stageTaskRow
+	if err := json.Unmarshal(tasks, &stored); err != nil {
+		return stageFacts{}, err
+	}
+	var told []stageWordRow
+	if err := json.Unmarshal(words, &told); err != nil {
+		return stageFacts{}, err
+	}
+	records, talks := make(map[string]string), make(map[string]*progress.Conversation)
+	for _, w := range told {
+		if w.RecordStatus != nil {
+			records[w.TaskID] = *w.RecordStatus
+		} else {
+			talks[w.TaskID] = &progress.Conversation{Number: w.Number, Total: w.Total}
+		}
+	}
+	in.Status = rs.Status
+	in.LeasedAt, in.SnapshotAt, in.RunningAt, in.FinalizingAt, in.ReportAt = utc(in.LeasedAt), utc(in.SnapshotAt), utc(in.RunningAt), utc(in.FinalizingAt), utc(report)
+	in.AttemptReason, in.QueueReason, in.ReportRejection = deref(attemptReason), deref(queueReason), deref(reject)
+	var completed int64
+	in.Tasks = make([]progress.Task, 0, len(stored))
+	for _, t := range stored {
+		if domain.TaskStatus(t.Status).Terminal() {
+			completed++
+		}
+		in.Tasks = append(in.Tasks, progress.Task{Stage: domain.Stage(deref(t.Stage)), Status: domain.TaskStatus(t.Status), Reason: deref(t.Reason),
+			StartedAt: utc(t.StartedAt), FinishedAt: utc(t.FinishedAt), Weight: t.Weight, CreatedSeq: t.CreatedSeq, CreatedAt: utc(t.CreatedAt),
+			RecordStatus: records[t.ID], Conversation: talks[t.ID]})
+	}
+	rs.View = progress.Compute(in)
+	rs.RequestedAt, rs.LastEventAt, rs.LastLeaseAt, rs.CheckedAt = rs.RequestedAt.UTC(), utc(lastEvent), utc(lastLease), rs.CheckedAt.UTC()
+	return stageFacts{id: id, stages: rs, completed: completed, total: int64(len(stored))}, nil
 }
 
 // Activity is a project's progress summary (docs/ARCHITECTURE.md#대표-실행-선택). Run is nil when the

@@ -98,4 +98,20 @@ func TestMeasureTrace(t *testing.T) {
 		t.Fatal(err)
 	}
 	show("active", now)
+	if c.queries > 7 {
+		t.Fatalf("active run as owner used %d commands", c.queries)
+	}
+	member := e.newUser()
+	if err := e.s.SetMember(e.ctx, e.user, e.project.ID, member, domain.RoleViewer); err != nil {
+		t.Fatal(err)
+	}
+	*c = countTrace{}
+	now = time.Now()
+	if _, err := e.s.GetRunView(e.ctx, member, lease.Lease.RunID); err != nil {
+		t.Fatal(err)
+	}
+	show("member", now)
+	if c.queries > 7 {
+		t.Fatalf("active run as member used %d commands", c.queries)
+	}
 }

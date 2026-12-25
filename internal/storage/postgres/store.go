@@ -16,6 +16,11 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 )
 
+// MaxPoolConnections limits concurrent database sessions per store. The
+// pool opens them on demand and leaves room for short status reads while
+// several clients submit runs.
+const MaxPoolConnections = 12
+
 // Store is the PostgreSQL persistence. iterations is the password
 // derivation cost and kdf bounds concurrent derivations on this process's
 // CPUs (process configuration, not shared state: each controller limits its
@@ -100,7 +105,7 @@ func connectionConfig(dsn string) (*pgxpool.Config, error) {
 	if err != nil {
 		return nil, domain.ErrInvalid
 	}
-	config.MaxConns = 4
+	config.MaxConns = MaxPoolConnections
 	config.ConnConfig.RuntimeParams = map[string]string{"application_name": "codeye", "timezone": "UTC", "search_path": "public", "lock_timeout": "5000", "statement_timeout": "15000"}
 	return config, nil
 }
