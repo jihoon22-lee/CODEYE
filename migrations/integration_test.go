@@ -145,6 +145,21 @@ func execState(t *testing.T, ctx context.Context, c *pgx.Conn, code, sql string,
 	expectState(t, err, code)
 }
 
+// ON DELETE RESTRICT has its own SQLSTATE starting with PostgreSQL 18.
+// Inserting a missing reference must still fail with 23503 on every server.
+func execRestrictedDelete(t *testing.T, ctx context.Context, c *pgx.Conn, sql string, args ...any) {
+	t.Helper()
+	var version int
+	if err := c.QueryRow(ctx, "SELECT current_setting('server_version_num')::int").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	code := "23503"
+	if version >= 180000 {
+		code = "23001"
+	}
+	execState(t, ctx, c, code, sql, args...)
+}
+
 var coreTables = []string{
 	"users", "projects", "project_members", "project_revisions", "snapshots", "runs",
 	"attempts", "events", "tasks", "task_executions", "artifacts", "evidence",
@@ -527,7 +542,7 @@ func TestSchemaProjectsAndRevisions(t *testing.T) {
 	execState(t, ctx, c, "23514", "INSERT INTO project_revisions (project_id, revision, config, config_digest) VALUES ($1, 3, '{}', 'sha256:abc')", f.projA)
 	execState(t, ctx, c, "23514", "INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, 'owner')", f.projA, f.other)
 	mustExec(t, ctx, c, "INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, 'viewer')", f.projA, f.other)
-	execState(t, ctx, c, "23503", "DELETE FROM users WHERE id = $1", f.other)
+	execRestrictedDelete(t, ctx, c, "DELETE FROM users WHERE id = $1", f.other)
 }
 
 func TestSchemaRunsFixedInputs(t *testing.T) {
@@ -572,7 +587,7 @@ func TestSchemaRunsFixedInputs(t *testing.T) {
 	mustExec(t, ctx, c, "UPDATE runs SET status = 'completed', version = 2 WHERE id = $1", f.runB)
 	execState(t, ctx, c, SQLStateIllegalTransition, "UPDATE runs SET status = 'queued', version = 3 WHERE id = $1", f.runB)
 	// 근거가 있는 run은 삭제할 수 없고 cascade도 없다.
-	execState(t, ctx, c, "23503", "DELETE FROM runs WHERE id = $1", f.runA)
+	execRestrictedDelete(t, ctx, c, "DELETE FROM runs WHERE id = $1", f.runA)
 }
 
 func TestSchemaAttemptOwnership(t *testing.T) {
@@ -760,9 +775,9 @@ func TestSchemaEvidenceScope(t *testing.T) {
 
 	execState(t, ctx, c, SQLStateImmutable, "UPDATE evidence SET path = 'other.c' WHERE kind = 'code'")
 	// 근거가 참조하는 부모는 삭제되지 않는다(no cascade).
-	execState(t, ctx, c, "23503", "DELETE FROM artifacts WHERE id = $1", f.artifactA)
-	execState(t, ctx, c, "23503", "DELETE FROM tasks WHERE id = $1", f.taskA)
-	execState(t, ctx, c, "23503", "DELETE FROM attempts WHERE id = $1", f.attemptA)
+	execRestrictedDelete(t, ctx, c, "DELETE FROM artifacts WHERE id = $1", f.artifactA)
+	execRestrictedDelete(t, ctx, c, "DELETE FROM tasks WHERE id = $1", f.taskA)
+	execRestrictedDelete(t, ctx, c, "DELETE FROM attempts WHERE id = $1", f.attemptA)
 	var n int
 	if err := c.QueryRow(ctx, "SELECT count(*) FROM evidence").Scan(&n); err != nil || n != 3 {
 		t.Fatalf("evidence rows = %d, %v; want 3", n, err)
@@ -878,7 +893,7 @@ func TestSchema0002GuardsAndUpgradeFromInitialSchema(t *testing.T) {
 	execState(t, ctx, c, SQLStateImmutable, "UPDATE source_roots SET path = '/etc' WHERE id = $1", root)
 	execState(t, ctx, c, "23505", "INSERT INTO source_roots (id, label, path) VALUES ($1, 'work', '/srv/other')", newID())
 	mustExec(t, ctx, c, "INSERT INTO source_root_grants (source_root_id, user_id) VALUES ($1, $2)", root, user)
-	execState(t, ctx, c, "23503", "DELETE FROM source_roots WHERE id = $1", root)
+	execRestrictedDelete(t, ctx, c, "DELETE FROM source_roots WHERE id = $1", root)
 	prov := newID()
 	mustExec(t, ctx, c, "INSERT INTO providers (id, kind, host) VALUES ($1, 'ghes', 'ghe.example')", prov)
 	execState(t, ctx, c, SQLStateImmutable, "UPDATE providers SET host = 'evil.example' WHERE id = $1", prov)

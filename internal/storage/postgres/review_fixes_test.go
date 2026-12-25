@@ -19,6 +19,7 @@ func TestClassifyDataExceptionsAreInvalid(t *testing.T) {
 		"22P05": domain.ErrInvalid,     // untranslatable character (jsonb \u0000)
 		"22021": domain.ErrInvalid,     // bad encoding
 		"23503": domain.ErrInvalid,     // foreign key
+		"23001": domain.ErrInvalid,     // RESTRICT
 		"23505": domain.ErrConflict,    // unique
 		"CY004": domain.ErrConflict,    // guard trigger
 		"08006": domain.ErrUnavailable, // connection failure
@@ -29,6 +30,18 @@ func TestClassifyDataExceptionsAreInvalid(t *testing.T) {
 		got := classify(&pgconn.PgError{Code: code, Message: "secret detail"})
 		if got != want {
 			t.Errorf("%s -> %v, want %v", code, got, want)
+		}
+	}
+}
+
+func TestDeletionRestartRequiresReferenceViolation(t *testing.T) {
+	for code, restart := range map[string]bool{
+		"23503": true, "23001": true, "23000": false, "23505": false, "23514": false, "08006": false,
+	} {
+		err := &pgconn.PgError{Code: code, ConstraintName: "late_row"}
+		got := foreignKeyViolation(errors.Join(errors.New("delete"), err))
+		if restart && got != err || !restart && got != nil {
+			t.Errorf("wrong deletion restart for SQLSTATE %s", code)
 		}
 	}
 }
