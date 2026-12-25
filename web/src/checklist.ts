@@ -115,6 +115,42 @@ export function draftOf(c: ProjectChecklist): Draft {
   };
 }
 
+// The server keeps the submitted item order and assigns IDs to additions.
+// Use that order only to pair new IDs. All subsequent changes follow stable
+// keys, even if rows were added, removed or restored while the PUT ran.
+export function afterSave(stored: ProjectChecklist, sent: Draft, current: Draft): Draft {
+  const next = draftOf(stored);
+  const submitted = sent.items.filter(x => !x.out);
+  const old = new Map(sent.items.map(x => [x.saved?.id ?? x.key, x]));
+  const now = new Map(current.items.map(x => [x.key, x]));
+  next.items = next.items.map((base, i) => {
+    const before = old.get(base.key) ?? submitted[i];
+    if (!before) return base;
+    const item = now.get(before.key);
+    // A newly added item may already have been removed on screen. It now
+    // has a server ID, so it needs an explicit removal in the next save.
+    if (!item) return { ...base, out: true, reason: '' };
+    const merged = { ...base, key: item.key };
+    for (const field of ['name', 'how', 'kind', 'reason'] as const) {
+      if (item[field] !== before[field]) merged[field] = item[field];
+    }
+    if (item.out !== before.out) merged.out = item.out;
+    return merged;
+  });
+  const sentKeys = new Set(sent.items.map(x => x.key));
+  next.items.push(...current.items.filter(x => !sentKeys.has(x.key)));
+  const byComponent = new Map(current.recipes.map(x => [x.saved.component_id, x]));
+  const sentRecipes = new Map(sent.recipes.map(x => [x.saved.component_id, x]));
+  for (const r of next.recipes) {
+    const before = sentRecipes.get(r.saved.component_id);
+    const latest = byComponent.get(r.saved.component_id);
+    if (before && latest) for (const field of [...COMMANDS, ...NAME_LISTS]) {
+      if (before.text[field] !== latest.text[field]) r.text[field] = latest.text[field];
+    }
+  }
+  return next;
+}
+
 export const wasRemoved = (x: DraftItem): boolean => x.saved !== null && 'removed_by' in x.saved;
 
 // The whole list as it is sent. A list of names nobody touched goes back as it came.

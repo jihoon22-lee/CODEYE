@@ -42,6 +42,19 @@ for (const width of [390, 1440]) {
       expect(await sideways(page)).toBeLessThanOrEqual(0);
     });
 
+    test('invalid branch input stays editable with a separate error line', async ({ page }) => {
+      await open(page, '#/projects');
+      const input = page.locator('#start-target');
+      await input.fill('github.com/example/sample/tree/%');
+      await page.locator('#start-submit').click();
+      const error = page.locator('.quick-form .field [role=alert]');
+      await expect(error).toBeVisible();
+      const help = (await page.locator('.quick-form > .field > small.small').boundingBox())!;
+      expect(await top(error)).toBeGreaterThanOrEqual(help.y + help.height);
+      await input.fill('github.com/example/sample/tree/topic');
+      await expect(error).toHaveCount(0);
+    });
+
     test('a running run shows its failed and partial stages with their reasons', async ({ page }) => {
       await open(page, '#/projects/p1/runs/run-live');
       await expect(page.getByRole('heading', { name: '현재 실행', exact: true })).toBeVisible();

@@ -399,7 +399,7 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
         compareHref={(runId, baseline) => router.href({ view: 'run', projectId: project.id, runId, baseline, comparison: true })} />
     </Suspense>}
     {tab === 'checklist' && <Suspense fallback={<Skeleton label={t.projects.loading} shape="block" />}>
-      <ProjectChecklist api={api} project={project} runHref={runId => router.href({ view: 'run', projectId: project.id, runId, baseline: null })} onForbidden={onRunChange} />
+      <ProjectChecklist key={project.id} api={api} project={project} runHref={runId => router.href({ view: 'run', projectId: project.id, runId, baseline: null })} onForbidden={onRunChange} />
     </Suspense>}
     {tab === 'members' && <MembersPanel api={api} project={project} me={userId} onAccessChange={onRunChange} />}
     {tab === 'audit' && <ProjectAudit api={api} projectId={project.id} onForbidden={onRunChange} />}

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
 
 // withStdin replaces the password input with a pipe carrying text.
@@ -200,5 +202,35 @@ func TestUserAccountCommands(t *testing.T) {
 	var leaked int
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM audit_events WHERE detail::text LIKE '%passphrase%'").Scan(&leaked); err != nil || leaked != 0 {
 		t.Fatal("password in audit detail")
+	}
+}
+
+func TestUserPasswordReopensStoreAfterReading(t *testing.T) {
+	isolatedStore(t)
+	_, out, _ := cli(t, "user", "create")
+	id := idOf(t, out)
+	original := openStore
+	defer func() { openStore = original }()
+	opened := 0
+	openStore = func(ctx context.Context) (*postgres.Store, error) {
+		opened++
+		return original(ctx)
+	}
+	for _, extra := range [][]string{{"--email", "new@example.test"}, nil} {
+		opened = 0
+		withStdin(t, "long test passphrase only\n")
+		if code, _, detail := cli(t, append([]string{"user", "passwd", "--id", id}, extra...)...); code != 0 || opened != 2 {
+			t.Fatalf("exit %d, opened %d times: %s", code, opened, detail)
+		}
+	}
+}
+
+func TestInvalidCommandChoicesExplainUsage(t *testing.T) {
+	cfg, _ := toolsConfig(t, "{}")
+	for _, args := range [][]string{{"tools", "--json", "--checklist"}, {"backup", "--config", cfg, "--format", "bad"}, {"cleanup", "--format", "bad"}} {
+		code, _, detail := cli(t, args...)
+		if code != 2 || !strings.Contains(detail, "--") {
+			t.Fatalf("%s: exit %d, %q", args[0], code, detail)
+		}
 	}
 }

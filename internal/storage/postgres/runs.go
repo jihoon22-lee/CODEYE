@@ -140,6 +140,42 @@ func (s *Store) EnqueuePullRequest(ctx context.Context, actor, project, key stri
 	})
 }
 
+// ReplayRun checks a manual request before the caller contacts a provider.
+// An empty run means the request has not been recorded yet. Enqueue checks
+// again under the project lock after the provider returns.
+func (s *Store) ReplayRun(ctx context.Context, actor, project, key string, body json.RawMessage) (Run, error) {
+	if !validIDs(actor, project) || strings.TrimSpace(key) == "" || len(key) > 200 {
+		return Run{}, domain.ErrInvalid
+	}
+	canonical, err := domain.CanonicalJSON(body)
+	if err != nil {
+		return Run{}, domain.ErrInvalid
+	}
+	digest := domain.Digest(canonical)
+	return transaction(ctx, s, func(tx pgx.Tx) (Run, error) {
+		if err := requireProject(ctx, tx, actor, project, false, true); err != nil {
+			return Run{}, err
+		}
+		return replayRun(ctx, tx, actor, project, key, digest)
+	})
+}
+
+func replayRun(ctx context.Context, tx pgx.Tx, actor, project, key, digest string) (Run, error) {
+	var existing, stored string
+	err := tx.QueryRow(ctx, "SELECT id::text,request_digest FROM runs WHERE project_id=$1 AND actor_id=$2 AND idempotency_key=$3", project, actor, key).Scan(&existing, &stored)
+	if err == nil {
+		// A repeated request returns the run it made, even after archiving.
+		if stored != digest {
+			return Run{}, domain.ErrConflict
+		}
+		return lockRun(ctx, tx, existing)
+	}
+	if err == pgx.ErrNoRows {
+		return Run{}, nil
+	}
+	return Run{}, err
+}
+
 // RunOrigin is the non-manual trigger of a run.
 type RunOrigin struct {
 	ScheduleID   string
@@ -167,17 +203,8 @@ func enqueueTx(ctx context.Context, tx pgx.Tx, actor, project, key string, canon
 			return Run{}, domain.ErrForbidden
 		}
 	}
-	var existing, stored string
-	err := tx.QueryRow(ctx, "SELECT id::text,request_digest FROM runs WHERE project_id=$1 AND actor_id=$2 AND idempotency_key=$3", project, actor, key).Scan(&existing, &stored)
-	if err == nil {
-		// A repeated request returns the run it made, even after archiving.
-		if stored != digest {
-			return Run{}, domain.ErrConflict
-		}
-		return lockRun(ctx, tx, existing)
-	}
-	if err != pgx.ErrNoRows {
-		return Run{}, err
+	if existing, err := replayRun(ctx, tx, actor, project, key, digest); err != nil || existing.ID != "" {
+		return existing, err
 	}
 	if err := requireUnarchived(ctx, tx, project); err != nil {
 		return Run{}, err
@@ -190,6 +217,7 @@ func enqueueTx(ctx context.Context, tx pgx.Tx, actor, project, key string, canon
 	if json.Unmarshal(canonical, &named) != nil || (named.PullRequest != nil) != (pin != nil) {
 		return Run{}, domain.ErrInvalid
 	}
+	var err error
 	var source domain.Source
 	var analysis []byte
 	var gitHost string

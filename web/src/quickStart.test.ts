@@ -24,6 +24,13 @@ const SEPARATE: Setup = { ...SETUP, model: null, tools: null };
 const PROVIDERS = [{ id: 'gh', kind: 'github', host: 'github.com' }];
 
 describe('the one field', () => {
+  it('keeps invalid branch escapes in the field for correction', () => {
+    for (const escape of ['%', '%zz', '%E0%A4']) {
+      expect(parseTarget('github.com/o/r/tree/' + escape)).toEqual({ target: null, error: t.quick.validation.notRepository });
+    }
+    expect(parseTarget('github.com/o/r/tree/topic%2Ffix').target).toMatchObject({ branch: 'topic/fix' });
+  });
+
   it('reads an absolute path as a folder and anything else as a repository address', () => {
     expect(parseTarget(' /home/me/app ').target).toEqual({ kind: 'local', path: '/home/me/app' });
     expect(parseTarget('C:\\src\\app').target).toEqual({ kind: 'local', path: 'C:\\src\\app' });

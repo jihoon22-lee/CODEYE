@@ -25,7 +25,11 @@ func cmdBackup(ctx context.Context, args []string, out, stderr io.Writer) int {
 		fs.StringVar(&output, "output", "", "")
 		fs.StringVar(&format, "format", "text", "")
 	})
-	if !ok || (format != "text" && format != "json") {
+	if !ok {
+		return 2
+	}
+	if format != "text" && format != "json" {
+		fmt.Fprintln(stderr, "--format must be text or json")
 		return 2
 	}
 	if output == "" {

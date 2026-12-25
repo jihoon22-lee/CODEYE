@@ -108,7 +108,11 @@ func cleanupCommand(ctx context.Context, args []string, out, stderr io.Writer) i
 		fs.StringVar(&age, "older-than", "30d", "")
 		fs.StringVar(&format, "format", "text", "")
 		fs.BoolVar(&apply, "apply", false, "")
-	}) || (format != "text" && format != "json") {
+	}) {
+		return 2
+	}
+	if format != "text" && format != "json" {
+		fmt.Fprintln(stderr, "--format must be text or json")
 		return 2
 	}
 	if closeAttempt != "" {

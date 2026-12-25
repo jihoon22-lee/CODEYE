@@ -117,6 +117,7 @@ type Store interface {
 	LoadTrendWindow(ctx context.Context, actor, project string, limit int) (postgres.TrendWindow, error)
 	LoadTrendSide(ctx context.Context, actor, project, run string, revision int) (postgres.ComparisonSide, error)
 	Enqueue(ctx context.Context, actor, project, key string, body json.RawMessage) (postgres.Run, error)
+	ReplayRun(ctx context.Context, actor, project, key string, body json.RawMessage) (postgres.Run, error)
 	EnqueuePullRequest(ctx context.Context, actor, project, key string, body json.RawMessage, pin domain.PullRequest) (postgres.Run, error)
 	StoreWebhookDelivery(ctx context.Context, d postgres.WebhookDelivery) error
 	ClaimWebhookDelivery(ctx context.Context) (postgres.WebhookDelivery, error)

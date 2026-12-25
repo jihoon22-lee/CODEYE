@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import example from '../../examples/project-checklist.json';
 import { createApi, type Project } from './api';
+import { afterSave, draftOf, editOf, parseChecklist } from './checklist';
 import { formatInstant } from './format';
 import { analysisKo } from './locales/analysis-ko';
 import { checklistKo as c } from './locales/checklist-ko';
@@ -116,6 +117,43 @@ describe('the project checklist', () => {
     expect(await item('로그인')).toBeTruthy();
     expect(screen.getByText('minji', { exact: false })).toBeTruthy();
     expect(screen.queryByRole('button', { name: c.save })).toBeNull();
+  });
+
+  it('keeps edits made during a save and uses the acknowledged revision next', async () => {
+    let reply!: (response: Response) => void;
+    const waiting = new Promise<Response>(resolve => { reply = resolve; });
+    const { puts } = open(call => call.method === 'PUT' ? waiting : json(200, saved));
+    const signIn = await item('로그인');
+    fireEvent.click(button(signIn, c.edit('로그인')));
+    type(c.name, '먼저 보낸 이름', signIn);
+    save();
+    type(c.name, '마지막 이름', signIn);
+    const web = await screen.findByRole('group', { name: 'web' });
+    fireEvent.click(button(web, c.edit('web')));
+    type(c.fields.start, 'npm run local', web);
+    reply(json(200, { ...saved, revision: 5, items: saved.items.map((x, i) => i ? x : { ...x, name: '먼저 보낸 이름' }) }));
+    await screen.findByRole('button', { name: c.save });
+    expect(screen.getByDisplayValue('마지막 이름')).toBeTruthy();
+    expect(screen.queryByText(c.saved)).toBeNull();
+    save();
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect(puts()[1]!.body).toMatchObject({ revision: 5,
+      items: expect.arrayContaining([expect.objectContaining({ name: '마지막 이름' })]),
+      recipes: [expect.objectContaining({ start: 'npm run local' })] });
+  });
+
+  it('pairs server-assigned IDs to additions even when a row disappeared during a save', () => {
+    const fresh = (key: string) => ({ key, saved: null, kind: 'feature', name: key, how: '확인', out: false, reason: '' });
+    const sent = { items: [fresh('new 1'), fresh('new 2')], recipes: [] };
+    const current = { items: [{ ...fresh('new 2'), name: '고친 이름' }, fresh('new 3')], recipes: [] };
+    const stored = parseChecklist({ ...saved, revision: 5, removed: [], recipes: [],
+      items: sent.items.map((x, i) => ({ ...saved.items[0], id: 'added-' + i, name: x.name, how_to_check: x.how })) });
+    const edit = editOf(stored.revision, afterSave(stored, sent, current));
+    expect(edit.removed).toEqual([{ id: 'added-0', reason: '' }]);
+    expect(edit.items).toEqual([
+      { id: 'added-1', kind: 'feature', name: '고친 이름', how_to_check: '확인' },
+      { kind: 'feature', name: 'new 3', how_to_check: '확인' },
+    ]);
   });
 
   it('goes back to what was read, and a change undone by hand is no change', async () => {

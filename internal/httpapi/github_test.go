@@ -109,7 +109,21 @@ func TestPullRequestRunsOverHTTP(t *testing.T) {
 	p := project(u, prov.ID, "https://github.com/acme/widget")
 	run(u, p, runBody(map[string]any{"number": 7}), 422, "PULL_REQUEST_NOT_FOUND")
 	writeGitHubCredential(t, state, github.Host, testGitHubToken, "octo")
-	r := run(u, p, runBody(map[string]any{"number": 7}), 202, "")
+	// A retry survives a provider outage. A conflicting body is rejected
+	// without looking up the new number.
+	path := "/api/v1/projects/" + p + "/runs"
+	repeated := opts{cookie: u.cookie, csrf: u.csrf, idem: domain.NewID()}
+	body := runBody(map[string]any{"number": 7})
+	r := e.do("POST", path, body, repeated).want(t, 202, "")
+	before := len(fake.Requests())
+	fake.FailPrefix = "/"
+	fake.FailStatus = http.StatusServiceUnavailable
+	replay := e.do("POST", path, body, repeated).want(t, 202, "")
+	e.do("POST", path, runBody(map[string]any{"number": 8}), repeated).want(t, 409, "IDEMPOTENCY_CONFLICT")
+	fake.FailPrefix = ""
+	if r.body["id"] != replay.body["id"] || len(fake.Requests()) != before {
+		t.Fatal("replay contacted GitHub or returned another run")
+	}
 	v := e.do("GET", "/api/v1/runs/"+r.body["id"].(string), nil, u.o()).want(t, 200, "")
 	pr := v.body["pull_request"].(map[string]any)
 	c := pr["comment"].(map[string]any)
