@@ -1,25 +1,18 @@
 import { expect, test } from '@playwright/test';
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { checkEntry } from './entry';
 import { openStubbed } from './screenStubs';
 
 // Record every entry script, including dependencies split into separate chunks.
 test('project entry and checklist editing costs', async ({ browser }) => {
   test.setTimeout(80_000);
   const entry = await browser.newPage();
-  const scripts = new Set<string>();
-  entry.on('response', r => {
-    const path = new URL(r.url()).pathname;
-    if (path.startsWith('/assets/') && path.endsWith('.js')) scripts.add(path);
-  });
+  const chunks = checkEntry(entry);
   await openStubbed(entry, '#/projects');
   await expect(entry.locator('#start-target')).toBeVisible();
   await entry.evaluate(() => document.fonts.ready);
   await entry.close();
-  expect(scripts.size).toBeGreaterThan(0);
-  for (const path of scripts) {
-    const file = new URL('../dist' + path, import.meta.url);
-    console.log('MEASURE ' + JSON.stringify({ file: path, bytes: statSync(file).size, gzip: statSync(new URL(file.href + '.gz')).size }));
-  }
+  for (const chunk of chunks()) console.log('MEASURE ' + JSON.stringify(chunk));
 
   // Repeat in reverse order. Wait for the next frame outside the measured
   // interval. This measures the synchronous update and layout, not paint.
@@ -35,6 +28,7 @@ test('project entry and checklist editing costs', async ({ browser }) => {
     await page.route('**/projects/p1/checklist', r => r.fulfill({ json: data }));
     await page.evaluate(() => { location.hash = '#/projects/p1/checklist'; });
     await page.getByRole('button', { name: '항목0 고치기', exact: true }).click();
+    if (removed > 0) await expect(page.getByText('제거0', { exact: true })).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
     const times = await page.getByLabel('이름', { exact: true }).first().evaluate(async (el: HTMLInputElement) => {
       const rows = [];

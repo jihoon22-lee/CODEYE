@@ -1,9 +1,10 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { AnalysisReport, Finding } from '../analysisReport';
 import type { Api } from '../api';
+import type { FindingStatus } from '../comparison';
 import { label } from '../format';
 import { analysisKo as t } from '../locales/analysis-ko';
-import type { AnalysisCommand, ProblemPlace, ResultItem, StageID, StagedAnalysis } from './model';
+import type { AnalysisCommand, ChecklistItem, DocPromise, ProblemPlace, ResultItem, StageID, StagedAnalysis } from './model';
 
 // What the parts of one staged report share: its data by ID, how to read a saved file and how to
 // move to another part of the screen.
@@ -13,6 +14,10 @@ export type AnalysisView = {
   api?: Api;
   findings: Map<string, Finding>;
   commands: Map<string, AnalysisCommand>;
+  checklist: ReadonlyMap<string, ChecklistItem>;
+  promises: ReadonlyMap<string, DocPromise>;
+  promiseByFinding: ReadonlyMap<string, DocPromise>;
+  statuses: ReadonlyMap<string, FindingStatus>;
   placeOf: (findingID: string) => ProblemPlace | null;
   openFinding: (findingID: string) => void;
   openItem: (item: ResultItem) => void;

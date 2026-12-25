@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import example from '../../examples/project-checklist.json';
 import { createApi, type Project } from './api';
-import { afterSave, draftOf, editOf, parseChecklist } from './checklist';
+import { afterSave, changed, draftOf, editOf, parseChecklist } from './checklist';
 import { formatInstant } from './format';
 import { analysisKo } from './locales/analysis-ko';
 import { checklistKo as c } from './locales/checklist-ko';
@@ -52,7 +52,63 @@ describe('the project checklist', () => {
       ...['feature', 'screen', 'command'].map(kind => c.group(k.kinds[kind]!, 1)), c.recipes]);
     expect(screen.getByText(c.savedBy(formatInstant(saved.created_at), 'dana'), { exact: false })).toBeTruthy();
     expect(screen.getByRole('link', { name: c.lastAnalysis }).getAttribute('href')).toBe(`#/r/${saved.last_analysis.run_id}`);
+    expect(screen.queryByText('팩스 알림')).toBeNull();
+    fireEvent.click(screen.getByText(c.removed(saved.removed.length)));
     expect(within(await item('팩스 알림')).getByText(c.removedBecause('더 쓰지 않는 기능'))).toBeTruthy();
+  });
+
+  it('retains the restored item and its edits when removed rows are unmounted', async () => {
+    open();
+    const toggle = await screen.findByText(c.removed(saved.removed.length));
+    fireEvent.click(toggle);
+    const fax = await item('팩스 알림');
+    fireEvent.click(button(fax, c.restore('팩스 알림')));
+    fireEvent.click(button(fax, c.edit('팩스 알림')));
+    type(c.name, '새 알림', fax);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(fax.isConnected).toBe(false));
+    expect(screen.getByText(c.unsaved)).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(within(await item('팩스 알림')).getByDisplayValue('새 알림')).toBeTruthy();
+  });
+
+  it('detects precisely the edits the normalized request would send', () => {
+    const c = parseChecklist(saved);
+    const d = draftOf(c);
+    const original = JSON.stringify(editOf(c.revision, d));
+    function check() {
+      expect(changed(c, d)).toBe(JSON.stringify(editOf(c.revision, d)) !== original);
+    }
+    check();
+    const r = d.recipes[0]!;
+    r.text.settings = '  DATABASE_URL  \n \n PORT\n';
+    check();
+    expect(changed(c, d)).toBe(false);
+    r.text.test += ' ';
+    check();
+    r.text.test = r.saved.test;
+    const removed = d.items.at(-1)!;
+    removed.name += '!';
+    check();
+    removed.reason += '!';
+    check();
+    removed.reason = removed.reason.slice(0, -1);
+    removed.out = false;
+    check();
+    removed.out = true;
+    d.items[0]!.out = true;
+    check();
+    d.items[0]!.out = false;
+    d.items.reverse();
+    check();
+    d.items.reverse();
+    d.items.push({ ...d.items[0]!, saved: null, key: 'new', out: true });
+    check();
+    d.items.at(-1)!.out = false;
+    check();
+    d.items.pop();
+    d.recipes.pop();
+    check();
   });
 
   it('shows how a part is run and why an analysis changed it', async () => {
@@ -82,6 +138,7 @@ describe('the project checklist', () => {
 
     fireEvent.click(button(await item('밤마다 내보내기'), c.remove('밤마다 내보내기')));
     type(c.reason, '다른 저장소로 옮겼다', await item('밤마다 내보내기'));
+    fireEvent.click(screen.getByText(c.removed(saved.removed.length)));
     fireEvent.click(button(await item('팩스 알림'), c.restore('팩스 알림')));
 
     fireEvent.click(screen.getByRole('button', { name: c.add }));

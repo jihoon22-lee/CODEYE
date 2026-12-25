@@ -2,7 +2,7 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from './api';
 import { describeError, type ErrorText } from './format';
 import { ko as t } from './locales/ko';
-import { ErrorNote } from './RunPanel';
+import { ErrorNote } from './LoadState';
 import type { SessionController, SessionUser } from './session';
 import { useWait } from './wait';
 

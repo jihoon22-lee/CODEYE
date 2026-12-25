@@ -1,12 +1,11 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
-import { LoadError, Skeleton } from './LoadState';
+import { ErrorNote, LoadError, Skeleton } from './LoadState';
 import { userLabel, type CreateUserBody, type UserView, type UserWithLink } from './accounts';
 import type { UsersState } from './AdminView';
 import { ApiError, type Api } from './api';
 import { describeError, formatInstant, type ErrorText } from './format';
 import { copyText } from './clipboard';
 import { ko as t } from './locales/ko';
-import { ErrorNote } from './RunPanel';
 
 // Users: list, create, disable and enable again, admin role, password reset. A created or reset user's one-time
 // login link is shown once, in this component's memory only: never stored, never a clickable link

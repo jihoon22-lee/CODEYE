@@ -1,25 +1,25 @@
 import { ProjectDeletions } from './ProjectDeletions';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { LoadError, Skeleton } from './LoadState';
-import { ApiError, type Api, type Project, type ProjectDeletion, type ProjectFilter, type ProjectPage, type Provider, type Setup, type SourceRoot } from './api';
+import { ErrorNote, LoadError, Skeleton } from './LoadState';
+import { retryable, ApiError, type Api, type Project, type ProjectDeletion, type ProjectFilter, type ProjectPage, type Provider, type Setup, type SourceRoot } from './api';
 import { QuickStart } from './QuickStart';
 import { describeError, formatClock, formatInstant, isTerminalRun, roleLabel, runStatusText, shorten, type ErrorText } from './format';
 import { createPoller, type Poller } from './poller';
 import { LastReportLink, ProjectActivity } from './StageView';
-import { retryable } from './useRunPolling';
 import type { Idempotency } from './idempotency';
 import { ko as t } from './locales/ko';
 import { ProjectForm } from './ProjectForm';
-import { ErrorNote, RunPanel } from './RunPanel';
-import { SchedulePanel } from './SchedulePanel';
-import { MembersPanel } from './MembersPanel';
-import { ProjectAudit } from './ProjectAudit';
-import { RunHistory } from './RunHistory';
-import { ProjectSettings } from './ProjectSettings';
 import { useTabStrip } from './scrollStrip';
 import { PROJECT_TABS, type ProjectTab, type Route, type Router } from './router';
 
-// The trend tab's chart and table load with the tab, not with the project screen.
+// Open just the selected project tab. The list and registration form
+// are available before the run, report and management screens are fetched.
+const RunPanel = lazy(() => import('./RunPanel').then(m => ({ default: m.RunPanel })));
+const SchedulePanel = lazy(() => import('./SchedulePanel').then(m => ({ default: m.SchedulePanel })));
+const MembersPanel = lazy(() => import('./MembersPanel').then(m => ({ default: m.MembersPanel })));
+const ProjectAudit = lazy(() => import('./ProjectAudit').then(m => ({ default: m.ProjectAudit })));
+const RunHistory = lazy(() => import('./RunHistory').then(m => ({ default: m.RunHistory })));
+const ProjectSettings = lazy(() => import('./ProjectSettings').then(m => ({ default: m.ProjectSettings })));
 const ProjectTrend = lazy(() => import('./ProjectTrend').then(m => ({ default: m.ProjectTrend })));
 const ProjectChecklist = lazy(() => import('./ProjectChecklist').then(m => ({ default: m.ProjectChecklist })));
 
@@ -326,13 +326,10 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
   const [settingsRow, setSettingsRow] = useState<HTMLDivElement | null>(null);
   const [runAt, setRunAt] = useState<{ id: string; at: string } | null>(null);
   // From another tab the header's action leads to the analysis tab and its start button.
-  const [toStart, setToStart] = useState(0);
-  useEffect(() => {
-    if (toStart === 0 || tab !== 'run') return;
-    actions?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
-    // One request moves focus once: a later visit to the tab leaves focus alone.
-    setToStart(0);
-  }, [toStart, tab, actions]);
+  const [toStart, setToStart] = useState(false);
+  // A request only belongs to this visit, even if the lazy tab is slow to load.
+  useEffect(() => { if (tab !== 'run') setToStart(false); }, [tab]);
+  const focusDone = useCallback(() => setToStart(false), []);
   const canStart = project.can_run && project.archived_at == null;
   // A layout effect, so that the open run's passive effect (which sets "분석 중 42% · name") runs after it.
   useLayoutEffect(() => { document.title = t.pageTitle(title); }, [title]);
@@ -358,7 +355,7 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
           <p className="small">{source} · {t.accounts.members.myRoleLabel} {roleLabel(project.role)}</p>
         </div>
         <div className="actions project-actions" ref={setActions}>
-          {tab !== 'run' && canStart && <button type="button" className="primary" onClick={() => { go('run'); setToStart(1); }}>{p.toStart}</button>}
+          {tab !== 'run' && canStart && <button type="button" className="primary" onClick={() => { go('run'); setToStart(true); }}>{p.toStart}</button>}
         </div>
       </div>
       {registered && <p role="status">{p.created}</p>}
@@ -385,24 +382,22 @@ function ProjectDetail({ api, userId, isAdmin, project, idempotency, source, onR
     {!runScreen && <nav ref={strip} aria-label={t.accounts.tabs.label} className="tabs scroll-strip">
       {tabs.map(x => <button key={x} type="button" aria-current={tab === x ? 'page' : undefined} onClick={() => go(x)}>{t.accounts.tabs[x]}</button>)}
     </nav>}
-    {tab === 'run' && <>
-      <RunPanel api={api} userId={userId} isAdmin={isAdmin} project={project} idempotency={idempotency} openRunId={openRun} onRunChange={onRunChange} setup={setup}
-        claimReportLanding={claimReportLanding} onOpenRun={openRunRoute} baseline={route.runId ? route.baseline : null}
-        finding={route.runId ? { runId: route.runId, id: route.finding ?? null } : null} comparisonRunId={route.runId && route.comparison ? route.runId : null}
-        findingHref={(runId, finding) => findingAddress(router.href({ view: 'run', projectId: project.id, runId, baseline: runId === route.runId ? route.baseline : null, finding }))} actionsTarget={actions} runScreen={runScreen} settingsTarget={settingsRow} onRunTime={(id, at) => setRunAt(r => (r?.id === id && r.at === at ? r : { id, at }))}
-        onBaseline={route.runId ? baseline => navigate({ view: 'run', projectId: project.id, runId: route.runId!, baseline, ...(route.finding ? { finding: route.finding } : {}) }, { replace: true }) : undefined} />
-      {!runScreen && <SchedulePanel api={api} projectId={project.id} archived={project.archived_at != null} project={project} setup={setup} isAdmin={isAdmin} />}
-    </>}
-    {tab === 'runs' && <RunHistory api={api} projectId={project.id} openRunId={route.runId ?? project.last_run?.id ?? null} href={runId => router.href({ view: 'run', projectId: project.id, runId, baseline: null })} />}
-    {tab === 'trend' && <Suspense fallback={<Skeleton label={t.projects.loading} shape="block" />}>
-      <ProjectTrend api={api} projectId={project.id} href={runId => router.href({ view: 'run', projectId: project.id, runId, baseline: null })}
-        compareHref={(runId, baseline) => router.href({ view: 'run', projectId: project.id, runId, baseline, comparison: true })} />
-    </Suspense>}
-    {tab === 'checklist' && <Suspense fallback={<Skeleton label={t.projects.loading} shape="block" />}>
-      <ProjectChecklist key={project.id} api={api} project={project} runHref={runId => router.href({ view: 'run', projectId: project.id, runId, baseline: null })} onForbidden={onRunChange} />
-    </Suspense>}
-    {tab === 'members' && <MembersPanel api={api} project={project} me={userId} onAccessChange={onRunChange} />}
-    {tab === 'audit' && <ProjectAudit api={api} projectId={project.id} onForbidden={onRunChange} />}
-    {tab === 'manage' && <ProjectSettings api={api} project={project} setup={setup} onChanged={onChanged} onDeleted={onDeleted} onForbidden={onRunChange} />}
+    <Suspense key={tab} fallback={<Skeleton label={t.projects.loading} shape="block" />}>
+      {tab === 'run' && <>
+        <RunPanel focusStart={toStart ? focusDone : undefined} api={api} userId={userId} isAdmin={isAdmin} project={project} idempotency={idempotency} openRunId={openRun} onRunChange={onRunChange} setup={setup}
+          claimReportLanding={claimReportLanding} onOpenRun={openRunRoute} baseline={route.runId ? route.baseline : null}
+          finding={route.runId ? { runId: route.runId, id: route.finding ?? null } : null} comparisonRunId={route.runId && route.comparison ? route.runId : null}
+          findingHref={(runId, finding) => findingAddress(router.href({ view: 'run', projectId: project.id, runId, baseline: runId === route.runId ? route.baseline : null, finding }))} actionsTarget={actions} runScreen={runScreen} settingsTarget={settingsRow} onRunTime={(id, at) => setRunAt(r => (r?.id === id && r.at === at ? r : { id, at }))}
+          onBaseline={route.runId ? baseline => navigate({ view: 'run', projectId: project.id, runId: route.runId!, baseline, ...(route.finding ? { finding: route.finding } : {}) }, { replace: true }) : undefined} />
+        {!runScreen && <SchedulePanel api={api} projectId={project.id} archived={project.archived_at != null} project={project} setup={setup} isAdmin={isAdmin} />}
+      </>}
+      {tab === 'runs' && <RunHistory api={api} projectId={project.id} openRunId={route.runId ?? project.last_run?.id ?? null} href={runId => router.href({ view: 'run', projectId: project.id, runId, baseline: null })} />}
+      {tab === 'trend' && <ProjectTrend api={api} projectId={project.id} href={runId => router.href({ view: 'run', projectId: project.id, runId, baseline: null })}
+          compareHref={(runId, baseline) => router.href({ view: 'run', projectId: project.id, runId, baseline, comparison: true })} />}
+      {tab === 'checklist' && <ProjectChecklist key={project.id} api={api} project={project} runHref={runId => router.href({ view: 'run', projectId: project.id, runId, baseline: null })} onForbidden={onRunChange} />}
+      {tab === 'members' && <MembersPanel api={api} project={project} me={userId} onAccessChange={onRunChange} />}
+      {tab === 'audit' && <ProjectAudit api={api} projectId={project.id} onForbidden={onRunChange} />}
+      {tab === 'manage' && <ProjectSettings api={api} project={project} setup={setup} onChanged={onChanged} onDeleted={onDeleted} onForbidden={onRunChange} />}
+    </Suspense>
   </>;
 }

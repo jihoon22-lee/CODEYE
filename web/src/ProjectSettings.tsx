@@ -5,7 +5,7 @@ import type { ProjectGitHubPermissions } from './githubCredentials';
 import { ProjectCapabilities } from './GitHubPermissions';
 import { githubPermissionsKo, projectGitHubPermissionsKo } from './locales/github-credentials-ko';
 import { ko } from './locales/ko';
-import { ErrorNote } from './RunPanel';
+import { ErrorNote } from './LoadState';
 import { HelpLink } from './HelpLink';
 import { CHOICE_AVAILABILITY, choiceLocked, unavailableReason } from './quickStart';
 

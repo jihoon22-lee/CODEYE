@@ -3,7 +3,7 @@ import type { Api } from './api';
 import { describeError, type ErrorText } from './format';
 import { ko } from './locales/ko';
 import { shortSHA, type CommentPreview, type InlineComments, type RunPullRequest } from './pullRequest';
-import { ErrorNote } from './RunPanel';
+import { ErrorNote } from './LoadState';
 
 const t = ko.pullRequest;
 

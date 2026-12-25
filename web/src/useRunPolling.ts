@@ -1,13 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, type Api, type RunAck, type RunView } from './api';
+import { retryable, type Api, type RunAck, type RunView } from './api';
 import { isTerminalRun } from './format';
 import { createRunStream, isNotOlder, type RunStream, type StreamMode } from './runStream';
-
-export const retryable = (error: unknown) => {
-  if (!(error instanceof ApiError)) return false;
-  if (error.kind === 'network' || error.kind === 'invalid_response') return true;
-  return error.retryable && ![401, 403, 404].includes(error.status);
-};
 
 // Run status from the event stream when the browser has EventSource, otherwise (or when the
 // stream fails) by polling GET /runs/{id}. Either way the shown state is a whole run view.

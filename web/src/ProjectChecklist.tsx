@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiError, type Api, type Project } from './api';
 import {
   CHECK_KINDS, COMMANDS, NAME_LISTS, afterSave, changed, draftOf, editOf, placeOf, wasRemoved,
@@ -6,11 +6,10 @@ import {
 } from './checklist';
 import { describeError, formatInstant, type ErrorText } from './format';
 import { HelpLink } from './HelpLink';
-import { LoadError, Skeleton } from './LoadState';
+import { ErrorNote, LoadError, Skeleton } from './LoadState';
 import { analysisKo } from './locales/analysis-ko';
 import { checklistKo as t } from './locales/checklist-ko';
 import { ko } from './locales/ko';
-import { ErrorNote } from './RunPanel';
 import './checklist.css';
 
 // The checklist and the run recipes a project keeps between analyses (docs/GUIDE.md#점검-목록).
@@ -58,6 +57,26 @@ export function ProjectChecklist({ api, project, runHref, onForbidden }: { api: 
     return () => abort.abort();
   }, [api, project.id, loads]);
 
+  // Stable callbacks let unaffected rows skip rendering. Every change,
+  // including one made while a save is pending, starts with the latest draft.
+  const change = useCallback((next: Draft) => {
+    latest.current = next;
+    setDraft(next);
+    setSaved(false);
+    setProblem(null);
+  }, []);
+  const setItem = useCallback((key: string, part: Partial<DraftItem> | null) => {
+    const d = latest.current;
+    const items = part === null ? d.items.filter(x => x.key !== key) : d.items.map(x => x.key === key ? { ...x, ...part } : x);
+    change({ ...d, items });
+  }, [change]);
+  const setRecipe = useCallback((at: number, field: RecipeField, text: string) => {
+    const d = latest.current;
+    change({ ...d, recipes: d.recipes.map((r, i) => i === at ? { ...r, text: { ...r.text, [field]: text } } : r) });
+  }, [change]);
+  const startEditing = useCallback((key: string) => setEditing(prev => new Set([...prev, key])), []);
+  const checked = useMemo(() => new Map((read?.last_analysis?.items ?? []).map(x => [x.id, x])), [read]);
+
   const reload = () => setLoads(n => n + 1);
   if (!read) {
     return <section className="panel" aria-labelledby="checklist-title">
@@ -67,21 +86,15 @@ export function ProjectChecklist({ api, project, runHref, onForbidden }: { api: 
   }
 
   const dirty = changed(read, draft);
-  const checked = new Map((read.last_analysis?.items ?? []).map(x => [x.id, x]));
   const refused = problem?.kind === 'faults' ? problem.faults.map(f => ({ ...placeOf(f.field, draft), reason: f.reason })) : [];
-  const bad = (what: DraftItem | DraftRecipe, field: string) => refused.some(f => (f.item === what || f.recipe === what) && f.field === field) || undefined;
-
-  // Every change on the screen goes through here: the answer to an earlier save is about the past.
-  function change(next: Draft) {
-    latest.current = next;
-    setDraft(next);
-    setSaved(false);
-    setProblem(null);
+  const invalid = new Map<DraftItem | DraftRecipe, Set<string>>();
+  for (const f of refused) {
+    const row = f.item ?? f.recipe;
+    if (!row || !f.field) continue;
+    const fields = invalid.get(row) ?? new Set<string>();
+    fields.add(f.field);
+    invalid.set(row, fields);
   }
-  const setItem = (key: string, part: Partial<DraftItem>) => change({ ...draft, items: draft.items.map(x => (x.key === key ? { ...x, ...part } : x)) });
-  const setRecipe = (at: number, field: RecipeField, text: string) =>
-    change({ ...draft, recipes: draft.recipes.map((r, i) => (i === at ? { ...r, text: { ...r.text, [field]: text } } : r)) });
-  const startEditing = (key: string) => setEditing(new Set([...editing, key]));
 
   async function save() {
     if (busy || !read) return;
@@ -105,12 +118,18 @@ export function ProjectChecklist({ api, project, runHref, onForbidden }: { api: 
     }
   }
 
-  const row = (x: DraftItem) => <Item key={x.key} item={x} checked={checked.get(x.saved?.id ?? x.key)} manage={manage} editing={editing.has(x.key)} bad={field => bad(x, field)}
-    onEdit={() => startEditing(x.key)} onChange={part => setItem(x.key, part)}
-    onRemove={() => (x.saved ? setItem(x.key, { out: true }) : change({ ...draft, items: draft.items.filter(y => y !== x) }))} />;
-  const listed = draft.items.filter(x => !wasRemoved(x));
-  const removed = draft.items.filter(wasRemoved);
-  const kinds = [...CHECK_KINDS, ...new Set(listed.map(x => x.kind).filter(kind => !(CHECK_KINDS as readonly string[]).includes(kind)))];
+  const row = (x: DraftItem) => <Item key={x.key} item={x} checked={checked.get(x.saved?.id ?? x.key)} manage={manage}
+    editing={editing.has(x.key)} invalid={invalid.get(x)} startEditing={startEditing} setItem={setItem} />;
+  const groups = new Map<string, DraftItem[]>(CHECK_KINDS.map(kind => [kind, []]));
+  const removed: DraftItem[] = [];
+  for (const x of draft.items) {
+    if (wasRemoved(x)) removed.push(x);
+    else {
+      const group = groups.get(x.kind);
+      if (group) group.push(x);
+      else groups.set(x.kind, [x]);
+    }
+  }
 
   return <section className="panel checklist" aria-labelledby="checklist-title">
     <Head />
@@ -120,23 +139,17 @@ export function ProjectChecklist({ api, project, runHref, onForbidden }: { api: 
       {read.last_analysis && <> · <a href={runHref(read.last_analysis.run_id)}>{t.lastAnalysis}</a></>}
     </p>}
     {!manage && <p className="small">{ko.improve.needsManager}</p>}
-    {read.revision === 0 ? <p>{t.empty}</p> : listed.length === 0 && <p>{t.noItems}</p>}
+    {read.revision === 0 ? <p>{t.empty}</p> : removed.length === draft.items.length && <p>{t.noItems}</p>}
     {manage && <AddItem onAdd={x => change({ ...draft, items: [...draft.items, { ...x, key: `new ${++added.current}`, saved: null, out: false, reason: '' }] })} />}
-    {kinds.map(kind => {
-      const items = listed.filter(x => x.kind === kind);
-      return items.length > 0 && <Fragment key={kind}>
-        <h3>{t.group(of(words.kinds, kind), items.filter(x => !x.out).length)}</h3>
-        <ul className="plain checklist-items">{items.map(row)}</ul>
-      </Fragment>;
-    })}
-    {removed.length > 0 && <details className="disclosure"><summary>{t.removed(removed.length)}</summary>
-      <p className="small">{t.removedIntro}</p>
-      <ul className="plain checklist-items">{removed.map(row)}</ul>
-    </details>}
+    {Array.from(groups, ([kind, items]) => items.length > 0 && <Fragment key={kind}>
+      <h3>{t.group(of(words.kinds, kind), items.filter(x => !x.out).length)}</h3>
+      <ul className="plain checklist-items">{items.map(row)}</ul>
+    </Fragment>)}
+    {removed.length > 0 && <Removed items={removed} row={row} />}
     <h3>{t.recipes}</h3>
     {draft.recipes.length === 0 ? <p className="small">{t.noRecipes}</p> : <p className="small">{t.recipesIntro}</p>}
-    {draft.recipes.map((r, i) => <RecipeView key={r.saved.component_id} recipe={r} manage={manage} editing={editing.has(`recipe ${r.saved.component_id}`)} bad={field => bad(r, field)}
-      onEdit={() => startEditing(`recipe ${r.saved.component_id}`)} onChange={(field, text) => setRecipe(i, field, text)} />)}
+    {draft.recipes.map((r, i) => <RecipeView key={r.saved.component_id} recipe={r} index={i} manage={manage}
+      editing={editing.has(`recipe ${r.saved.component_id}`)} invalid={invalid.get(r)} startEditing={startEditing} setRecipe={setRecipe} />)}
     {manage && (dirty || saved || problem) && <div className="checklist-save">
       {problem?.kind === 'conflict' && <div role="alert" className="error"><p>{t.conflict}</p>
         <button type="button" onClick={reload}>{t.readNewest}</button></div>}
@@ -165,10 +178,26 @@ function fieldLabel(f: { item: DraftItem | null; recipe: DraftRecipe | null; fie
   return Object.hasOwn(labels, f.field) ? labels[f.field]! : null;
 }
 
-function Item({ item: x, checked, manage, editing, bad, onEdit, onChange, onRemove }: {
-  item: DraftItem; checked: CheckedItem | undefined; manage: boolean; editing: boolean; bad: (field: string) => true | undefined;
-  onEdit: () => void; onChange: (part: Partial<DraftItem>) => void; onRemove: () => void;
+function Removed({ items, row }: { items: DraftItem[]; row: (x: DraftItem) => React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <details className="disclosure" onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary>{t.removed(items.length)}</summary>
+    {open && <>
+      <p className="small">{t.removedIntro}</p>
+      <ul className="plain checklist-items">{items.map(row)}</ul>
+    </>}
+  </details>;
+}
+
+type Editing = { manage: boolean; editing: boolean; invalid: ReadonlySet<string> | undefined; startEditing: (key: string) => void };
+
+const Item = memo(function Item({ item: x, checked, manage, editing, invalid, startEditing, setItem }: Editing & {
+  item: DraftItem; checked: CheckedItem | undefined; setItem: (key: string, part: Partial<DraftItem> | null) => void;
 }) {
+  const onEdit = () => startEditing(x.key);
+  const onChange = (part: Partial<DraftItem>) => setItem(x.key, part);
+  const onRemove = () => setItem(x.key, x.saved ? { out: true } : null);
+  const bad = (field: string) => invalid?.has(field) || undefined;
   const name = named(x);
   const was = wasRemoved(x) ? x.saved as RemovedItem : null;
   const mark = !x.saved ? t.fresh : x.saved.origin === 'user' ? t.added : x.saved.edited ? t.edited : null;
@@ -205,11 +234,14 @@ function Item({ item: x, checked, manage, editing, bad, onEdit, onChange, onRemo
       </div>}
     </div>
   </li>;
-}
+});
 
-function RecipeView({ recipe: { saved, text }, manage, editing, bad, onEdit, onChange }: {
-  recipe: DraftRecipe; manage: boolean; editing: boolean; bad: (field: string) => true | undefined; onEdit: () => void; onChange: (field: RecipeField, text: string) => void;
+const RecipeView = memo(function RecipeView({ recipe: { saved, text }, index, manage, editing, invalid, startEditing, setRecipe }: Editing & {
+  recipe: DraftRecipe; index: number; setRecipe: (at: number, field: RecipeField, text: string) => void;
 }) {
+  const onEdit = () => startEditing(`recipe ${saved.component_id}`);
+  const onChange = (field: RecipeField, text: string) => setRecipe(index, field, text);
+  const bad = (field: string) => invalid?.has(field) || undefined;
   const id = useId();
   const change = saved.change;
   return <div role="group" aria-labelledby={id} className="checklist-recipe">
@@ -227,7 +259,7 @@ function RecipeView({ recipe: { saved, text }, manage, editing, bad, onEdit, onC
         <dt>{recipeField(field)}</dt><dd>{field === 'settings' || field === 'services' ? text[field].split('\n').join(', ') : <code>{text[field]}</code>}</dd>
       </Fragment>)}</dl>}
   </div>;
-}
+});
 
 const recipeField = (field: string) => (field === 'settings' ? t.settings : field === 'services' ? t.services : of(t.fields, field));
 

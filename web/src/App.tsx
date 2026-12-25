@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { AdminView } from './AdminView';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { personName } from './accounts';
 import type { Api } from './api';
-import { DoctorView } from './DoctorView';
 import { ErrorBoundary } from './ErrorBoundary';
+import { Skeleton } from './LoadState';
+import { DoctorView } from './LazyDoctor';
 import type { Idempotency } from './idempotency';
 import { CopyText } from './CopyText';
 import { ko as t } from './locales/ko';
@@ -15,7 +15,9 @@ import { createRouter, screenKey, type Route, type Router } from './router';
 import type { SessionController, SessionState } from './session';
 import { SignInForm } from './SignInForm';
 import { ThemeChoiceField } from './theme';
-import { ToolsView } from './ToolsView';
+
+const AdminView = lazy(() => import('./AdminView').then(m => ({ default: m.AdminView })));
+const ToolsView = lazy(() => import('./ToolsView').then(m => ({ default: m.ToolsView })));
 
 type View = 'projects' | 'tools' | 'doctor' | 'account' | 'admin';
 type Props = { api: Api; controller: SessionController; idempotency: Idempotency; router?: Router };
@@ -121,16 +123,20 @@ export function App({ api, controller, idempotency, router: given }: Props) {
       {signedIn?.isAdmin && linkOnly(signedIn) && shown !== 'account' && <p className="notice" id="login-email-prompt">{t.accounts.password.emailPrompt}{' '}
         <button type="button" onClick={() => navigate({ view: 'account' })}>{t.accounts.password.emailPromptAction}</button></p>}
       <div id="main" tabIndex={-1}><ErrorBoundary resetKey={`${shown}:${screen}`}>
-        {shown === 'doctor' ? <DoctorView />
-          : shown === 'tools' ? (signedIn && !forced ? <ToolsView api={api} onRuntimePaths={signedIn.isAdmin ? () => navigate({ view: 'admin', tab: 'runtimes' }) : undefined} onOpenCode={signedIn.isAdmin ? () => navigate({ view: 'admin', tab: 'opencode' }) : undefined} /> : <DoctorView />)
-          : !signedIn ? <ConnectionPanel session={session} controller={controller} />
-          : shown === 'account' ? <>
-            <PasswordForm key={signedIn.userId} controller={controller} user={signedIn} forced={forced} onDone={() => { if (forced) { router.navigate({ view: 'projects' }, { replace: true }); setPasswordSet(true); } }} />
-            {!forced && <GitTokens api={api} />}
-            {!forced && <p><button type="button" onClick={() => navigate({ view: 'projects' })}>{t.accounts.password.back}</button></p>}
-          </>
-          : shown === 'admin' ? <AdminView api={api} controller={controller} me={signedIn.userId} initialTab={route.view === 'admin' ? route.tab : 'users'} onTab={tab => navigate({ view: 'admin', tab })} />
-          : <ProjectsView api={api} userId={signedIn.userId} isAdmin={signedIn.isAdmin} idempotency={idempotency} route={projectRoute} router={router} navigate={navigate} claimReportLanding={claimReportLanding} />}
+        {/* A hidden previous screen still has headings. Unmount it before finding the new focus target. */}
+        <Suspense key={shown} fallback={<Skeleton label={t.projects.loading} shape="block" />}>
+          {shown === 'doctor' ? <DoctorView />
+            : shown === 'tools' && session.status === 'checking' ? <ConnectionPanel session={session} controller={controller} />
+            : shown === 'tools' ? (signedIn && !forced ? <ToolsView api={api} onRuntimePaths={signedIn.isAdmin ? () => navigate({ view: 'admin', tab: 'runtimes' }) : undefined} onOpenCode={signedIn.isAdmin ? () => navigate({ view: 'admin', tab: 'opencode' }) : undefined} /> : <DoctorView />)
+            : !signedIn ? <ConnectionPanel session={session} controller={controller} />
+            : shown === 'account' ? <>
+              <PasswordForm key={signedIn.userId} controller={controller} user={signedIn} forced={forced} onDone={() => { if (forced) { router.navigate({ view: 'projects' }, { replace: true }); setPasswordSet(true); } }} />
+              {!forced && <GitTokens api={api} />}
+              {!forced && <p><button type="button" onClick={() => navigate({ view: 'projects' })}>{t.accounts.password.back}</button></p>}
+            </>
+            : shown === 'admin' ? <AdminView api={api} controller={controller} me={signedIn.userId} initialTab={route.view === 'admin' ? route.tab : 'users'} onTab={tab => navigate({ view: 'admin', tab })} />
+            : <ProjectsView api={api} userId={signedIn.userId} isAdmin={signedIn.isAdmin} idempotency={idempotency} route={projectRoute} router={router} navigate={navigate} claimReportLanding={claimReportLanding} />}
+        </Suspense>
       </ErrorBoundary></div>
     </main>
   </>;

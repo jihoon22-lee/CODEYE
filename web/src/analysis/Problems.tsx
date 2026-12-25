@@ -105,17 +105,17 @@ export function ProblemList({ item, history }: { item: ProblemItem; history?: Re
 }
 
 export function ProblemCard({ f, history }: { f: Finding; history?: ReportHistory }) {
-  const { analysis } = useAnalysis();
+  const { analysis, checklist: items, statuses } = useAnalysis();
   const linked = useLinkedFinding(f.id);
   const [opened, setOpened] = useState(false);
   const comparison = history?.load.state === 'ready' ? history.load.value : null;
-  const status = comparison?.findings.find(s => s.findingID === f.id);
+  const status = statuses.get(f.id);
   // Compared with the analysis this one went on from, the state would only repeat the mark.
   const told = comparison?.baseline != null && comparison.baseline.runID === analysis.earlier?.run;
   const badge = comparison ? findingBadge(status && told ? { ...status, state: null } : status)
     : f.disposition === 'open' ? null : ko.history.publicationBadge(dispositionText(f.disposition));
   const place = f.places?.[0];
-  const checklist = analysis.checklist.find(c => c.id === f.problem?.checklist);
+  const checklist = f.problem?.checklist ? items.get(f.problem.checklist) : undefined;
   const fixed = f.problem?.verdict === 'fixed';
   return <div className="card report-card report-finding an-problem" data-linked={linked || undefined}>
     <details data-finding-id={f.id} className="finding-card" onToggle={e => { if (e.currentTarget.open) setOpened(true); }}>
@@ -147,11 +147,11 @@ function Row({ name, children }: { name: string; children: ReactNode }) {
 }
 
 function ProblemBody({ f, opened }: { f: Finding; opened: boolean }) {
-  const { analysis, openChecklist } = useAnalysis();
+  const { checklist: items, promises, promiseByFinding, openChecklist } = useAnalysis();
   const x = f.problem;
-  const checklist = analysis.checklist.find(c => c.id === x?.checklist);
+  const checklist = x?.checklist ? items.get(x.checklist) : undefined;
   // The promise the problem breaks: named by it, or a promise whose comparison names the problem.
-  const promise = x?.item === 'doc_gap' ? analysis.promises.find(d => d.id === x.promise) ?? analysis.promises.find(d => d.findings.includes(f.id)) : undefined;
+  const promise = x?.item === 'doc_gap' ? (x.promise ? promises.get(x.promise) : undefined) ?? promiseByFinding.get(f.id) : undefined;
   const conditions = f.conditions.map(c => c.statement).filter(Boolean);
   const checks = f.verification.filter(Boolean);
   return <>

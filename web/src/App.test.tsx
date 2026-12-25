@@ -28,6 +28,7 @@ describe('connection states', () => {
     renderApp(() => 'network');
     await flush();
     fireEvent.click(screen.getByRole('button', { name: t.nav.doctor }));
+    await flush();
     expect(screen.getByLabelText(t.open)).toBeTruthy();
     expect(screen.getByText(t.limitation)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: t.nav.projects }));

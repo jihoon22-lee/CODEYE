@@ -2,8 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Api, ProjectDeletion } from './api';
 import { describeError, formatInstant, label, type ErrorText } from './format';
 import { ko } from './locales/ko';
-import { LoadError } from './LoadState';
-import { ErrorNote } from './RunPanel';
+import { ErrorNote, LoadError } from './LoadState';
 
 const t = ko.projectDeletion;
 // While a deletion runs, its progress is read again this often.

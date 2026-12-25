@@ -13,7 +13,7 @@ import { useTabStrip } from '../scrollStrip';
 import { AnalysisProvider, useAnalysis, type AnalysisView } from './context';
 import { EarlierLine } from './Earlier';
 import { Implementation } from './Implementation';
-import { PROBLEM_ITEMS, RESULT_ITEMS, nothingLookedAt, problemPlace, type ProblemItem, type ResultItem, type StageID, type StagedAnalysis } from './model';
+import { PROBLEM_ITEMS, RESULT_ITEMS, firstBy, nothingLookedAt, problemIndex, type ProblemItem, type ResultItem, type StageID, type StagedAnalysis } from './model';
 import { NotDone, ReasonLines } from './NotDone';
 import { ItemLead, ProblemList } from './Problems';
 import { DocGap } from './Promises';
@@ -42,7 +42,10 @@ export function StagedReport({ report, analysis, history, links, comparison = fa
   const tabs: Tab[] = ['overview', ...RESULT_ITEMS, 'stages', ...(history ? ['comparison' as const] : [])];
   const findings = useMemo(() => new Map(report.findings.map(f => [f.id, f])), [report]);
   const commands = useMemo(() => new Map(analysis.commands.map(c => [c.id, c])), [analysis]);
-  const placeOf = useCallback((finding: string) => problemPlace(analysis, finding), [analysis]);
+  const index = useMemo(() => problemIndex(analysis), [analysis]);
+  const { placeOf } = index;
+  const compared = history?.load.state === 'ready' ? history.load.value.findings : undefined;
+  const statuses = useMemo(() => firstBy(compared ?? [], x => x.findingID), [compared]);
 
   const openStage = (stage: StageID) => {
     setOpenStages(prev => new Set(prev).add(stage));
@@ -92,7 +95,7 @@ export function StagedReport({ report, analysis, history, links, comparison = fa
   const { onJudged, announcement } = useJudgedFinding(history, openFinding);
 
   const [goneReports] = useState(() => new Map<string, Promise<boolean>>());
-  const view: AnalysisView = { report, analysis, api: history?.api, findings, commands, placeOf, openFinding, openItem, openStage, openChecklist, goneReports };
+  const view: AnalysisView = { report, analysis, api: history?.api, findings, commands, ...index, statuses, openFinding, openItem, openStage, openChecklist, goneReports };
   const reveal = target?.kind === 'finding' && !placeOf(target.id) ? target : undefined;
   // An item nothing was looked at for shows a dash instead of a zero.
   const count = (key: Tab) => {

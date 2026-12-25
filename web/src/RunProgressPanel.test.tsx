@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
-import { advance, backend, flush, renderApp, runCalls, startRun } from './harness';
+import { advance, backend, flush, openSample, renderApp, runCalls, startRun } from './harness';
 import { formatInstant } from './format';
 import { ko as t } from './locales/ko';
 import { runProgressKo as rp } from './locales/run-progress-ko';
@@ -22,7 +22,7 @@ describe('run panel over the event stream', () => {
   async function started(handler = backend({ 'GET /api/v1/runs/run1': () => json(200, running(3, 2)) })) {
     const app = renderApp(handler, { eventSource: FakeEventSource.factory });
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: /sample/ }));
+    await openSample();
     startRun();
     await flush();
     return app;
@@ -99,8 +99,7 @@ describe('schedules', () => {
   async function opened(over: Parameters<typeof backend>[0]) {
     const app = renderApp(backend(over));
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: /sample/ }));
-    await flush();
+    await openSample();
     return app;
   }
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
-import { advance, backend, flush, renderApp, startRun } from './harness';
+import { advance, backend, flush, openSample, renderApp, startRun } from './harness';
 import { ko as t } from './locales/ko';
 import { PROJECT, SESSION, apiError, json, rateLimited, runView, type Call } from './test-utils';
 
@@ -27,7 +27,7 @@ async function open(project: Record<string, unknown>, over: Over = {}) {
     ...over,
   }));
   await flush();
-  fireEvent.click(screen.getByRole('button', { name: /sample/ }));
+  await openSample();
   return app;
 }
 const tab = (name: string) => fireEvent.click(within(screen.getByRole('navigation', { name: t.accounts.tabs.label })).getByRole('button', { name }));

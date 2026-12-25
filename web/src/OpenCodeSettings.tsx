@@ -1,9 +1,8 @@
 import { Fragment, useEffect, useId, useState, type FormEvent } from 'react';
-import { LoadError, Skeleton } from './LoadState';
+import { ErrorNote, LoadError, Skeleton } from './LoadState';
 import { ApiError, type Api, type OpenCodeLogin, type OpenCodeDetection, type OpenCodeSettingsInput, type OpenCodeSettings as Settings } from './api';
 import { describeError, type ErrorText } from './format';
 import { ko } from './locales/ko';
-import { ErrorNote } from './RunPanel';
 
 const t = ko.accounts.admin.opencode;
 const fields = ['executable', 'config_file', 'credential_file', 'model'] as const;

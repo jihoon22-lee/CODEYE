@@ -52,7 +52,7 @@ export function parsePlace(value: unknown): Lines | null {
 }
 
 function Value({ field, value }: { field: string; value: unknown }): ReactNode {
-  const { analysis } = useAnalysis();
+  const { checklist } = useAnalysis();
   const items = Array.isArray(value) ? value : [value];
   if (value === undefined || value === null || value === '') return '—';
   if (field === 'command_id' || field === 'evidence' || field === 'commands') return <CommandRefs ids={items.map(String)} />;
@@ -62,7 +62,7 @@ function Value({ field, value }: { field: string; value: unknown }): ReactNode {
     return <li key={i}>{at ? <Place at={at} /> : String(x)}</li>;
   })}</ul>;
   if (field === 'stage') return stageTitle(String(value));
-  if (field === 'checklist_id') return analysis.checklist.find(c => c.id === value)?.name ?? String(value);
+  if (field === 'checklist_id' && typeof value === 'string') return checklist.get(value)?.name ?? value;
   if (field === 'path') return <code>{String(value)}</code>;
   if (Array.isArray(value)) return value.map(x => typeof x === 'object' ? JSON.stringify(x) : String(x)).join(', ');
   if (typeof value === 'object') return <code>{JSON.stringify(value)}</code>;

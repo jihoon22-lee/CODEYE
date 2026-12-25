@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
-import { LoadError, Skeleton } from './LoadState';
+import { ErrorNote, LoadError, Skeleton } from './LoadState';
 import { MEMBER_ROLES, personName, type Member, type MemberRole } from './accounts';
 import { ApiError, type Api, type Project } from './api';
 import { describeError, roleLabel, type ErrorText } from './format';
 import { ko as t } from './locales/ko';
-import { ErrorNote } from './RunPanel';
 import { useWait } from './wait';
 import { HelpLink } from './HelpLink';
 

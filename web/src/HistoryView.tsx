@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Skeleton } from './LoadState';
-import { ApiError, type Api } from './api';
+import { ErrorNote, Skeleton } from './LoadState';
+import { retryable, ApiError, type Api } from './api';
 import type { Comparison, ComparisonEntry, FindingStatus } from './comparison';
 import { describeError, formatInstant, shorten, type ErrorText } from './format';
 import { newKey } from './idempotency';
 import { analysisStagesKo } from './locales/analysis-stages-ko';
 import { ko } from './locales/ko';
-import { retryable } from './useRunPolling';
 
 // Comparison header, per-finding comparison state and human review (docs/REPORT.md).
 // Every state, count and disposition shown is the server's; labels are text, never colour only.
@@ -22,16 +21,6 @@ export const stateText = (state: string) => pick(t.states, state, t.stateUnknown
 export const dispositionText = (d: string) => pick(t.dispositions, d, t.dispositionUnknown);
 const reasonText = (reason: string) => pick(t.reasons, reason, (raw) => raw);
 const short = (id: string) => shorten(id, 8);
-
-export function ErrorNote({ error }: { error: ErrorText }) {
-  return (
-    <p role="alert" className="error">
-      {error.message}
-      {error.detail ? <> {error.detail}</> : null}
-      {error.requestId ? <small> {ko.errors.requestId(error.requestId)}</small> : null}
-    </p>
-  );
-}
 
 // A profile by the name it is chosen with; every other value is the server's own text.
 const differenceValue = (key: string, value: string | null) => value === null ? t.none

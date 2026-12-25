@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { LoadError, Skeleton } from './LoadState';
+import { ErrorNote, LoadError, Skeleton } from './LoadState';
 import { userLabel, type AdminProvider, type UserView } from './accounts';
 import { AdminUsers } from './AdminUsers';
 import { ServiceHealth } from './ServiceHealth';
@@ -12,7 +12,6 @@ import { HelpLink } from './HelpLink';
 import { ko as t } from './locales/ko';
 import { RuntimePathForm } from './RuntimePathForm';
 import { OpenCodeSettings } from './OpenCodeSettings';
-import { ErrorNote } from './RunPanel';
 import { RetentionPanel } from './RetentionPanel';
 import { useTabStrip } from './scrollStrip';
 import type { SessionController } from './session';
