@@ -26,6 +26,29 @@ func reviewRecord(c *chat, v object) object {
 	return args
 }
 
+func TestRefutationNamesBothFiles(t *testing.T) {
+	for _, test := range []struct {
+		name, from, to, path string
+		want                 bool
+	}{
+		{"basename", "inventory.go:5", "api/inventory.go:20", "api/inventory.go:20", false},
+		{"space", "inventory.go:5", "old inventory.go:20", "old inventory.go:20", false},
+		{"extension", "order.py:2", "guard.py:8", "order.py.bak → guard.py:8", false},
+		{"hangul suffix", "주문.go:2", "방어.go:5", "주문.go사본 → 방어.go", false},
+		{"same file", "order.go:3", "order.go:7", "같은 함수에서 검사", true},
+		{"reverse", "order.py:7", "guard.py:1", "guard.py:1을 order.py:7에서 호출", true},
+		{"relative", "주문.go:2", "방어.go:5", "./주문.go->./방어.go.", true},
+		{"explicit basename", "inventory.go:5", "api/inventory.go:20", "api/inventory.go:20 ← inventory.go:5", true},
+		{"two mentions", "inventory.go:5", "old inventory.go:20", "old inventory.go → inventory.go", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := linkedPlaces(test.path, []string{test.from}, []string{test.to}); got != test.want {
+				t.Fatalf("linkedPlaces(%q) = %v, want %v", test.path, got, test.want)
+			}
+		})
+	}
+}
+
 func TestRefutationNeedsTheSameCase(t *testing.T) {
 	for _, test := range []struct {
 		name   string
@@ -36,6 +59,8 @@ func TestRefutationNeedsTheSameCase(t *testing.T) {
 		{"positive instead of negative", func(c object) { c["condition"] = "수량이 양수일 때" }, "unconfirmed"},
 		{"unrelated effect", func(c object) { c["impact"] = "날짜가 바뀐다" }, "unconfirmed"},
 		{"missing caller", func(c object) { c["path"] = "app/store.py에서 수량을 검사한다" }, "unconfirmed"},
+		{"different app", func(c object) { c["path"] = "other/app/main.py:4 → app/store.py:3" }, "unconfirmed"},
+		{"caller and guard", func(c object) { c["path"] = "app/main.py에서 app/store.py의 저장 함수를 부른다" }, "wrong"},
 		{"no call path", func(c object) { delete(c, "path") }, "unconfirmed"},
 		{"confirms the original", func(c object) { c["observed"] = c["impact"] }, "unconfirmed"},
 	} {

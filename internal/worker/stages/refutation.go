@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
@@ -42,25 +44,78 @@ func completeReview(t talked) bool {
 		!t.uncertain && t.broken == nil && t.failed == "" && t.stop == ""
 }
 
+// A repository path can be followed by a line number, a sentence ending,
+// a call arrow or a Korean particle. Reject prefixes of other filenames.
+func pathRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r) ||
+		strings.ContainsRune("/\\._-+@~", r)
+}
+
+func pathEndsHere(rest string) bool {
+	if strings.HasPrefix(rest, "->") {
+		return true
+	}
+	r, _ := utf8.DecodeRuneInString(rest)
+	if unicode.Is(unicode.Hangul, r) {
+		for _, particle := range []string{"에서는", "에서", "으로", "까지", "부터", "에", "의", "은", "는", "이", "가", "을", "를", "로", "와", "과"} {
+			if tail, ok := strings.CutPrefix(rest, particle); ok {
+				rest = tail
+				break
+			}
+		}
+	}
+	r, _ = utf8.DecodeRuneInString(strings.TrimPrefix(rest, "."))
+	return !pathRune(r)
+}
+
+// Two files must be mentioned separately. A single occurrence of
+// "old inventory.go" cannot establish a call to "inventory.go" as well.
+// Keeping just the outermost positions lets us accept either order.
+func mentions(text string, files map[string]bool) (firstEnd, lastStart int) {
+	firstEnd, lastStart = len(text)+1, -1
+	for file := range files {
+		for off := 0; off < len(text); {
+			start := strings.Index(text[off:], file)
+			if start == -1 {
+				break
+			}
+			start += off
+			off = start + len(file)
+			left, _ := utf8.DecodeLastRuneInString(strings.TrimSuffix(text[:start], "./"))
+			if !pathRune(left) && pathEndsHere(text[off:]) {
+				firstEnd = min(firstEnd, off)
+				lastStart = max(lastStart, start)
+			}
+		}
+	}
+	return firstEnd, lastStart
+}
+
+func citedFiles(places []string) map[string]bool {
+	files := make(map[string]bool, len(places))
+	for _, at := range places {
+		if place, ok := guide.ParsePlace(at); ok && place.Path != "" {
+			files[place.Path] = true
+		}
+	}
+	return files
+}
+
 // When the check is in a different file, make both ends of the claimed
 // call path explicit. The hand checks the cited files and line ranges.
 func linkedPlaces(path string, from, to []string) bool {
 	if len(from) == 0 || len(to) == 0 {
 		return true
 	}
-	for _, a := range from {
-		start, ok := guide.ParsePlace(a)
-		if !ok {
-			continue
-		}
-		for _, b := range to {
-			end, ok := guide.ParsePlace(b)
-			if ok && (start.Path == end.Path || strings.Contains(path, start.Path) && strings.Contains(path, end.Path)) {
-				return true
-			}
+	starts, ends := citedFiles(from), citedFiles(to)
+	for file := range starts {
+		if ends[file] {
+			return true
 		}
 	}
-	return false
+	callerEnd, callerStart := mentions(path, starts)
+	guardEnd, guardStart := mentions(path, ends)
+	return callerEnd <= guardStart || guardEnd <= callerStart
 }
 
 // comparison belongs to the recording tool only. The path and observation
