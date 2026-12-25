@@ -27,9 +27,9 @@ import (
 // Definition is one tool as the model sees it. Name has no codeye_ prefix:
 // OpenCode puts the server's name in front of it.
 type Definition struct {
-	Name        string
-	Description string
-	InputSchema json.RawMessage
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	InputSchema json.RawMessage `json:"inputSchema"`
 }
 
 // Image is a picture a tool returns next to its text.
@@ -116,7 +116,7 @@ type Server struct {
 
 	mu     sync.Mutex
 	calls  []CallRecord
-	listed bool
+	listed time.Time
 	open   sync.WaitGroup
 	closed bool
 }
@@ -124,7 +124,7 @@ type Server struct {
 // Serve binds a fresh loopback port and serves sets until Close or until
 // ctx ends. Two sets that name the same tool are an error.
 func Serve(ctx context.Context, sets ...Toolset) (*Server, error) {
-	s := &Server{done: make(chan struct{}), owners: map[string]Toolset{}}
+	s := &Server{done: make(chan struct{}), owners: map[string]Toolset{}, defs: []Definition{}}
 	for _, set := range sets {
 		for _, d := range set.Definitions() {
 			if err := d.validate(); err != nil {
@@ -134,6 +134,7 @@ func Serve(ctx context.Context, sets ...Toolset) (*Server, error) {
 				return nil, fmt.Errorf("two tools are named %s", d.Name)
 			}
 			s.owners[d.Name] = set
+			d.InputSchema = bytes.Clone(d.InputSchema)
 			s.defs = append(s.defs, d)
 		}
 	}
@@ -176,12 +177,13 @@ func (s *Server) Endpoint() *executor.ToolEndpoint {
 	return &executor.ToolEndpoint{URL: "http://" + s.ln.Addr().String() + "/mcp", Token: s.token}
 }
 
-// Listed reports whether the tool list was asked for: the model was offered
-// the tools.
-func (s *Server) Listed() bool {
+// ToolActivity reports when the catalog was first requested and whether
+// the conversation has actually called a tool. A later list request cannot
+// move the first one forward or invalidate a cached catalog.
+func (s *Server) ToolActivity() (firstList time.Time, called bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.listed
+	return s.listed, len(s.calls) != 0
 }
 
 // Calls are the calls that ended so far, in the order they ended.
@@ -212,13 +214,11 @@ func (s *Server) Close() []CallRecord {
 
 func (s *Server) list() any {
 	s.mu.Lock()
-	s.listed = true
-	s.mu.Unlock()
-	out := make([]map[string]any, 0, len(s.defs))
-	for _, d := range s.defs {
-		out = append(out, map[string]any{"name": d.Name, "description": d.Description, "inputSchema": d.InputSchema})
+	if s.listed.IsZero() {
+		s.listed = time.Now()
 	}
-	return out
+	s.mu.Unlock()
+	return s.defs
 }
 
 func (s *Server) call(reqCtx context.Context, name string, args json.RawMessage) any {

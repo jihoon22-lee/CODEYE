@@ -248,8 +248,8 @@ type Reply struct {
 	modelStarted bool
 }
 
-// ReasonExplorationUnavailable: OpenCode never listed the platform's tools,
-// so the model answered without them.
+// ReasonExplorationUnavailable means the platform tools were unavailable
+// when the model answered, including a catalog requested too late.
 const ReasonExplorationUnavailable = "exploration_unavailable"
 
 // Provider is the provider part of the model ID.

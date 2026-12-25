@@ -456,6 +456,50 @@ func TestUnreadToolResultsStayNamed(t *testing.T) {
 	}
 }
 
+// TC-1699, TC-1714: if a first message ran without its tools but the list
+// arrived before exit, the same conversation can continue within its cap.
+func TestConversationWithALateToolList(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		listed   bool
+		session  string
+		messages int
+	}{
+		{"late", true, "ses_1", 2},
+		{"unavailable", false, "ses_1", 1},
+		{"no session", true, "", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+				if len(c.texts) == 1 {
+					if tc.listed && len(c.tools()) == 0 {
+						t.Fatal("missing tools")
+					}
+					return opencode.Reply{Reason: opencode.ReasonExplorationUnavailable, SessionID: tc.session, StepDone: true}
+				}
+				c.record("components", object{"id": "shop", "kind": "library", "path": "app", "role": "계산"})
+				for _, s := range []string{"build", "test", "app", "load"} {
+					c.record("applicability", object{"stage": s, "applies": s != "load", "reason": "계산만 한다"})
+				}
+				return c.finish("done", "", "")
+			})
+			r.run(stageTask("environment"))
+			c := r.model.chats[0]
+			if len(r.model.chats) != 1 || len(c.texts) != tc.messages {
+				t.Fatalf("chats %d, messages %d", len(r.model.chats), len(c.texts))
+			}
+			run := r.docs["environment"].Conversations[0]
+			if tc.messages == 2 {
+				if c.texts[1] != goOnText || run.Messages != 2 || r.parts["environment"].Status != "done" {
+					t.Fatalf("follow-up: %+v", run)
+				}
+			} else if run.Ended != opencode.ReasonExplorationUnavailable || r.parts["environment"].Status == "done" {
+				t.Fatalf("lost the reason: %+v", run)
+			}
+		})
+	}
+}
+
 // TC-1714: a conversation that ends without ending its stage is followed up
 // twice in the same session; then what it recorded decides the status.
 func TestConversationThatDoesNotFinish(t *testing.T) {

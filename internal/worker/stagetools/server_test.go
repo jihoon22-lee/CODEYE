@@ -68,7 +68,7 @@ func TestServeOffersEverySetUnderOneEndpoint(t *testing.T) {
 	if ep := s.Endpoint(); !strings.HasPrefix(ep.URL, "http://127.0.0.1:") || !strings.HasSuffix(ep.URL, "/mcp") || len(ep.Token) < 32 {
 		t.Fatalf("endpoint %q with a token of %d characters", ep.URL, len(ep.Token))
 	}
-	if s.Listed() {
+	if listed, called := s.ToolActivity(); !listed.IsZero() || called {
 		t.Fatal("listed before the list was asked for")
 	}
 	list := string(rpc(t, s, "tools/list", nil))
@@ -77,12 +77,22 @@ func TestServeOffersEverySetUnderOneEndpoint(t *testing.T) {
 			t.Errorf("list %s lacks %s", list, want)
 		}
 	}
-	if !s.Listed() {
-		t.Error("the list was not noted")
+	first, called := s.ToolActivity()
+	if first.IsZero() || called {
+		t.Fatal("the list was not noted")
+	}
+	if again := string(rpc(t, s, "tools/list", nil)); again != list {
+		t.Fatal("a repeated tool list changed")
+	}
+	if listed, called := s.ToolActivity(); !listed.Equal(first) || called {
+		t.Fatal("a repeated list reset the time or counted as a call")
 	}
 	// OpenCode names the tool with or without the server's prefix.
 	for _, name := range []string{"two", "codeye_two"} {
 		got := string(rpc(t, s, "tools/call", map[string]any{"name": name, "arguments": map[string]int{"a": 1}}))
+		if listed, called := s.ToolActivity(); !listed.Equal(first) || !called {
+			t.Fatal("a tool call was not distinguished from a list")
+		}
 		if !strings.Contains(got, `two {\"a\":1}`) || !strings.Contains(got, `"isError":false`) {
 			t.Errorf("%s: %s", name, got)
 		}
