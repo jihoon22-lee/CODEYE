@@ -100,10 +100,15 @@ func cmdRestore(ctx context.Context, args []string, out, stderr io.Writer) int {
 		fs.StringVar(&from, "from", "", "")
 		fs.StringVar(&format, "format", "text", "")
 	})
-	if !ok || from == "" || (format != "text" && format != "json") {
-		if ok {
-			fmt.Fprintln(stderr, "--from DIR is required")
-		}
+	if !ok {
+		return 2
+	}
+	if from == "" {
+		fmt.Fprintln(stderr, "--from DIR is required")
+		return 2
+	}
+	if format != "text" && format != "json" {
+		fmt.Fprintln(stderr, "--format must be text or json")
 		return 2
 	}
 	from, err := filepath.Abs(from)
@@ -138,7 +143,7 @@ func cmdRestore(ctx context.Context, args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "the target state_dir already has admin.json; restore needs a fresh state_dir")
 		return 1
 	}
-	v, err := backup.Verify(from)
+	v, err := backup.VerifyContext(ctx, from)
 	if err != nil {
 		fmt.Fprintln(stderr, "backup verification failed:", err)
 		return 1

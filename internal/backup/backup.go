@@ -16,7 +16,6 @@
 package backup
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -33,6 +32,7 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/artifactstore"
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/pgtool"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 	"github.com/jihoon22-lee/CODEYE/migrations"
@@ -96,7 +96,7 @@ type Options struct {
 var shaPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Create writes a backup set to opts.Output (absent or empty; created 0700,
-// files 0600). On failure everything it wrote is removed.
+// files 0600). A failure includes any error cleaning up the output.
 func Create(ctx context.Context, store *postgres.Store, opts Options) (m Manifest, err error) {
 	if opts.Timeout <= 0 {
 		opts.Timeout = time.Hour
@@ -121,9 +121,10 @@ func Create(ctx context.Context, store *postgres.Store, opts Options) (m Manifes
 	}
 	defer func() {
 		if err != nil {
-			_ = removeContents(opts.Output)
+			err = cleanFailedOutput(opts.Output, err)
 		}
 	}()
+	buf := make([]byte, transferSize)
 	blobRoot := filepath.Join(opts.Output, BlobDir)
 	err = store.WithBackupPoint(ctx, func(p postgres.BackupPoint) error {
 		if major := serverMajor(p.ServerVersion); major > dumpMajor {
@@ -143,7 +144,7 @@ func Create(ctx context.Context, store *postgres.Store, opts Options) (m Manifes
 		}
 		var total int64
 		for _, b := range p.Blobs {
-			if err := copyBlob(opts.ArtifactDir, blobRoot, b); err != nil {
+			if err := copyBlob(ctx, opts.ArtifactDir, blobRoot, b, buf); err != nil {
 				return err
 			}
 			total += b.Size
@@ -168,11 +169,11 @@ func Create(ctx context.Context, store *postgres.Store, opts Options) (m Manifes
 		return m, err
 	}
 	m.CodeyeMigrations = latest
-	if m.Database, err = entry(opts.Output, DumpFile); err != nil {
+	if m.Database, err = entry(ctx, opts.Output, DumpFile, buf); err != nil {
 		return m, err
 	}
 	m.Database.Format = "pg_dump_custom"
-	if m.Artifacts.List, err = entry(opts.Output, ArtifactsFile); err != nil {
+	if m.Artifacts.List, err = entry(ctx, opts.Output, ArtifactsFile, buf); err != nil {
 		return m, err
 	}
 	m.CreatedAt = time.Now().UTC()
@@ -181,7 +182,13 @@ func Create(ctx context.Context, store *postgres.Store, opts Options) (m Manifes
 		return m, err
 	}
 	// The manifest is written last: a set without it is incomplete.
-	return m, writeFile(filepath.Join(opts.Output, ManifestFile), append(raw, '\n'))
+	if err := ctx.Err(); err != nil {
+		return m, err
+	}
+	if err := writeFile(filepath.Join(opts.Output, ManifestFile), append(raw, '\n')); err != nil {
+		return m, err
+	}
+	return m, ctx.Err()
 }
 
 func serverMajor(v string) int {
@@ -212,15 +219,25 @@ func prepareOutput(dir string) error {
 	return os.Chmod(dir, 0o700)
 }
 
-func removeContents(dir string) error {
+// Try every entry and retain the first cleanup error alongside the
+// original failure. A partially emptied destination cannot be reused.
+func cleanFailedOutput(dir string, cause error) error {
 	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return err
+	if errors.Is(err, fs.ErrNotExist) {
+		// On Windows reading a file as a directory can also report "not found".
+		if _, statErr := os.Lstat(dir); errors.Is(statErr, fs.ErrNotExist) {
+			return cause
+		}
 	}
 	for _, e := range entries {
-		_ = os.RemoveAll(filepath.Join(dir, e.Name()))
+		if rm := os.RemoveAll(filepath.Join(dir, e.Name())); rm != nil && err == nil {
+			err = rm
+		}
 	}
-	return nil
+	if err != nil {
+		return errors.Join(cause, fmt.Errorf("could not remove incomplete output: %w", err))
+	}
+	return cause
 }
 
 // blobPath is the content-addressed location of sha under root.
@@ -228,9 +245,29 @@ func blobPath(root, sha string) string {
 	return filepath.Join(root, filepath.FromSlash(artifactstore.Key(sha)))
 }
 
+// Each operation walks its files sequentially with one reusable buffer.
+// Wrap the file so CopyBuffer uses that buffer (not os.File.WriteTo) and
+// an interrupted backup or restore stops between reads of a large blob.
+const transferSize = 32 << 10
+
+type fileReader struct {
+	ctx  context.Context
+	file *os.File
+}
+
+func (r fileReader) Read(dst []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.file.Read(dst)
+}
+
 // copyBlob copies one blob from the store into the backup, hashing the bytes
 // it writes; a missing, short or altered source fails the backup.
-func copyBlob(storeDir, blobRoot string, b postgres.Blob) error {
+func copyBlob(ctx context.Context, storeDir, blobRoot string, b postgres.Blob, buf []byte) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if !shaPattern.MatchString(b.SHA256) {
 		return errors.New("artifact row has an invalid sha256")
 	}
@@ -248,7 +285,10 @@ func copyBlob(storeDir, blobRoot string, b postgres.Blob) error {
 		return err
 	}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(src, b.Size+1))
+	n, err := io.CopyBuffer(io.MultiWriter(f, h), io.LimitReader(fileReader{ctx, src}, b.Size+1), buf)
+	if err == nil {
+		err = ctx.Err()
+	}
 	if err == nil {
 		err = f.Sync()
 	}
@@ -279,19 +319,22 @@ func writeFile(path string, data []byte) error {
 	return err
 }
 
-func hashFile(path string) (string, int64, error) {
+func hashFile(ctx context.Context, path string, buf []byte) (string, int64, error) {
+	if err := ctx.Err(); err != nil {
+		return "", 0, err
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return "", 0, err
 	}
 	defer f.Close()
 	h := sha256.New()
-	n, err := io.Copy(h, f)
+	n, err := io.CopyBuffer(h, fileReader{ctx, f}, buf)
 	return hex.EncodeToString(h.Sum(nil)), n, err
 }
 
-func entry(dir, name string) (FileEntry, error) {
-	sha, n, err := hashFile(filepath.Join(dir, name))
+func entry(ctx context.Context, dir, name string, buf []byte) (FileEntry, error) {
+	sha, n, err := hashFile(ctx, filepath.Join(dir, name), buf)
 	return FileEntry{File: name, SHA256: sha, Size: n}, err
 }
 
@@ -304,42 +347,75 @@ type Verified struct {
 	Blobs    []postgres.Blob
 }
 
+func readManifest(dir string) (Manifest, error) {
+	var m Manifest
+	raw, err := os.ReadFile(filepath.Join(dir, ManifestFile))
+	if err != nil {
+		return m, errors.New("backup manifest.json is missing (incomplete or not a backup set)")
+	}
+	if domain.DecodeStrict(raw, &m) != nil || m.Format != Format {
+		return Manifest{}, errors.New("backup manifest.json is not a " + Format + " manifest")
+	}
+	return m, nil
+}
+
 // Verify reads dir's manifest and checks the dump, the artifact list and
 // every blob (size and SHA-256) without touching any target.
 func Verify(dir string) (Verified, error) {
+	return VerifyContext(context.Background(), dir)
+}
+
+// VerifyContext checks the same set and honors cancellation while hashing.
+func VerifyContext(ctx context.Context, dir string) (Verified, error) {
 	v := Verified{Dir: dir}
-	raw, err := os.ReadFile(filepath.Join(dir, ManifestFile))
+	if err := ctx.Err(); err != nil {
+		return v, err
+	}
+	m, err := readManifest(dir)
 	if err != nil {
-		return v, errors.New("backup manifest.json is missing (incomplete or not a backup set)")
+		return v, err
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&v.Manifest); err != nil || v.Manifest.Format != Format {
-		return v, errors.New("backup manifest.json is not a " + Format + " manifest")
-	}
-	m := v.Manifest
+	v.Manifest = m
 	if m.Database.File != DumpFile || m.Artifacts.List.File != ArtifactsFile || m.MigrationVersion < 1 {
 		return v, errors.New("backup manifest.json is inconsistent")
 	}
-	for _, e := range []FileEntry{m.Database, m.Artifacts.List} {
-		got, err := entry(dir, e.File)
-		if err != nil || got.SHA256 != e.SHA256 || got.Size != e.Size {
-			return v, fmt.Errorf("backup file %s does not match the manifest", e.File)
-		}
+	buf := make([]byte, transferSize)
+	dump, err := entry(ctx, dir, DumpFile, buf)
+	if stopped := ctx.Err(); stopped != nil {
+		return v, stopped
 	}
-	list, err := os.ReadFile(filepath.Join(dir, ArtifactsFile))
+	if err != nil || dump.SHA256 != m.Database.SHA256 || dump.Size != m.Database.Size {
+		return v, fmt.Errorf("backup file %s does not match the manifest", DumpFile)
+	}
+	// Parse precisely the bytes that matched the manifest. Reject an
+	// unexpected length before allocating the list.
+	name := filepath.Join(dir, ArtifactsFile)
+	want := m.Artifacts.List
+	info, err := os.Stat(name)
+	if err != nil || info.Size() != want.Size {
+		return v, fmt.Errorf("backup file %s does not match the manifest", ArtifactsFile)
+	}
+	list, err := os.ReadFile(name)
 	if err != nil {
 		return v, err
+	}
+	sum := sha256.Sum256(list)
+	if int64(len(list)) != want.Size || hex.EncodeToString(sum[:]) != want.SHA256 {
+		return v, fmt.Errorf("backup file %s does not match the manifest", ArtifactsFile)
 	}
 	if err := json.Unmarshal(list, &v.Blobs); err != nil || len(v.Blobs) != m.Artifacts.Count {
 		return v, errors.New("backup artifacts.json does not match the manifest")
 	}
 	var total int64
+	root := filepath.Join(dir, BlobDir)
 	for i, b := range v.Blobs {
 		if !shaPattern.MatchString(b.SHA256) || (i > 0 && v.Blobs[i-1].SHA256 >= b.SHA256) {
 			return v, errors.New("backup artifacts.json is malformed")
 		}
-		sha, n, err := hashFile(blobPath(filepath.Join(dir, BlobDir), b.SHA256))
+		sha, n, err := hashFile(ctx, blobPath(root, b.SHA256), buf)
+		if stopped := ctx.Err(); stopped != nil {
+			return v, stopped
+		}
 		if err != nil || sha != b.SHA256 || n != b.Size {
 			return v, fmt.Errorf("backup artifact %s is missing or altered", b.SHA256)
 		}
@@ -348,7 +424,7 @@ func Verify(dir string) (Verified, error) {
 	if total != m.Artifacts.Bytes {
 		return v, errors.New("backup artifact bytes do not match the manifest")
 	}
-	return v, nil
+	return v, ctx.Err()
 }
 
 // RestoreOptions of Restore.
@@ -390,7 +466,7 @@ func ArtifactRootEmpty(dir string) (bool, error) {
 
 // Restore restores the verified set v into an empty database (store, which
 // must be connected to opts.DatabaseURL) and an empty artifact root. Order:
-// target checks → blobs (artifactstore.Put re-verifies each) → pg_restore in
+// target checks → verified, synced blobs → pg_restore in
 // one transaction → re-check every restored artifact row against the bytes
 // and the row counts against the manifest → FenceRestored.
 func Restore(ctx context.Context, store *postgres.Store, v Verified, opts RestoreOptions) (r RestoreReport, err error) {
@@ -433,29 +509,44 @@ func Restore(ctx context.Context, store *postgres.Store, v Verified, opts Restor
 	if err != nil {
 		return r, err
 	}
-	// The artifact root was empty: on any failure it is emptied again, so a
-	// retry finds the same target. A database that pg_restore committed is
+	// The artifact root was empty. On failure clean it for a retry and
+	// report any leftovers. A database that pg_restore committed is
 	// reported and must be recreated by the operator.
 	restored := false
 	defer func() {
 		if err != nil {
-			_ = removeContents(opts.ArtifactDir)
+			err = cleanFailedOutput(opts.ArtifactDir, err)
 			if restored {
 				err = fmt.Errorf("%w; the database already holds the restored rows: drop and recreate it before retrying", err)
 			}
 		}
 	}()
-	for _, b := range v.Blobs {
-		f, err := os.Open(blobPath(filepath.Join(v.Dir, BlobDir), b.SHA256))
-		if err != nil {
-			return r, err
+	// No restored row is written until every blob and its directory entry
+	// have been verified and flushed.
+	err = art.RestoreBatch(ctx, func(put artifactstore.RestoreFile) error {
+		root := filepath.Join(v.Dir, BlobDir)
+		for _, b := range v.Blobs {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			f, err := os.Open(blobPath(root, b.SHA256))
+			if err != nil {
+				return err
+			}
+			err = put(fileReader{ctx, f}, b.SHA256, b.Size)
+			_ = f.Close()
+			if stopped := ctx.Err(); stopped != nil {
+				return stopped
+			}
+			if err != nil {
+				return fmt.Errorf("artifact %s failed verification while restoring", b.SHA256)
+			}
+			r.Blobs++
 		}
-		_, err = art.Put(f, b.SHA256, b.Size)
-		_ = f.Close()
-		if err != nil {
-			return r, fmt.Errorf("artifact %s failed verification while restoring", b.SHA256)
-		}
-		r.Blobs++
+		return nil
+	})
+	if err != nil {
+		return r, err
 	}
 	list, cleanup, err := restoreList(ctx, conn, pgRestore, filepath.Join(v.Dir, DumpFile))
 	if err != nil {
@@ -485,11 +576,15 @@ func Restore(ctx context.Context, store *postgres.Store, v Verified, opts Restor
 	if len(st.Blobs) != len(v.Blobs) {
 		return r, errors.New("restored artifact rows differ from the backup artifact list")
 	}
+	buf := make([]byte, transferSize)
 	for i, b := range st.Blobs {
 		if b != v.Blobs[i] {
 			return r, errors.New("restored artifact rows differ from the backup artifact list")
 		}
-		sha, n, err := hashFile(blobPath(opts.ArtifactDir, b.SHA256))
+		sha, n, err := hashFile(ctx, blobPath(opts.ArtifactDir, b.SHA256), buf)
+		if stopped := ctx.Err(); stopped != nil {
+			return r, stopped
+		}
 		if err != nil || sha != b.SHA256 || n != b.Size {
 			return r, fmt.Errorf("restored artifact %s is missing or altered", b.SHA256)
 		}
@@ -566,12 +661,8 @@ func Newest(dir string) (string, time.Time, error) {
 		if !e.IsDir() {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(dir, e.Name(), ManifestFile))
+		m, err := readManifest(filepath.Join(dir, e.Name()))
 		if err != nil {
-			continue
-		}
-		var m Manifest
-		if json.Unmarshal(raw, &m) != nil || m.Format != Format {
 			continue
 		}
 		if m.CreatedAt.After(at) {

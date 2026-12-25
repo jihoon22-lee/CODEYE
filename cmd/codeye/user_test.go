@@ -227,10 +227,19 @@ func TestUserPasswordReopensStoreAfterReading(t *testing.T) {
 
 func TestInvalidCommandChoicesExplainUsage(t *testing.T) {
 	cfg, _ := toolsConfig(t, "{}")
-	for _, args := range [][]string{{"tools", "--json", "--checklist"}, {"backup", "--config", cfg, "--format", "bad"}, {"cleanup", "--format", "bad"}} {
-		code, _, detail := cli(t, args...)
-		if code != 2 || !strings.Contains(detail, "--") {
-			t.Fatalf("%s: exit %d, %q", args[0], code, detail)
+	for _, tc := range []struct {
+		args   []string
+		option string
+	}{
+		{[]string{"tools", "--json", "--checklist"}, "--json"},
+		{[]string{"backup", "--config", cfg, "--format", "bad"}, "--format"},
+		{[]string{"restore", "--config", cfg, "--from", t.TempDir(), "--format", "bad"}, "--format"},
+		{[]string{"restore", "--config", cfg}, "--from"},
+		{[]string{"cleanup", "--format", "bad"}, "--format"},
+	} {
+		code, _, detail := cli(t, tc.args...)
+		if code != 2 || !strings.Contains(detail, tc.option) {
+			t.Fatalf("%s: exit %d, %q", tc.args[0], code, detail)
 		}
 	}
 }

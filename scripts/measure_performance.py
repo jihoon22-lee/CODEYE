@@ -14,6 +14,7 @@ CASES = {
     "disk-full": ("internal/httpapi", "TestMeasureDiskFull"),
     "api": ("internal/httpapi", "TestMeasureAPI"),
     "contention": ("internal/httpapi", "TestMeasureContention"),
+    "backup": ("internal/backup", "TestMeasureBackup"),
     "claims": ("internal/storage/postgres", "TestMeasureTrace"),
     "verify": ("cmd/codeye", "TestMeasureVerifyDB"),
     "cancel": ("internal/worker/executor", "TestMeasureCleanup"),
@@ -26,6 +27,7 @@ def main():
     parser.add_argument("--pool", choices=[4, 8, 12], type=int, default=4)
     parser.add_argument("--writers", type=int, choices=[8, 16], default=8, help="contention 동시 요청 수")
     parser.add_argument("--reverse", action="store_true")
+    parser.add_argument("--gib", type=int, choices=[1, 10], default=1, help="백업용 산출물의 크기(GiB)")
     parser.add_argument("--size", type=int, choices=[4, 20], default=20)
     parser.add_argument("--cancel-count", type=int, choices=[30, 1000], default=30)
     args = parser.parse_args()
@@ -37,14 +39,15 @@ def main():
             env = {k: v for k, v in env.items() if not k.startswith("CODEYE_")}
             env.update(CODEYE_TEST_DATABASE_URL=url, GOMAXPROCS=os.getenv("GOMAXPROCS", "2"),
                        CODEYE_TEST_POOL_SIZE=str(args.pool), CODEYE_TEST_WRITERS=str(args.writers),
-                       CODEYE_TEST_REVERSE=str(int(args.reverse)),
+                       CODEYE_TEST_REVERSE=str(int(args.reverse)), CODEYE_TEST_BACKUP_GIB=str(args.gib),
                        CODEYE_TEST_REVISION_MIB=str(args.size), CODEYE_TEST_CANCEL_COUNT=str(args.cancel_count))
             wrapper = []
             if args.case == "disk-full":
                 env["CODEYE_TEST_TMPFS"] = "1"
                 wrapper = ["-exec", "unshare --user --map-root-user --mount --propagation private --"]
             result = subprocess.run(["go", "test", *wrapper, "-tags", "codeye_measure", "-count=1",
-                                     "-timeout=30m", "-run", f"^{test}$", "-v", f"./{package}"],
+                                     "-timeout=3h" if args.case == "backup" else "-timeout=30m",
+                                     "-run", f"^{test}$", "-v", f"./{package}"],
                                     env=env, cwd=ROOT, stdout=subprocess.PIPE, text=True)
             rows = []
             for line in result.stdout.splitlines():

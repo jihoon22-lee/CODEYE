@@ -503,3 +503,113 @@ func TestVerifyRejectsIncompleteSets(t *testing.T) {
 		t.Fatal("empty dirs only")
 	}
 }
+
+func TestBackupCleanupPreservesBothErrors(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "partial")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cleanFailedOutput(file, context.Canceled); !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "could not remove incomplete output") {
+		t.Fatalf("missing cleanup error: %v", err)
+	}
+	if runtime.GOOS == "linux" && os.Geteuid() != 0 {
+		if err := os.Chmod(dir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		got := cleanFailedOutput(dir, context.Canceled)
+		if !errors.Is(got, context.Canceled) || !errors.Is(got, os.ErrPermission) {
+			t.Fatalf("lost failure removing an entry: %v", got)
+		}
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := cleanFailedOutput(dir, context.Canceled); got != context.Canceled {
+		t.Fatal(got)
+	}
+	if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("file left after cleanup")
+	}
+}
+
+func TestBackupFileReadStopsBetweenBuffers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "blob")
+	data := bytes.Repeat([]byte("x"), transferSize+1)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r := fileReader{ctx, f}
+	buf := make([]byte, transferSize)
+	if n, err := r.Read(buf); err != nil || n != len(buf) {
+		t.Fatalf("first read: %d, %v", n, err)
+	}
+	cancel()
+	if n, err := r.Read(buf); n != 0 || !errors.Is(err, context.Canceled) {
+		t.Fatalf("read after cancel: %d, %v", n, err)
+	}
+	if _, _, err := hashFile(ctx, path, buf); !errors.Is(err, context.Canceled) {
+		t.Fatalf("hash after cancel: %v", err)
+	}
+	if _, err := VerifyContext(ctx, filepath.Dir(path)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("verify after cancel: %v", err)
+	}
+	if err := copyBlob(ctx, "", "", postgres.Blob{}, buf); !errors.Is(err, context.Canceled) {
+		t.Fatalf("copy after cancel: %v", err)
+	}
+}
+
+func TestVerifyUsesOneManifestAndItsExactList(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "archive")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	put := func(name string, data []byte) FileEntry {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return FileEntry{File: name, SHA256: digest(data), Size: int64(len(data))}
+	}
+	m := Manifest{Format: Format, CreatedAt: time.Now().UTC(), MigrationVersion: 1, Database: put(DumpFile, []byte("dump")),
+		Artifacts: ArtifactsEntry{List: put(ArtifactsFile, []byte("[]\n\n"))}}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range [][]byte{
+		append(bytes.Clone(raw), []byte(" {}")...),
+		append([]byte(`{"format":"codeye-backup/0.1",`), raw[1:]...),
+	} {
+		put(ManifestFile, bad)
+		if _, err := Verify(dir); err == nil || !strings.Contains(err.Error(), ManifestFile) {
+			t.Fatalf("accepted ambiguous manifest: %v", err)
+		}
+		if _, _, err := Newest(base); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("doctor accepted an ambiguous manifest")
+		}
+	}
+	put(ManifestFile, append(bytes.Clone(raw), '\n'))
+	if _, err := Verify(dir); err != nil {
+		t.Fatal(err)
+	}
+	if name, _, err := Newest(base); err != nil || name != "archive" {
+		t.Fatalf("doctor: %q %v", name, err)
+	}
+	// Both lists decode to zero entries. Neither has the manifest's bytes.
+	for _, altered := range []string{"[]", "[  ]"} {
+		put(ArtifactsFile, []byte(altered))
+		if _, err := Verify(dir); err == nil || !strings.Contains(err.Error(), "does not match the manifest") {
+			t.Fatalf("accepted a different list: %v", err)
+		}
+	}
+}

@@ -1233,19 +1233,20 @@ codeye restore --config "$HOME/.config/codeye/restored.json" --from /mnt/backup/
 ### 복원 전 검증
 
 - 대상 설치가 실행 중이거나 불일치하면 거부한다. 대상 `state_dir`에 `agent/node.json`이나 `admin.json`이 있으면 거부한다. 새 `state_dir`가 필요하다.
-- 세트 검증: manifest를 엄격하게 읽고 형식을 확인한다. dump와 목록의 hash·크기, 목록 정렬, 각 내용의 hash·크기, 총계를 확인한다. 하나라도 다르면 대상에 아무것도 쓰지 않는다.
+- manifest 한 개만 읽는다. 중복 키와 뒤에 붙은 다른 값은 거부한다. dump와 목록의 hash·크기, 목록 정렬, 각 내용의 hash·크기, 총계를 확인한다. 검증한 목록을 그대로 사용한다. 하나라도 다르면 대상 DB와 산출물 저장소에 아무것도 쓰지 않는다.
+- `codeye backup`과 `codeye restore`는 큰 파일을 읽는 중에도 취소 신호를 확인한다. 진행 중인 파일 읽기·쓰기와 동기화가 돌아오기까지 시간이 걸릴 수 있다. 업그레이드에서 백업 명령이 이미 성공했으면 세트 검증과 `prepared` 기록을 마친 뒤 첫 정지 전에 중단한다.
 - manifest의 migration 버전이 이 바이너리보다 높으면 거부한다. 낮으면 복원 뒤 관리형 모드의 `up`·`start`가 migration을 적용하고(먼저 `pg_dump` 사본), external 모드의 start는 `codeye migrate`를 요구한다.
 - 대상 DB의 현재 schema에 표가 하나라도 있으면 거부한다(`not empty`). 대상 산출물 디렉터리에 파일이 있으면 거부한다. 병합이나 덮어쓰기는 ID 충돌과 근거 혼합 위험이 있어 하지 않는다.
 
 ### 복원과 fencing
 
-1. 내용을 산출물 저장소의 쓰기 경로(`artifactstore.Put`)로 넣는다.
+1. 빈 산출물 저장소에 순서대로 복원한다. 평소 업로드와 같은 방식으로 각 파일의 크기와 SHA-256을 확인하고 파일을 동기화한 뒤 옮긴다. 디렉터리 동기화를 지원하는 환경에서는 바뀐 디렉터리와 그 상위 디렉터리를 모두 동기화한 뒤에만 DB 복원을 시작한다.
 2. `pg_restore --list` 결과에서 `SCHEMA public`·`COMMENT ON SCHEMA public` 항목을 뺀다. 그 목록으로 `pg_restore --use-list --exit-on-error --single-transaction --no-owner --no-privileges`를 실행한다.
 3. 복원된 행 수가 manifest와 같은지 비교한다. 확정 산출물 행마다 내용이 있는지 다시 hash해 확인한다.
 4. **fence.** 한 트랜잭션에서 모든 노드를 철회하고 그 워커를 `stopped`로 둔다. 모든 세션을 철회하고, 쓰지 않은 로그인 토큰을 사용 처리하고, 쓰지 않은 등록 토큰을 철회한다. `leased` attempt는 lease를 지금으로 끝낸 뒤 기존 만료 경로(`ExpireAttempt`)로 `recovery_required`로 둔다. 예약은 유지한다. 대기 중인 run, 예약, 이미 만든 예약 회차는 그대로라서 같은 회차가 다시 만들어지지 않는다.
 5. `admin.json`에 manifest의 사용자 ID를 쓴다.
 
-실패하면 복원 과정에서 쓴 대상 산출물을 비운다. `pg_restore`가 성공한 뒤 다른 단계에서 실패했다면 새 빈 DB와 새 `state_dir`를 준비해 다시 복원한다.
+실패하면 복원 과정에서 쓴 대상 산출물을 비운다. 백업이나 복원 도중 쓴 파일을 지울 수 없었으면 원래 오류와 함께 정리 실패를 알린다. 재시도 전에 대상이 비어 있는지 확인한다. `pg_restore`가 성공한 뒤 다른 단계에서 실패했다면 새 빈 DB와 새 `state_dir`를 준비해 다시 복원한다.
 
 복원 뒤 `codeye up`(또는 `start`)은 새 노드로 등록한다. 이전 노드 credential과 세션은 거부된다. 이전 epoch의 lease 갱신은 `ErrStaleAttempt`다. 복원 시점에 실행 중이던 run은 `recovery_required`로 남고 예약을 쥔다. 원본 설치의 그 프로세스가 끝났는지(원본을 `codeye stop`했는지) 확인한다. 그 뒤 실행 화면의 "확인을 기록하고 다시 실행"이나 `codeye run recover --id RUN_ID --confirm-cleanup`으로 정리를 확인하면 예약이 풀리고 같은 요청의 새 run이 들어간다. 정지 뒤에 백업하면 이 경우가 생기지 않는다.
 

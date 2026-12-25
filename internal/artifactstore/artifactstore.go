@@ -11,6 +11,7 @@
 package artifactstore
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -54,6 +55,48 @@ func Key(sha string) string { return "sha256/" + sha[:2] + "/" + sha }
 // Put stores exactly size bytes from r whose SHA-256 must equal sha. It reads
 // at most size+1 bytes. It returns the storage key.
 func (s *Store) Put(r io.Reader, sha string, size int64) (string, error) {
+	return s.put(r, sha, size, nil, nil)
+}
+
+// RestoreFile verifies and installs one file in an offline restore. The
+// restored set is durable only after RestoreBatch returns successfully.
+type RestoreFile func(r io.Reader, sha string, size int64) error
+
+// RestoreBatch is for a new, empty store not visible to any service.
+// fill calls put synchronously, one file at a time. The caller must remove
+// the output on failure and wait for success before restoring database rows.
+// File syncs happen before each rename as in Put. Flush the affected hash
+// directories (at most 256) and then their parent once for the entire set.
+func (s *Store) RestoreBatch(ctx context.Context, fill func(put RestoreFile) error) error {
+	prefixes := make(map[string]struct{})
+	buf := make([]byte, 32<<10)
+	put := func(r io.Reader, sha string, size int64) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		_, err := s.put(r, sha, size, buf, prefixes)
+		return err
+	}
+	if err := fill(put); err != nil {
+		return err
+	}
+	for dir := range prefixes {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := syncDir(dir); err != nil {
+			return err
+		}
+	}
+	if len(prefixes) > 0 {
+		if err := syncDir(filepath.Join(s.dir, "sha256")); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
+func (s *Store) put(r io.Reader, sha string, size int64, buf []byte, prefixes map[string]struct{}) (string, error) {
 	if !shaPattern.MatchString(sha) || size < 0 {
 		return "", ErrIntegrity
 	}
@@ -70,7 +113,7 @@ func (s *Store) Put(r io.Reader, sha string, size int64) (string, error) {
 		}
 	}()
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(tmp, h), io.LimitReader(r, size+1))
+	n, err := io.CopyBuffer(io.MultiWriter(tmp, h), io.LimitReader(r, size+1), buf)
 	if err != nil {
 		return "", err
 	}
@@ -110,6 +153,10 @@ func (s *Store) Put(r io.Reader, sha string, size int64) (string, error) {
 		return key, nil
 	}
 	keep = true
+	if prefixes != nil {
+		prefixes[prefix] = struct{}{}
+		return key, nil
+	}
 	if err := syncDir(prefix); err != nil {
 		return "", err
 	}

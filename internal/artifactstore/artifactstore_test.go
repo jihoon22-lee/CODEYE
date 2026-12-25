@@ -2,12 +2,14 @@ package artifactstore
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -102,5 +104,89 @@ func TestPutReplacesSameSizeTamperedFile(t *testing.T) {
 	}
 	if verify(final, hashOf(bad), int64(len(body))) {
 		t.Fatal("verify accepted wrong hash")
+	}
+}
+
+func TestRestoreBatchVerifiesEachFile(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, wrong := range []struct {
+		body, want string
+		size       int64
+		err        error
+	}{{"a", "a", 0, ErrTooLarge}, {"a", "b", 1, ErrIntegrity}, {"a", "a", 2, ErrIntegrity}} {
+		err := s.RestoreBatch(t.Context(), func(put RestoreFile) error {
+			return put(strings.NewReader(wrong.body), hashOf([]byte(wrong.want)), wrong.size)
+		})
+		if !errors.Is(err, wrong.err) || tmpEntries(t, dir) != 0 {
+			t.Fatalf("wrong size or hash: %v", err)
+		}
+	}
+	data := [][]byte{[]byte("a"), {}, bytes.Repeat([]byte("verified"), 8193)}
+	err = s.RestoreBatch(t.Context(), func(put RestoreFile) error {
+		for _, b := range data {
+			if err := put(bytes.NewReader(b), hashOf(b), int64(len(b))); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range data {
+		sha := hashOf(b)
+		if !verify(filepath.Join(dir, filepath.FromSlash(Key(sha))), sha, int64(len(b))) {
+			t.Fatal("changed content")
+		}
+	}
+	if tmpEntries(t, dir) != 0 {
+		t.Fatal("temporary file left behind")
+	}
+}
+
+func TestRestoreBatchMustFinishBeforePublishing(t *testing.T) {
+	for _, why := range []string{"input", "cancel", "directory"} {
+		t.Run(why, func(t *testing.T) {
+			if why == "directory" && runtime.GOOS == "windows" {
+				t.Skip("no directory sync on Windows")
+			}
+			dir := t.TempDir()
+			s, err := Open(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			b := []byte("restore")
+			sha := hashOf(b)
+			var want error
+			err = s.RestoreBatch(ctx, func(put RestoreFile) error {
+				if err := put(bytes.NewReader(b), sha, int64(len(b))); err != nil {
+					t.Fatal(err)
+				}
+				switch why {
+				case "input":
+					want = io.ErrUnexpectedEOF
+					return want
+				case "cancel":
+					cancel()
+					want = context.Canceled
+				case "directory":
+					// Fail the last directory flush after a verified rename.
+					if err := os.Rename(filepath.Join(dir, "sha256", sha[:2]), filepath.Join(dir, "moved")); err != nil {
+						t.Fatal(err)
+					}
+					want = os.ErrNotExist
+				}
+				return nil
+			})
+			if err == nil || !errors.Is(err, want) {
+				t.Fatalf("restore returned %v, want %v", err, want)
+			}
+		})
 	}
 }
