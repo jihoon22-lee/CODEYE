@@ -284,7 +284,10 @@ func TestTimeoutKillsProcessTree(t *testing.T) {
 	}
 }
 
-func TestCancelKillsProcessTree(t *testing.T) {
+func TestCancelKillsProcessTree(t *testing.T) { cancelProcessTree(t) }
+
+func cancelProcessTree(t *testing.T) time.Duration {
+	t.Helper()
 	ws := newWorkspace(t)
 	spec := helperSpec(t, ws, "tree", "2", "wait")
 	spec.Grace = 500 * time.Millisecond
@@ -296,6 +299,7 @@ func TestCancelKillsProcessTree(t *testing.T) {
 		done <- e.Run(ctx, spec)
 	}()
 	pids := treePids(t, ws) // grandchild exists before cancelling
+	start := time.Now()
 	cancel()
 	var res Result
 	select {
@@ -303,6 +307,7 @@ func TestCancelKillsProcessTree(t *testing.T) {
 	case <-time.After(60 * time.Second):
 		t.Fatal("Run did not return after cancel")
 	}
+	elapsed := time.Since(start)
 	requireClean(t, res, StatusCancelled)
 	if res.Reason != "context_cancelled" {
 		t.Fatalf("reason = %s", res.Reason)
@@ -310,6 +315,7 @@ func TestCancelKillsProcessTree(t *testing.T) {
 	for _, pid := range pids {
 		assertDead(t, pid)
 	}
+	return elapsed
 }
 
 // OnStdout sees the output while the process runs, and a cancel it makes

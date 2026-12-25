@@ -72,6 +72,14 @@ func newPool(t *testing.T, url, schema string) *pgxpool.Pool {
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
 	cfg.ConnConfig.RuntimeParams["timezone"] = "UTC"
 	cfg.MaxConns = 4
+	if strings.HasPrefix(t.Name(), "TestMeasure") {
+		switch os.Getenv("CODEYE_TEST_POOL_SIZE") {
+		case "8":
+			cfg.MaxConns = 8
+		case "12":
+			cfg.MaxConns = 12
+		}
+	}
 	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)

@@ -109,6 +109,27 @@
 
 ## 시험 실행 방법
 
+### 성능 측정
+
+Linux에서 통합 시험과 같은 도구로 아래 명령을 하나씩 실행한다. 모두 임시 PostgreSQL을 만들고 지운다. 기존 서비스와 모델을 사용하지 않는다. 표준 출력은 JSON 배열이고 시간은 밀리초다. 시험 실패나 표본 누락은 실패로 처리한다.
+
+```sh
+python3 scripts/measure_performance.py verify --size 20
+python3 scripts/measure_performance.py verify --size 4
+python3 scripts/measure_performance.py api --pool 4
+python3 scripts/measure_performance.py contention --pool 4
+python3 scripts/measure_performance.py contention --pool 4 --reverse
+python3 scripts/measure_performance.py claims
+python3 scripts/measure_performance.py cancel --cancel-count 1000
+npm --prefix web run test:e2e -- measure.spec.ts
+```
+
+- 저장 보고서(TC-604~614)는 생성기 31의 예시에서 영향 문장을 키워 **합계** 500 MiB를 만든다. 하나에 20 MiB 또는 4 MiB다. 자료 준비를 뺀 확인 시간, 시험 프로세스의 CPU 시간과 누적 할당량(MiB), 준비를 포함한 최대 RSS(MiB)를 구분한다. 일반 보고서의 분포를 대표하지 않는다.
+- 실행 등록·상태·이력 50건(TC-50, TC-99)은 클라이언트 1·4·8개로 각 조건의 첫 요청을 클라이언트마다 빼고 잰다. SSE는 작업 생성 응답부터 상태 수신까지다. 등록 경합은 한 프로젝트와 여덟 프로젝트에 80건씩 번갈아 보내며 반대 순서로도 잰다. 한 조건의 요청 수를 해당 묶음의 경과 시간 합으로 나눠 처리량을 구한다. 풀은 4·8·12로 비교한다. 마지막에는 한 키로 다시 보내 실행이 하나인지 검사한다.
+- 배정(TC-21, TC-73)은 노드가 읽을 수 없는 작업만 둔 대기열에서 후보 조회 횟수·행 수를 잰다. 취소(TC-63)는 세 프로세스가 시작된 뒤 취소부터 실행기 반환까지 재고 모두 종료됐는지 확인한다.
+- 웹은 빌드한 앱과 Chromium이 필요하다. 예시 응답으로 첫 화면의 모든 JS 파일 크기와 점검 목록의 입력부터 레이아웃 계산까지 잰다. 출력에서 `MEASURE `로 시작하는 줄이 표본이다.
+- 같은 머신에서 같은 도구 버전·CPU 한도(Go 기본 두 개)로 변경 전후를 잰다. 동시 작업과 메모리 압박이 다른 측정은 구분한다. p95는 오름차순 표본 수의 95%를 올림한 순위다. 정확도는 [평가](EVALUATION.md)에서 별도로 잰다.
+
 ### Go 시험
 
 ```sh

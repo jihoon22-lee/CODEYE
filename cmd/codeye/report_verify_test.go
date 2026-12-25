@@ -66,6 +66,40 @@ const policySecret = `password = "abcdefghijklmnop"`
 // still apply.
 func seedStoredReports(t *testing.T, pool *pgxpool.Pool) (project string, reports []seededReport, corrupt, foreign, policy string) {
 	t.Helper()
+	project, insert := reportInserter(t, pool)
+	for _, builder := range []string{"28", "29", "30", "31"} {
+		for _, name := range []string{"report.json", "report-slices.json", "report-pull-request.json"} {
+			reports = append(reports, seededReport{insert(builder, pinnedBody(t, builder, name)), builder})
+		}
+	}
+	var m map[string]any
+	if err := json.Unmarshal(pinnedBody(t, "31", "report.json"), &m); err != nil {
+		t.Fatal(err)
+	}
+	m["status"] = "done"
+	bad, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	corrupt = insert("31", bad)
+	foreign = insert("30", []byte(`{"not":"a report"}`))
+	if err := json.Unmarshal(pinnedBody(t, "31", "report.json"), &m); err != nil {
+		t.Fatal(err)
+	}
+	docs := m["documents"].(map[string]any)
+	statement := docs["contracts"].([]any)[0].(map[string]any)["statement"].(string) + " " + policySecret
+	docs["contracts"].([]any)[0].(map[string]any)["statement"] = statement
+	docs["comparisons"].([]any)[0].(map[string]any)["statement"] = statement
+	quoted, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy = insert("31", quoted)
+	return project, reports, corrupt, foreign, policy
+}
+
+func reportInserter(t *testing.T, pool *pgxpool.Pool) (string, func(string, []byte) string) {
+	t.Helper()
 	ctx := context.Background()
 	s, err := openStore(ctx)
 	if err != nil {
@@ -121,35 +155,7 @@ func seedStoredReports(t *testing.T, pool *pgxpool.Pool) (project string, report
 		}
 		return id
 	}
-	for _, builder := range []string{"28", "29", "30", "31"} {
-		for _, name := range []string{"report.json", "report-slices.json", "report-pull-request.json"} {
-			reports = append(reports, seededReport{insert(builder, pinnedBody(t, builder, name)), builder})
-		}
-	}
-	var m map[string]any
-	if err := json.Unmarshal(pinnedBody(t, "31", "report.json"), &m); err != nil {
-		t.Fatal(err)
-	}
-	m["status"] = "done"
-	bad, err := json.Marshal(m)
-	if err != nil {
-		t.Fatal(err)
-	}
-	corrupt = insert("31", bad)
-	foreign = insert("30", []byte(`{"not":"a report"}`))
-	if err := json.Unmarshal(pinnedBody(t, "31", "report.json"), &m); err != nil {
-		t.Fatal(err)
-	}
-	docs := m["documents"].(map[string]any)
-	statement := docs["contracts"].([]any)[0].(map[string]any)["statement"].(string) + " " + policySecret
-	docs["contracts"].([]any)[0].(map[string]any)["statement"] = statement
-	docs["comparisons"].([]any)[0].(map[string]any)["statement"] = statement
-	quoted, err := json.Marshal(m)
-	if err != nil {
-		t.Fatal(err)
-	}
-	policy = insert("31", quoted)
-	return p.ID, reports, corrupt, foreign, policy
+	return p.ID, insert
 }
 
 // checkVerifySchema compares the output's fields with
