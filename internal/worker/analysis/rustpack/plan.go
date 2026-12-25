@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
@@ -20,13 +21,18 @@ const (
 	ReasonScopeNoPackage  = "scope_has_no_cargo_package"
 )
 
-// moduleTask is one planned Cargo module (an outermost Cargo.toml directory).
+// moduleTask is one Cargo workspace or independent package.
 type moduleTask struct {
 	Key, Title, Dir string
 	// Patterns are the scope paths relative to Dir; "." covers the module.
 	Patterns []string
 	// Files are the in-scope .rs files of the module, snapshot-relative.
 	Files []string
+	Roots cargoRoots
+}
+
+func (m moduleTask) owns(p string) bool {
+	return pack.UnderDir(p, m.Dir) && (len(m.Roots) == 0 || m.Roots.owner(path.Dir(p)) == m.Dir)
 }
 
 type planResult struct {
@@ -60,12 +66,9 @@ func scopeCovers(rel string, patterns []string) bool {
 	return false
 }
 
-// planModules derives the Cargo modules from the manifest and scope only: a
-// module is the directory of a Cargo.toml that has no Cargo.toml in an
-// ancestor directory (so a virtual workspace and its members are one module,
-// run with --workspace). A nested manifest that is not a workspace member is
-// not analyzed; its sources show as files_unlisted (docs/analyzers/rust.md#rust-계획).
-func planModules(m source.Manifest, scope domain.Scope, name, title string) (planResult, error) {
+// planModules assigns each Rust source to exactly one Cargo command.
+func planModules(job analysis.Job, name, title string) (planResult, error) {
+	m, scope := job.Snapshot.Manifest, job.Scope
 	var scopePaths []string
 	switch scope.Kind {
 	case "", "full":
@@ -93,29 +96,19 @@ func planModules(m source.Manifest, scope domain.Scope, name, title string) (pla
 	}
 	sort.Strings(manifestDirs)
 	sort.Strings(rs)
-	// A root has no Cargo.toml in any ancestor directory (membership, not
-	// sort order: "-x" sorts before ".").
-	has := map[string]bool{}
-	for _, d := range manifestDirs {
-		has[d] = true
-	}
-	var roots []string
-	for _, d := range manifestDirs {
-		nested := false
-		for a := d; a != "."; {
-			a = pack.DirOf(a)
-			if has[a] {
-				nested = true
-				break
-			}
-		}
-		if !nested {
-			roots = append(roots, d)
+	roots := moduleRoots(job.Snapshot.SnapshotDir, manifestDirs, files)
+	owned := map[string][]string{}
+	for _, file := range rs {
+		if root := roots.owner(path.Dir(file)); root != "" {
+			owned[root] = append(owned[root], file)
 		}
 	}
 	var out []moduleTask
 	index := 0
-	for _, root := range roots {
+	for _, root := range manifestDirs {
+		if !roots[root] {
+			continue
+		}
 		patterns := []string{"."}
 		if scopePaths != nil {
 			set := map[string]bool{}
@@ -138,14 +131,7 @@ func planModules(m source.Manifest, scope domain.Scope, name, title string) (pla
 			}
 		}
 		var inScope []string
-		candidates := rs
-		if root != "." {
-			candidates = rs[sort.SearchStrings(rs, root+"/"):]
-		}
-		for _, f := range candidates {
-			if !pack.UnderDir(f, root) {
-				break
-			}
+		for _, f := range owned[root] {
 			if scopeCovers(pack.RelTo(f, root), patterns) {
 				inScope = append(inScope, f)
 			}
@@ -158,7 +144,7 @@ func planModules(m source.Manifest, scope domain.Scope, name, title string) (pla
 			index++
 			key = fmt.Sprintf("%s.m%02d", name, index)
 		}
-		out = append(out, moduleTask{Key: key, Title: title + " in " + root, Dir: root, Patterns: patterns, Files: inScope})
+		out = append(out, moduleTask{Key: key, Title: title + " in " + root, Dir: root, Patterns: patterns, Files: inScope, Roots: roots})
 	}
 	if len(out) == 0 && sourceInScope(m, scope) {
 		reason := ReasonScopeNoPackage

@@ -24,7 +24,6 @@ func (h *Handler) command(job analysis.Job, p testPlan, key, scratch, dir string
 // commandWith is command with the go toolchain a Go module's tests run with
 // (the configured one, or the one its go.mod needs from the node's module cache).
 func (h *Handler) commandWith(goTool *govet.Handler, job analysis.Job, p testPlan, key, scratch, dir string) (executor.Spec, string) {
-	suffix := strings.TrimPrefix(p.spec.Key, "test."+key)
 	toolPath := h.toolPath()
 	switch {
 	case key == "go":
@@ -108,10 +107,9 @@ func (h *Handler) commandWith(goTool *govet.Handler, job analysis.Job, p testPla
 		if h.rustTool == nil {
 			return executor.Spec{}, toolUnavailable
 		}
-		cache := filepath.Join(scratch, "cargo-home")
-		depKey := depdoc.TaskKey("rust", suffix)
-		if rec, ok := depdoc.ReadForModule(job.Scratch, depKey, "rust", p.dir, dependencyExpect(job)); ok && rec.Usable() && h.tools.DependencyCacheRoot != "" {
-			cache = filepath.Join(h.tools.DependencyCacheRoot, filepath.FromSlash(*rec.Cache.Key))
+		cache := p.cargoHome
+		if cache == "" {
+			cache = filepath.Join(scratch, "cargo-home")
 		}
 		env := h.rustTool.FetchEnv(cache, filepath.Join(scratch, "cargo-target"), "")
 		env["CARGO_NET_OFFLINE"] = "true"

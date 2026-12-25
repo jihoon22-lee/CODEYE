@@ -5,11 +5,9 @@ import (
 	"path"
 	"path/filepath"
 	"strconv"
-	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/govet"
-	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/rustpack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
@@ -25,24 +23,12 @@ func rustTestPlans(files map[string]source.Entry, mod rustpack.Module) []testPla
 	}
 	nextest := task(nextestKey+mod.Suffix, mod.Dir, "Rust nextest")
 	nextest.runner = "nextest"
-	if rustDocTargets(mod.Dir, files) {
+	if mod.Library {
 		spec.args = []string{"--doc"}
 		spec.spec.Title = "Rust 문서 테스트"
 		return []testPlan{nextest, spec}
 	}
 	return []testPlan{nextest}
-}
-
-func rustDocTargets(dir string, files map[string]source.Entry) bool {
-	for rel := range files {
-		if !pack.UnderDir(rel, dir) {
-			continue
-		}
-		if strings.HasSuffix(rel, "/src/lib.rs") || rel == "src/lib.rs" {
-			return true
-		}
-	}
-	return false
 }
 
 func (h *Handler) nextestCommand(job analysis.Job, p testPlan, scratch string, spec executor.Spec) (executor.Spec, string) {

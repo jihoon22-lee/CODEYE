@@ -36,10 +36,10 @@ type RustFetcher struct{}
 // Ecosystem implements Fetcher.
 func (RustFetcher) Ecosystem() string { return "rust" }
 
-// Plan uses cargo check's module planner: one module per outermost
-// Cargo.toml, keyed with cargo check's suffix.
+// Plan uses cargo check's module planner and key suffixes, including
+// nested applications with their own workspace or package.
 func (RustFetcher) Plan(job analysis.Job) ([]Module, error) {
-	mods, omitted, err := rustpack.PlanModules(job.Snapshot.Manifest, job.Scope)
+	mods, omitted, err := rustpack.PlanModules(job)
 	if err != nil {
 		return nil, err
 	}
@@ -155,6 +155,9 @@ func (RustFetcher) Fetch(ctx context.Context, env *Env, m Module) Outcome {
 		// cargo tasks of this attempt find it; the copy is removed again.
 		out.Limitations = append(out.Limitations, depdoc.LimVersionsNotPinned)
 		generated := filepath.Join(moduleDir, "Cargo.lock")
+		if _, err := os.Lstat(generated); !os.IsNotExist(err) {
+			return fail(domain.TaskFailed, depdoc.StateFailed, ReasonWorkspaceDrift)
+		}
 		defer os.Remove(generated)
 		res, ok = env.Exec(ctx, "cargo.generate-lockfile", spec(cargo.Cargo(), "generate-lockfile"), cache)
 		if !ok {

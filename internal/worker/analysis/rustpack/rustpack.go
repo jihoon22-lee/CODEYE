@@ -115,7 +115,7 @@ func planTasks(ctx context.Context, k Kind, job analysis.Job) ([]pack.Task, erro
 		return nil, err
 	}
 	d := k.descriptor()
-	pr, err := planModules(job.Snapshot.Manifest, job.Scope, d.Name, k.title())
+	pr, err := planModules(job, d.Name, k.title())
 	if err != nil {
 		return nil, err
 	}
@@ -404,7 +404,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	if task.Key == d.Name+".omitted" {
 		return pack.RunModuleLimit(ctx, job, d, a.Plan)
 	}
-	pr, err := planModules(job.Snapshot.Manifest, job.Scope, d.Name, a.kind.title())
+	pr, err := planModules(job, d.Name, a.kind.title())
 	if err != nil {
 		return pack.Failed(analysis.ReasonHandlerError, "plan_failed")
 	}
@@ -464,7 +464,7 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	}
 	for p := range files {
 		if path.Base(p) == "rust-toolchain.toml" || path.Base(p) == "rust-toolchain" {
-			if pack.UnderDir(p, mod.Dir) || pack.UnderDir(mod.Dir, pack.DirOf(p)) {
+			if mod.owns(p) || pack.UnderDir(mod.Dir, pack.DirOf(p)) {
 				// Real toolchain binaries are named by the operator; the
 				// repository's choice is only recorded (docs/analyzers/rust.md#rust-환경).
 				in.ExtraLimitations = append(in.ExtraLimitations, "rust_toolchain_file_ignored")
@@ -488,23 +488,17 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 		return executor.Spec{Executable: exe, Args: args, WorkspaceRoot: workspace, Dir: moduleDir, ProtectedRoots: protected, TempParent: dirs["tmp"],
 			Env: maps.Clone(env), Timeout: a.cfg.Timeout, StdoutLimit: a.cfg.StdoutLimit, StderrLimit: a.cfg.StderrLimit, Redact: redact}
 	}
-	cargoHome := dirs["cargo-home"]
-	if dep, ok := a.preparedCrates(job, mod.Key, d.Name, mod.Dir); ok {
-		ready := true
-		if dep.lockfile != "" {
-			// The module has no Cargo.lock; the one deps.rust generated
-			// pins what it fetched, and --locked reads it.
-			remove, err := placeLockfile(dep.lockfile, moduleDir)
-			if err != nil {
-				ready = false
-			} else {
-				defer remove()
-			}
-		}
-		if ready {
-			cargoHome, in.Dependencies = dep.home, dep.limitation
-		}
+	cargoHome, prepared, remove, err := a.PrepareModule(job, mod.Key, d.Name, mod.Dir)
+	if err != nil {
+		return pack.Failed(ReasonWorkspaceDrift)
 	}
+	if remove != nil {
+		defer remove()
+	}
+	if cargoHome == "" {
+		cargoHome = dirs["cargo-home"]
+	}
+	in.Dependencies = prepared
 	env := a.env(cargoHome, dirs["target"], "")
 	type step struct {
 		name string
@@ -607,14 +601,16 @@ func (a *Analyzer) Run(ctx context.Context, job analysis.Job, task analysis.Task
 	if in.Main != nil && in.Main.Status == executor.StatusExited {
 		in.DepInfo, in.DepInfoOK = readDepInfo(dirs["target"], roots, mod.Dir, files)
 	}
-	cfgFiles, known, external := ruleConfig(a.kind, files, mod.Dir, workspace, in.Source)
+	cfgFiles, known, external := ruleConfig(a.kind, files, *mod, workspace, in.Source)
 	in.ConfigFiles, in.ConfigKnown = cfgFiles, known
 	if external {
 		in.ExtraLimitations = append(in.ExtraLimitations, "external_cargo_config_present")
 	}
-	if len(mod.Patterns) != 1 || mod.Patterns[0] != "." {
+	if len(mod.Roots) > 1 || len(mod.Patterns) != 1 || mod.Patterns[0] != "." {
 		patterns := mod.Patterns
-		in.OutOfScope = func(rel string) bool { return !scopeCovers(pack.RelTo(rel, mod.Dir), patterns) }
+		in.OutOfScope = func(rel string) bool {
+			return !mod.owns(rel) || !scopeCovers(pack.RelTo(rel, mod.Dir), patterns)
+		}
 	}
 	doc := assemble(in)
 	if writeFailed {
@@ -751,7 +747,8 @@ var lintsSection = regexp.MustCompile(`(?m)^\s*(?:\[(?:workspace\.)?lints\b|(?:w
 // can also read configuration outside the snapshot: the directories above the
 // workspace copy are checked, since cargo and clippy search ancestors of the
 // working directory.
-func ruleConfig(k Kind, files map[string]source.Entry, mod, workspace string, read func(string) ([]byte, bool)) (cfg []obsdoc.ConfigFile, known, external bool) {
+func ruleConfig(k Kind, files map[string]source.Entry, selection moduleTask, workspace string, read func(string) ([]byte, bool)) (cfg []obsdoc.ConfigFile, known, external bool) {
+	mod := selection.Dir
 	set := map[string]string{}
 	add := func(p string) { set[p] = files[p].SHA256 }
 	for dir := mod; ; dir = pack.DirOf(dir) {
@@ -767,9 +764,9 @@ func ruleConfig(k Kind, files map[string]source.Entry, mod, workspace string, re
 	for p := range files {
 		base := path.Base(p)
 		switch {
-		case k == KindClippy && (base == "clippy.toml" || base == ".clippy.toml") && (pack.UnderDir(p, mod) || pack.UnderDir(mod, pack.DirOf(p))):
+		case k == KindClippy && (base == "clippy.toml" || base == ".clippy.toml") && (selection.owns(p) || pack.UnderDir(mod, pack.DirOf(p))):
 			add(p)
-		case base == "Cargo.toml" && pack.UnderDir(p, mod):
+		case base == "Cargo.toml" && selection.owns(p):
 			if b, ok := read(p); ok && lintsSection.Match(b) {
 				add(p)
 			}

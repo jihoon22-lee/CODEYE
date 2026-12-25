@@ -101,7 +101,7 @@
   - clippy는 `cargo clippy`가 아니라 `cargo-clippy`로 실행한다. 저장소 `[alias] clippy`가 외부 하위 명령을 가리기 때문이다(실측).
   - `--cap-lints warn`으로 deny lint가 빌드를 실패시켜 의존 crate 검사를 막는 일을 피한다. clippy가 함께 내는 rustc 진단은 cargo check와 같은 집합이라 버린다.
   - cap이 없는 cargo check는 deny lint를 관찰로 남기고 `lints_denied`로 실패한다.
-  - unsafe·panic review는 clippy의 allow-by-default lint 여섯 개를 켜서 한다. 모듈은 가장 바깥 Cargo.toml마다 하나이고 `--workspace --all-targets`, 기본 feature, host target이다.
+  - unsafe·panic review는 clippy의 allow-by-default lint 여섯 개를 켜서 한다. 모듈은 작업 공간과 별도 앱마다 하나이고(중첩은 A276), `--workspace --all-targets`, 기본 feature, host target이다.
 - 대안:
   - 운영자 레지스트리 캐시 플래그: cargo가 오프라인에서도 CARGO_HOME에 쓰므로 읽기 전용 캐시를 줄 수 없어 만들지 않았다.
   - `unwrap_used` 등 더 시끄러운 restriction lint: 테스트 코드에서 쏟아져 켜지 않았다.
@@ -142,7 +142,7 @@
 **A43 — Rust와 JS/TS 의존성 받기.** (기록 2026-11-19) REQ-012/014/015, NFR-006과 TC-200~205에 대해 A42의 틀로 Rust는 공유 `CARGO_HOME`에, JS/TS는 attempt 실행 사본의 `node_modules`에 받는다. Rust 받기는 저장소 코드 실행 허가를 따르고 JS/TS 받기는 허가와 무관하다.
 
 - 근거:
-  - Rust는 `cargo fetch --locked --target <host>`로 공유 캐시(`rust/cargo`)에 받고 cargo check·clippy가 그 `CARGO_HOME`을 `--offline`으로 읽는다. `Cargo.lock`이 없으면 `generate-lockfile`로 만든 것을 task 디렉터리에 두고 분석기가 실행하는 동안만 사본에 놓는다. 실행 사본에 남기면 작업 사이 되돌리기가 지우고, 뒤 작업이 manifest에 없는 파일을 보게 된다.
+  - Rust는 `cargo fetch --locked --target <host>`로 공유 캐시(`rust/cargo`)에 받고 cargo check·clippy가 그 `CARGO_HOME`을 `--offline`으로 읽는다. `Cargo.lock`이 없으면 `generate-lockfile`로 만든 것을 task 디렉터리에 두고 분석기가 실행하는 동안만 사본에 놓는다. 테스트에도 같은 규칙을 적용한다(A276). 실행 사본에 남기면 작업 사이 되돌리기가 지우고, 뒤 작업이 manifest에 없는 파일을 보게 된다.
   - Rust는 허가가 없으면 아무것도 시작하지 않는다(`dependency_consumers_not_allowed`, 받을 것 없음과 같이 성공 취급). cargo는 받는 동안 저장소 `.cargo/config.toml`을 읽고 받은 crate를 쓰는 분석기는 build script를 실행하므로, 허가 없이 받으면 쓰지 않을 crate를 받는 셈이다.
   - JS/TS의 tsc와 typescript-eslint는 `node_modules` 배치로 모듈을 풀고 공유 캐시를 직접 읽게 할 방법이 없다. 다운로드 캐시만 공유하고(`javascript/{npm,pnpm,yarn}`) 트리는 실행 사본에 만들어 attempt와 함께 지운다. 분석기는 기록의 `installed_dirs`에 적힌 실제 디렉터리만 받아들이고, 출처를 manifest에 묶을 수 없는 다른 `node_modules`는 거부한다.
   - JS/TS 받기는 lifecycle script와 pnpmfile을 끄고 실행해 저장소 코드를 실행하지 않으므로 허가와 무관하다. 허가에 묶으면 Git 저장소는 기본으로 받지 않게 되어 받기의 목적이 없어진다.
@@ -870,3 +870,9 @@
   - 분석기마다 제외 파일을 빼고 계획하는 안: 분석기 스무 개의 계획을 고쳐야 하고, 타입 검사기는 제외 파일을 읽어야 다른 파일을 맞게 검사한다.
   - 일부만 범위에 든 모듈도 분석하는 안: 범위 밖 파일을 지나는 순환을 놓치고도 순환이 없다고 말하게 된다.
 - 자세한 동작: [타입 검사기 선택](../analyzers/python.md#타입-검사기-선택) · [JS/TS 모듈 의존 규칙](../analyzers/javascript.md#jsts-모듈-의존-규칙) · [분석기 목적](../ANALYZERS.md#분석기-목적)
+
+**A276 — Cargo 작업 공간과 별도 앱을 실행 단위로 구분한다.** (기록 2026-12-25) REQ-007,008,012,014,015와 TC-115,200,1938. A27과 A43의 모듈 경계와 잠금 파일 사용을 구체화한다.
+
+- 설치한 Cargo 1.99.1의 오프라인 `metadata --no-deps`로 확인했다. 일반 패키지 아래의 앱, 자체 작업 공간, 명시적으로 제외한 디렉터리는 각각 자체 루트를 갖는다. `members`에 없는 경로 의존성은 작업 공간에 포함될 수 있다. 명시한 멤버는 제외 경로보다 앞서지만 글로브로 고른 멤버는 제외할 수 있다.
+- [모듈 계획](../analyzers/rust.md#rust-계획)은 스냅샷의 설정 해시를 확인하고 같은 규칙을 의존성 받기·검사·테스트에 적용한다. 해석에 실패하면 기존 상위 범위를 유지한다. 소속이 불분명한 파일의 미분석 기록을 지우지 않는다.
+- [준비한 잠금 파일](../analyzers/dependencies.md#rust-의존성-받기)을 모듈마다 따로 둔다. 하위 앱의 테스트에서도 받기 때 선택한 버전을 쓰며 상위 앱의 잠금 파일이나 다른 실행의 캐시를 적용하지 않는다. 외부 의존성이 없어도 잠금 파일은 필요할 수 있다.

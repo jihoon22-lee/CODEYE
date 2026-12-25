@@ -364,7 +364,7 @@ func TestReplayOutcomeTable(t *testing.T) {
 			}
 		}},
 		{"non-member crate", "nonmember", "check-nonmember", KindCheck, domain.TaskSucceeded, "", obsdoc.ExitSuccessWithoutFindings, []string{"src/lib.rs"}, false, func(t *testing.T, x replayResult) {
-			if x.doc.Coverage.FilesUnlisted != 1 || !slices.Contains(x.doc.Limitations, "rust_files_not_compiled") {
+			if *x.doc.Coverage.FilesInScope != 1 || x.doc.Coverage.FilesUnlisted != 0 || slices.Contains(x.doc.Limitations, "rust_files_not_compiled") {
 				t.Fatalf("coverage %+v %v", x.doc.Coverage, x.doc.Limitations)
 			}
 		}},

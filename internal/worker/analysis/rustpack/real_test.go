@@ -406,13 +406,23 @@ func TestRealWorkspace(t *testing.T) {
 	}
 }
 
-// TC-115: a package that is not a member of the root manifest is not part of
-// the build; its source is reported as not compiled, never as clean.
+// TC-115: the root command never claims the nested, independent package.
+// Each owns its sources and needs its own usable lockfile.
 func TestRealNonMemberCrateIsNotClaimed(t *testing.T) {
 	res, doc, _, _, _ := realRun(t, KindCheck, "nonmember", "cargo-check", "check-nonmember", domain.Scope{}, nil)
-	if res.Status != domain.TaskSucceeded || *doc.Coverage.FilesInScope != 2 || doc.Coverage.FilesUnlisted != 1 || !slices.Contains(doc.Limitations, "rust_files_not_compiled") ||
+	if res.Status != domain.TaskSucceeded || *doc.Coverage.FilesInScope != 1 || doc.Coverage.FilesUnlisted != 0 || slices.Contains(doc.Limitations, "rust_files_not_compiled") ||
 		!slices.Equal(doc.Coverage.ProcessedPaths, []string{"src/lib.rs"}) {
 		t.Fatalf("status %s/%s coverage %+v limitations %v", res.Status, res.Reason, doc.Coverage, doc.Limitations)
+	}
+	res, doc, _, _, _ = realRun(t, KindCheck, "nonmember", "cargo-check.m01", "", domain.Scope{}, nil)
+	if res.Status != domain.TaskFailed || res.Reason != ReasonLockMissing || doc.Module.Dir != "examples/other" {
+		t.Fatalf("unprepared app %s/%s %s", res.Status, res.Reason, doc.Module.Dir)
+	}
+	files := fixtureFiles(t, "nonmember")
+	files["examples/other/Cargo.lock"] = strings.ReplaceAll(files["Cargo.lock"], "nonmember", "other")
+	res, doc, _, _, _ = realRun(t, KindCheck, "nonmember", "cargo-check.m01", "", domain.Scope{}, files)
+	if res.Status != domain.TaskSucceeded || *doc.Coverage.FilesInScope != 1 || !slices.Equal(doc.Coverage.ProcessedPaths, []string{"examples/other/src/main.rs"}) {
+		t.Fatalf("prepared app %s/%s %+v", res.Status, res.Reason, doc.Coverage)
 	}
 }
 

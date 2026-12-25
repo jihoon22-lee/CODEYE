@@ -72,7 +72,8 @@
 - **환경.** cargo check와 같다. `RUSTUP_TOOLCHAIN` 없이 운영자 toolchain을 쓰고 `CARGO_TARGET_DIR`는 task별이다. `CARGO_HOME=<받기 캐시>/rust/cargo`이며 `CARGO_NET_OFFLINE`만 뺀다.
 - **lockfile 없음.** `generate-lockfile`이 버전을 고른다(한계 `dependency_versions_not_pinned`).
   - 만든 `Cargo.lock`은 task 디렉터리에 옮겨 두고 실행 사본에서는 지운다.
-  - cargo check·clippy는 실행하는 동안만 그 파일을 모듈 디렉터리에 두고(`--locked`가 읽는다) 끝나면 지운다.
+  - cargo check·clippy·cargo doc·기존 테스트는 각각 실행하는 동안만 그 파일을 해당 모듈 디렉터리에 두고 `--locked`로 읽은 뒤 지운다. 작업 사본에 이미 다른 파일이 생기면 덮어쓰지 않고 `workspace_drift`로 남긴다.
+  - 외부 의존성이 없어 `no_dependencies`로 끝나도 버전을 정하며 만든 파일을 같은 시도의 같은 모듈에서 쓴다. 이때 캐시는 비어 있고 내려받은 수는 0이다.
   - 파일이 없으면 기록을 쓰지 않은 것처럼 실행한다.
 - **캐시.** 공유 캐시 key `rust/cargo`. 레지스트리 색인·crate 파일·푼 소스가 크기 상한과 cache 저장 영역에 센다. 받은 뒤 `Cargo.toml`·`Cargo.lock`이 바뀌었으면 `workspace_drift`다.
 - **분석기.** cargo check·clippy는 기록이 `prepared`·`partial`이면 그 `CARGO_HOME`을 쓰고 `offline_scratch_cargo_home` 대신 `dependencies_prepared`(`partial`이면 `dependencies_partially_prepared`)를 남긴다.
