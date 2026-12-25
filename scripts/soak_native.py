@@ -2,6 +2,7 @@
 """격리된 Linux Native 설치에서 같은 분석을 반복하고, 회차별 유휴 상태와 메모리를 JSONL로 기록한다."""
 import argparse
 import hashlib
+from http.client import IncompleteRead
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.error import HTTPError, URLError
 
 from instance_smoke import Session, free_port
 from private_install import instances, matches, private_install
@@ -61,14 +63,56 @@ def sample(binary, state):
     return roles, rss, swap, len(children - set(roles.values()))
 
 
-def check_db(probe):
+class SoakSession(Session):
+    """Continue past transient API errors, but fail every affected sample."""
+
+    http_errors = 0
+
+    def request(self, method, path, payload=None, headers=None, raw=False, timeout=10):
+        # Repeat the same request, never enqueue again with a fresh key.
+        repeatable = method == "GET" or (method == "POST" and headers and headers.get("Idempotency-Key"))
+        for attempt in range(1, 4):
+            try:
+                return super().request(method, path, payload, headers, raw, timeout)
+            except HTTPError as exc:
+                if exc.code not in (502, 503, 504):
+                    raise
+                exc.close()
+                reason = f"http_{exc.code}"
+            except (ConnectionError, TimeoutError, URLError, IncompleteRead):
+                reason = "transport"
+            self.http_errors += 1
+            emit(kind="http_error", method=method, attempt=attempt, reason=reason)
+            if not repeatable or attempt == 3:
+                raise RuntimeError("시험 설치의 API 요청을 완료하지 못했습니다")
+            time.sleep(attempt)
+
+
+def check_db(probe, number):
     sql = """SELECT count(*),
         count(*) FILTER (WHERE number <> 1 OR epoch <> 1),
         count(*) FILTER (WHERE status <> 'released' OR cleanup_state IS DISTINCT FROM 'confirmed'),
         (SELECT count(*) FROM capacity_reservations WHERE released_at IS NULL)
         FROM attempts"""
-    values = subprocess.check_output(["psql", "-XwAt", "-c", sql], env=probe, text=True, timeout=15)
-    return dict(zip(("attempts", "retries", "unconfirmed", "reservations"), map(int, values.strip().split("|")), strict=True))
+    # The startup probe has a very short connect timeout. A slow connection
+    # here must not submit another analysis or erase earlier observations.
+    env = dict(probe, PGCONNECT_TIMEOUT="10")
+    for attempt in range(1, 4):
+        try:
+            values = subprocess.check_output(["psql", "-XwAt", "-v", "ON_ERROR_STOP=1", "-c", sql],
+                                             env=env, text=True, stderr=subprocess.PIPE, timeout=15)
+            fields = ("attempts", "retries", "unconfirmed", "reservations")
+            return dict(zip(fields, map(int, values.strip().split("|")), strict=True), probe_retries=attempt - 1)
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode != 2:
+                raise
+            reason = "connection"
+        except subprocess.TimeoutExpired:
+            reason = "timeout"
+        emit(kind="db_probe_error", number=number, attempt=attempt, reason=reason)
+        if attempt == 3:
+            raise RuntimeError("시도와 예약의 정리 상태를 확인하지 못했습니다")
+        time.sleep(attempt)
 
 
 def run_once(session, project):
@@ -103,26 +147,29 @@ def measure(session, project, binary, state, probe, opts):
     emit(kind="start", duration=opts.seconds, interval=opts.interval, unix=time.time())
     while time.monotonic() - start < opts.seconds:
         began = time.monotonic()
+        prior_errors = session.http_errors
         status, missing = run_once(session, project)
+        http_errors = session.http_errors - prior_errors
         elapsed = time.monotonic() - began
         time.sleep(3)
-        db = check_db(probe)
         roles, rss, swap, extra = sample(binary, state)
+        db = check_db(probe, len(rows) + 1)
         if rows and roles != rows[-1]["roles"]:
             restarts += 1
-        ok = (not missing and db["attempts"] == len(rows) + 1 and not any(
+        ok = (not missing and not http_errors and db["attempts"] == len(rows) + 1 and not any(
             (extra, db["retries"], db["unconfirmed"], db["reservations"], restarts)))
         failures += int(not ok)
         row = dict(kind="sample", number=len(rows) + 1, seconds=round(time.monotonic() - start, 3),
                    latency=round(elapsed, 3), status=status, missing=missing, roles=roles,
-                   rss_kib=rss, swap_kib=swap, extra_children=extra, ok=ok, **db)
+                   rss_kib=rss, swap_kib=swap, extra_children=extra, http_errors=http_errors, ok=ok, **db)
         rows.append(row)
         emit(**row)
         next_start = min(began + opts.interval, start + opts.seconds)
         time.sleep(max(0, next_start - time.monotonic()))
     memory = compare(rows)
     return dict(kind="end", seconds=round(time.monotonic() - start, 3), samples=len(rows),
-                failures=failures, restarts=restarts, memory=memory)
+                failures=failures, restarts=restarts, memory=memory, http_errors=session.http_errors,
+                probe_retries=sum(row['probe_retries'] for row in rows))
 
 
 def main():
@@ -167,7 +214,7 @@ def main():
             cli("migrate")
             try:
                 cli("start", "--config", config)
-                session = Session(state, "http://" + addr)
+                session = SoakSession(state, "http://" + addr)
                 doc = session.request("POST", "projects", {
                     "name": "counter", "local_path": str(project),
                     "analysis": {"send_source_to_model": False, "fetch_dependencies": False, "run_build_scripts": True}})
