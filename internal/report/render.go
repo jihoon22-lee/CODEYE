@@ -789,6 +789,7 @@ var htmlFuncs = template.FuncMap{
 	"limitsHTML":      limitsHTML,
 	"cellText":        cellText,
 	"plainCells":      plainCellsHTML,
+	"plainItems":      plainItemsHTML,
 	"executionCells":  executionCells,
 	"artifactCells":   artifactCells,
 	"pair":            newPartArgs,
