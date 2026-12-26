@@ -1,9 +1,11 @@
 package report
 
 import (
+	"html/template"
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestExportGuideParagraphs(t *testing.T) {
@@ -35,6 +37,84 @@ func TestExportPlainCells(t *testing.T) {
 		table.Rows[1][0] = c
 		if table.PlainCells() {
 			t.Fatalf("would omit cell details: %+v", c)
+		}
+	}
+}
+
+// Check the two cell writers against an ordinary text-context action.
+// This includes characters HTML escapes differently from Markdown.
+func TestTextCellsMatchTemplate(t *testing.T) {
+	const reference = `{{range .}}<td>{{if .Code}}<code>{{.Text}}</code>{{else}}{{.Text}}{{end}}</td>{{end}}`
+	standard := template.Must(template.New("reference").Parse(reference))
+	render := template.Must(template.New("row").Funcs(htmlFuncs).Parse(htmlTextCells + `<tr>{{template "text-cells" (plainCells .)}}</tr>`))
+	var chars strings.Builder
+	for i := 0; i < 128; i++ {
+		chars.WriteByte(byte(i))
+	}
+	for _, tc := range []struct {
+		name    string
+		row     []secCell
+		compact bool
+	}{
+		{"empty", nil, false},
+		{"code and text", []secCell{code("한글 + <b>text</b>"), txt("일반 글자"), code(""), txt("")}, true},
+		{"characters", []secCell{code(chars.String()), txt(chars.String()), txt("𝄞 🦉 + &#43;")}, true},
+		{"wide", []secCell{code(strings.Repeat("한글+<", 8300)), txt("end")}, false},
+		{"many", []secCell{txt(strings.Repeat("x", 21000)), txt(strings.Repeat("y", 21000))}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := plainCellsHTML(tc.row).Compact != ""; got != tc.compact {
+				t.Fatalf("compact=%t", got)
+			}
+			var want, got strings.Builder
+			if err := standard.Execute(&want, tc.row); err != nil {
+				t.Fatal(err)
+			}
+			if err := render.Execute(&got, tc.row); err != nil {
+				t.Fatal(err)
+			}
+			if got.String() != "<tr>"+want.String()+"</tr>" {
+				t.Fatal("text values or markup changed")
+			}
+		})
+	}
+}
+
+func TestCellTextKeepsCharacterBoundaries(t *testing.T) {
+	text := strings.Repeat("a", (16<<10)-1) + "🦉<+>" + strings.Repeat("한글", 1<<14)
+	var got strings.Builder
+	for piece := range cellText(text) {
+		if !utf8.ValidString(piece) || len(piece) > (16<<10)+utf8.UTFMax-1 {
+			t.Fatalf("invalid chunk of length %d", len(piece))
+		}
+		got.WriteString(piece)
+	}
+	if got.String() != text {
+		t.Fatal("lost a character")
+	}
+	calls := 0
+	cellText(text)(func(piece string) bool { calls++; return false })
+	if calls != 1 {
+		t.Fatalf("continued to write after stop: %d chunks", calls)
+	}
+}
+
+func TestAppendixCellsPreserveStreamLabelsAndValues(t *testing.T) {
+	decoder, key, output := "json+v2", "build#1", "stdout+1"
+	exit := 9
+	e := Execution{ID: "compile", Status: "failed", Cleanup: "confirmed", ExitCode: &exit, Argv: []string{"compile", "a+b"}, Cwd: "src", StdoutArtifactID: &output, StdoutTruncated: true}
+	a := Artifact{ID: output, TaskKey: &key, Role: "stdout", MediaType: "text/plain", SHA256: "digest", SizeBytes: 1 << 36, Decoder: &decoder}
+	for _, tc := range []struct {
+		got  htmlCells
+		want []secCell
+	}{
+		{executionCells(e), []secCell{code("compile"), code("failed"), txt("9"), code("confirmed"), code("compile a+b"), code("src"), code("stdout+1 (truncated)"), code("-")}},
+		{artifactCells(a), []secCell{code(output), code(key), code("stdout"), code("text/plain"), code("digest"), txt("68719476736"), code(decoder)}},
+		{executionCells(Execution{}), []secCell{code(""), code(""), txt("없음"), code(""), code(""), code(""), code("-"), code("-")}},
+		{artifactCells(Artifact{}), []secCell{code(""), code("-"), code(""), code(""), code(""), txt("0"), code("-")}},
+	} {
+		if tc.got.Large != nil || tc.got.Compact != plainCellsHTML(tc.want).Compact {
+			t.Fatalf("got %+v, want %+v", tc.got, tc.want)
 		}
 	}
 }
