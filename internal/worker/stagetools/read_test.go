@@ -215,3 +215,43 @@ func TestReadSaysWhereASecretWasHidden(t *testing.T) {
 		}
 	}
 }
+
+// TC-1677, TC-1850: the text stays the same, but the reviewer may cite
+// only complete lines actually returned by the tool.
+func TestShownLinesStopAtClippingAndOmissions(t *testing.T) {
+	src := secretFiles{files: files{"a": "line one\n[REDACTED]\nline three\nline four\n" + strings.Repeat("line ", maxLineShown) + "\nline six\n"}, hidden: map[int]bool{2: true}}
+	r := NewReadSet(src)
+	for _, c := range []struct {
+		tool, args string
+		want       []LineRange
+	}{
+		{ToolReadFile, `{"path":"a"}`, []LineRange{{"a", 1, 1}, {"a", 3, 4}, {"a", 6, 6}}},
+		{ToolReadFile, `{"path":"a","start_line":2,"end_line":2}`, nil},
+		{ToolSearch, `{"pattern":"line|REDACTED"}`, []LineRange{{"a", 1, 1}, {"a", 3, 4}, {"a", 6, 6}}},
+		{ToolSearch, `{"pattern":"three|six"}`, []LineRange{{"a", 3, 3}, {"a", 6, 6}}},
+		{ToolListFiles, `{}`, nil},
+		{ToolReadFile, `{"path":"missing"}`, nil},
+	} {
+		r.TrackLines = false
+		plain := r.Call(t.Context(), c.tool, json.RawMessage(c.args))
+		r.TrackLines = true
+		got := r.Call(t.Context(), c.tool, json.RawMessage(c.args))
+		if plain.Shown != nil || got.Text != plain.Text || !slices.Equal(got.Shown, c.want) {
+			t.Errorf("%s: shown %v, want %v", c.args, got.Shown, c.want)
+		}
+	}
+	many := NewReadSet(files{"b": numbered(maxReadLines + 1)})
+	many.TrackLines = true
+	for _, c := range []struct {
+		tool, args string
+		end        int
+	}{
+		{ToolReadFile, `{"path":"b"}`, maxReadLines},
+		{ToolSearch, `{"pattern":"line"}`, maxHits},
+	} {
+		got := many.Call(t.Context(), c.tool, json.RawMessage(c.args))
+		if !slices.Equal(got.Shown, []LineRange{{"b", 1, c.end}}) {
+			t.Errorf("%s: %v", c.tool, got.Shown)
+		}
+	}
+}

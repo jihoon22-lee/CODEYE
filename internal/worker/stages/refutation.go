@@ -3,13 +3,16 @@ package stages
 import (
 	"cmp"
 	"encoding/json"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stagetools"
 )
 
 // A negative verdict can remove a problem from this and future reports.
@@ -71,21 +74,19 @@ func pathEndsHere(rest string) bool {
 // Two files must be mentioned separately. A single occurrence of
 // "old inventory.go" cannot establish a call to "inventory.go" as well.
 // Keeping just the outermost positions lets us accept either order.
-func mentions(text string, files map[string]bool) (firstEnd, lastStart int) {
+func mentions(text, file string) (firstEnd, lastStart int) {
 	firstEnd, lastStart = len(text)+1, -1
-	for file := range files {
-		for off := 0; off < len(text); {
-			start := strings.Index(text[off:], file)
-			if start == -1 {
-				break
-			}
-			start += off
-			off = start + len(file)
-			left, _ := utf8.DecodeLastRuneInString(strings.TrimSuffix(text[:start], "./"))
-			if !pathRune(left) && pathEndsHere(text[off:]) {
-				firstEnd = min(firstEnd, off)
-				lastStart = max(lastStart, start)
-			}
+	for off := 0; off < len(text); {
+		start := strings.Index(text[off:], file)
+		if start == -1 {
+			break
+		}
+		start += off
+		off = start + len(file)
+		left, _ := utf8.DecodeLastRuneInString(strings.TrimSuffix(text[:start], "./"))
+		if !pathRune(left) && pathEndsHere(text[off:]) {
+			firstEnd = min(firstEnd, off)
+			lastStart = max(lastStart, start)
 		}
 	}
 	return firstEnd, lastStart
@@ -108,14 +109,109 @@ func linkedPlaces(path string, from, to []string) bool {
 		return true
 	}
 	starts, ends := citedFiles(from), citedFiles(to)
+	if len(starts) == 0 || len(ends) == 0 {
+		return false
+	}
+	// Quoting the caller as well as a guard must not make the guard's
+	// file optional. Each new file needs its own mention.
 	for file := range starts {
-		if ends[file] {
-			return true
+		delete(ends, file)
+	}
+	if len(ends) == 0 {
+		return true
+	}
+	callerEnd, callerStart := len(path)+1, -1
+	for file := range starts {
+		end, start := mentions(path, file)
+		callerEnd, callerStart = min(callerEnd, end), max(callerStart, start)
+	}
+	for file := range ends {
+		guardEnd, guardStart := mentions(path, file)
+		if callerEnd > guardStart && guardEnd > callerStart {
+			return false
 		}
 	}
-	callerEnd, callerStart := mentions(path, starts)
-	guardEnd, guardStart := mentions(path, ends)
-	return callerEnd <= guardStart || guardEnd <= callerStart
+	return true
+}
+
+// reviewEvidence belongs to the second conversation only. A quotation
+// from the proposed verdict is not evidence that the reviewer inspected it.
+// Keep line ranges and command numbers, never a second copy of the text.
+type reviewEvidence struct {
+	problem  guide.Entry
+	mu       sync.Mutex
+	lines    map[string][]stagetools.LineRange
+	commands map[string]bool
+}
+
+func newReviewEvidence(problem guide.Entry) *reviewEvidence {
+	return &reviewEvidence{problem: problem, lines: map[string][]stagetools.LineRange{}, commands: map[string]bool{}}
+}
+
+func (r *reviewEvidence) note(result stagetools.Result) {
+	if result.IsError {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, span := range result.Shown {
+		r.lines[span.Path] = append(r.lines[span.Path], span)
+	}
+	if result.CheckedCommand != "" {
+		r.commands[result.CheckedCommand] = true
+	}
+}
+
+// saw accepts adjacent reads in either order, but never bridges a gap
+// (including a line withheld or cut short). The caller holds mu.
+func (r *reviewEvidence) saw(location string) bool {
+	at, ok := guide.ParsePlace(location)
+	if !ok {
+		return false
+	}
+	spans := r.lines[at.Path]
+	slices.SortFunc(spans, func(a, b stagetools.LineRange) int { return cmp.Compare(a.Start, b.Start) })
+	next := at.Start
+	for _, span := range spans {
+		if span.Start > next {
+			break
+		}
+		if span.End >= at.End {
+			return true
+		}
+		next = max(next, span.End+1)
+	}
+	return false
+}
+
+func (r *reviewEvidence) checked(v guide.Entry, path string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	from, to := r.problem.Strs("locations"), v.Strs("locations")
+	for _, id := range v.Strs("evidence") {
+		if r.commands[id] {
+			return linkedPlaces(path, from, to)
+		}
+	}
+	if len(to) == 0 {
+		return false
+	}
+	for _, at := range to {
+		if !r.saw(at) {
+			return false
+		}
+	}
+	// Problems tied only to a checklist item need no caller in the source.
+	if len(from) == 0 {
+		return true
+	}
+	var callers []string
+	for _, at := range from {
+		if r.saw(at) {
+			callers = append(callers, at)
+		}
+	}
+	return len(callers) > 0 && linkedPlaces(path, callers, to)
 }
 
 // comparison belongs to the recording tool only. The path and observation
@@ -127,7 +223,7 @@ type comparison struct {
 	Observed  string `json:"observed"`
 }
 
-func (r *refutation) compare(raw json.RawMessage, c comparison) (json.RawMessage, bool) {
+func (r *reviewEvidence) compare(raw json.RawMessage, c comparison) (json.RawMessage, bool) {
 	var v guide.Entry
 	if domain.DecodeStrict(raw, &v) != nil {
 		return nil, false
@@ -138,7 +234,7 @@ func (r *refutation) compare(raw json.RawMessage, c comparison) (json.RawMessage
 	trim := strings.TrimSpace
 	if trim(c.Condition) == "" || trim(c.Impact) == "" ||
 		trim(c.Condition) != trim(r.problem.Str("condition")) || trim(c.Impact) != trim(r.problem.Str("impact")) ||
-		trim(c.Path) == "" || !linkedPlaces(c.Path, r.problem.Strs("locations"), v.Strs("locations")) ||
+		trim(c.Path) == "" || !r.checked(v, c.Path) ||
 		trim(c.Observed) == "" || trim(c.Observed) == trim(c.Impact) || trim(v.Str("reason")) == "" {
 		return nil, false
 	}

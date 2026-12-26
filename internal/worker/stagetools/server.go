@@ -43,6 +43,11 @@ type Result struct {
 	Text    string
 	IsError bool
 	Images  []Image
+
+	// Worker-local references only. The stage records them after the
+	// answer fits its budget, never by interpreting the returned text.
+	Shown          []LineRange `json:"-"`
+	CheckedCommand string      `json:"-"`
 }
 
 // Refused is the result of a call the tool did not carry out: a stable code

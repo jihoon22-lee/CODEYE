@@ -177,6 +177,9 @@ func (c *commandSet) Call(ctx context.Context, name string, raw json.RawMessage)
 		return refusal(err)
 	}
 	res := Result{Text: describe(reply)}
+	if c := reply.Command; c.State == space.StateRunning && c.Ready || c.Finished() && c.ExitCode != nil {
+		res.CheckedCommand = c.ID
+	}
 	if len(reply.Image) > 0 {
 		res.Images = []Image{{Data: reply.Image, MediaType: "image/png"}}
 	}
