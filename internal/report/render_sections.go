@@ -106,24 +106,6 @@ type inspectionNote struct {
 
 func (t secTable) DetailColumns() int { return len(t.Head) + 1 }
 
-// PlainCells lets the template choose its cell markup once per table.
-// Only text and code go in the simple path. Attributes, links and
-// notes stay in the full template.
-func (t *secTable) PlainCells() bool {
-	if t.TestResults {
-		return false
-	}
-	for _, row := range t.Rows {
-		for i := range row {
-			c := &row[i]
-			if c.Anchor != "" || c.URL != "" || c.Note != "" {
-				return false
-			}
-		}
-	}
-	return true
-}
-
 // A large row sends chunks of its text directly through html/template.
 // This definition is shared by both the flat and sectioned layouts.
 const htmlTextCells = `{{define "text-cells"}}{{if .Large}}{{range .Large}}<td>{{if .Code}}<code>{{end}}{{range cellText .Text}}{{.}}{{end}}{{if .Code}}</code>{{end}}</td>{{end}}{{else}}{{.Compact}}{{end}}{{end}}`
@@ -173,7 +155,8 @@ func cellBytes(row []secCell) int {
 	return size
 }
 
-func writePlainCells(b *strings.Builder, row []secCell) {
+// All varying content here is text. Links and attributes stay in the template.
+func writeCompactCells(b *strings.Builder, row []secCell, noteBelow bool) {
 	for i := range row {
 		c := &row[i]
 		if c.Code {
@@ -183,10 +166,17 @@ func writePlainCells(b *strings.Builder, row []secCell) {
 		}
 		b.WriteString(escapeTextNode(c.Text))
 		if c.Code {
-			b.WriteString("</code></td>")
-		} else {
-			b.WriteString("</td>")
+			b.WriteString("</code>")
 		}
+		if c.Note != "" {
+			if noteBelow {
+				b.WriteString("<br>")
+			}
+			b.WriteString(`<small class="report-test-detail">`)
+			b.WriteString(escapeTextNode(c.Note))
+			b.WriteString("</small>")
+		}
+		b.WriteString("</td>")
 	}
 }
 
@@ -197,7 +187,7 @@ func plainCellsHTML(row []secCell) htmlCells {
 	}
 	var b strings.Builder
 	b.Grow(size)
-	writePlainCells(&b, row)
+	writeCompactCells(&b, row, false)
 	return htmlCells{Compact: template.HTML(b.String())}
 }
 
@@ -206,43 +196,65 @@ type htmlRows struct {
 	Plain   bool
 }
 
-// HTMLRows selects the table, row or full template writer once per table.
-// Identifiers and detail rows belong to the template even for plain cells.
-func (t *secTable) HTMLRows() htmlRows {
-	if !t.PlainCells() {
-		return htmlRows{}
+// A positive size allows the whole table body to be emitted together.
+// Plain is independent: when rows must be emitted one at a time, only
+// text and code can use the simple cell writer. Check both in one pass.
+func (t *secTable) rowLayout() (size int, plain bool) {
+	if t.TestResults {
+		return 0, false
 	}
-	out := htmlRows{Plain: true}
-	if len(t.Details) != 0 || len(t.ObservationIDs) != 0 || len(t.RowIDs) != 0 {
-		return out
-	}
-	const endRow = "</tr>\n\n"
-	size := len(t.Rows) * (len("<tr>") + len(endRow))
+	plain = true
+	size = len(t.Rows) * len("<tr></tr>\n\n")
 	for _, row := range t.Rows {
-		size += cellBytes(row)
-		if size > maxCompactHTML {
-			return out
+		size += len(row) * len("<td><code></code></td>")
+		for i := range row {
+			c := &row[i]
+			if c.Anchor != "" || c.URL != "" {
+				return 0, false
+			}
+			size += len(c.Text)
+			if c.Note != "" {
+				plain = false
+				size += len(`<br><small class="report-test-detail"></small>`) + len(c.Note)
+			}
+			if !plain && size > maxCompactHTML {
+				return 0, false
+			}
 		}
+	}
+	if size > maxCompactHTML || len(t.Details) != 0 || len(t.ObservationIDs) != 0 || len(t.RowIDs) != 0 {
+		return 0, plain
+	}
+	return size, plain
+}
+
+func (t *secTable) writeCompactRows(b *strings.Builder) {
+	for _, row := range t.Rows {
+		b.WriteString("<tr>")
+		writeCompactCells(b, row, t.NoteBelow)
+		b.WriteString("</tr>\n\n")
+	}
+}
+
+func (t *secTable) HTMLRows() htmlRows {
+	size, plain := t.rowLayout()
+	if size == 0 {
+		return htmlRows{Plain: plain}
 	}
 	var b strings.Builder
 	b.Grow(size)
-	for _, row := range t.Rows {
-		b.WriteString("<tr>")
-		writePlainCells(&b, row)
-		b.WriteString(endRow)
-	}
-	out.Compact = template.HTML(b.String())
-	return out
+	t.writeCompactRows(&b)
+	return htmlRows{Compact: template.HTML(b.String()), Plain: plain}
 }
 
 // A link, observation id or source citation needs the full item template.
 // In the compact form all varying strings appear only in text context.
-func plainItemsHTML(items []secItem) template.HTML {
+func plainItemsSize(items []secItem) int {
 	size := len(items) * len("<li></li>")
 	for i := range items {
 		c := &items[i]
 		if c.Link != "" || c.ObservationID != "" || len(c.Sources) > 0 {
-			return ""
+			return 0
 		}
 		size += len(c.Text)
 		if c.Label != "" {
@@ -251,15 +263,28 @@ func plainItemsHTML(items []secItem) template.HTML {
 		for _, text := range c.Codes {
 			size += len(" <code></code>") + len(text)
 			if size > maxCompactHTML {
-				return ""
+				return 0
 			}
 		}
 		if size > maxCompactHTML {
-			return ""
+			return 0
 		}
+	}
+	return size
+}
+
+func plainItemsHTML(items []secItem) template.HTML {
+	size := plainItemsSize(items)
+	if size == 0 {
+		return ""
 	}
 	var b strings.Builder
 	b.Grow(size)
+	writePlainItems(&b, items)
+	return template.HTML(b.String())
+}
+
+func writePlainItems(b *strings.Builder, items []secItem) {
 	for i := range items {
 		c := &items[i]
 		b.WriteString("<li>")
@@ -275,6 +300,111 @@ func plainItemsHTML(items []secItem) template.HTML {
 			b.WriteString("</code>")
 		}
 		b.WriteString("</li>")
+	}
+}
+
+// A small leaf with only text nodes can be sent to the template in one
+// piece. Keep every dynamic attribute, nested section and translated guide
+// in the regular template. Size the complete part before escaping so its
+// table and list never need separate intermediate buffers.
+func plainPartSize(p *secPart, guides map[string]bool) int {
+	if p.Anchor != "" || p.Model != "" || p.Reading != nil || p.Workflow != nil ||
+		len(p.Parts) != 0 || len(p.Cards) != 0 || len(p.Findings) != 0 ||
+		len(p.Counts) != 0 || len(p.Sources) != 0 {
+		return 0
+	}
+	size := len("\n\n\n\n")
+	if p.Fold != "" {
+		size += len("<details class=\"report-reading-records\"><summary></summary></details>") + len(p.Fold)
+	}
+	if p.Heading != "" {
+		size += len("<h3></h3>\n") + len(p.Heading)
+	}
+	if size > maxCompactHTML {
+		return 0
+	}
+	for _, text := range p.Paras {
+		size += len("<p></p>\n") + len(text)
+		if size > maxCompactHTML || guides[text] {
+			return 0
+		}
+	}
+	if table := p.Table; table != nil && len(table.Rows) != 0 {
+		if table.DetailGroup != "" {
+			return 0
+		}
+		n, _ := table.rowLayout()
+		if n == 0 {
+			return 0
+		}
+		size += len("<div class=\"scroll\"><table><tr></tr>\n</table></div>\n") + n
+		for _, label := range table.Head {
+			size += len("<th scope=\"col\"></th>") + len(label)
+			if size > maxCompactHTML {
+				return 0
+			}
+		}
+	}
+	if len(p.List) > 0 {
+		n := plainItemsSize(p.List)
+		if n == 0 {
+			return 0
+		}
+		size += len("<ul></ul>\n") + n
+	}
+	if p.ShowEmpty {
+		size += len("<p></p>") + len(p.Empty)
+	}
+	if size > maxCompactHTML {
+		return 0
+	}
+	return size
+}
+
+// Preserve the part template's whitespace as well as its text encoding.
+func plainPartHTML(p *secPart, guides map[string]bool) template.HTML {
+	size := plainPartSize(p, guides)
+	if size == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(size)
+	text := func(open, value, close string) {
+		b.WriteString(open)
+		b.WriteString(escapeTextNode(value))
+		b.WriteString(close)
+	}
+	b.WriteByte('\n')
+	if p.Fold != "" {
+		text("<details class=\"report-reading-records\"><summary>", p.Fold, "</summary>")
+	}
+	b.WriteByte('\n')
+	if p.Heading != "" {
+		text("<h3>", p.Heading, "</h3>\n")
+	}
+	for _, line := range p.Paras {
+		text("<p>", line, "</p>\n")
+	}
+	if table := p.Table; table != nil && len(table.Rows) != 0 {
+		b.WriteString("<div class=\"scroll\"><table><tr>")
+		for _, label := range table.Head {
+			text("<th scope=\"col\">", label, "</th>")
+		}
+		b.WriteString("</tr>\n")
+		table.writeCompactRows(&b)
+		b.WriteString("</table></div>\n")
+	}
+	if len(p.List) > 0 {
+		b.WriteString("<ul>")
+		writePlainItems(&b, p.List)
+		b.WriteString("</ul>\n")
+	}
+	if p.ShowEmpty {
+		text("<p>", p.Empty, "</p>")
+	}
+	b.WriteString("\n\n")
+	if p.Fold != "" {
+		b.WriteString("</details>")
 	}
 	return template.HTML(b.String())
 }
@@ -1712,7 +1842,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{with .Source}}<div class="report-evidence">{{template "citation_file" .}}{{if .URL}} <a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.LinkLabel}}</a>{{end}}{{with .InspectionPreview}}<details name="note-source-{{$detail.ID}}"><summary>{{$l.Label "inspection.related_source"}}</summary>{{template "source_preview" .}}</details>{{end}}</div>{{end}}</li>{{end}}</ol>{{end}}
 {{range .OtherDiagnostics}}<details class="report-related-diagnostic" id="{{.ID}}"><summary>{{.Label}}</summary>
 {{template "inspection_detail" (inspectionPair $l .)}}</details>{{end}}{{end}}{{end}}
-{{define "part"}}{{$args := .}}{{$l := .L}}{{with .P}}
+{{define "part"}}{{with .Compact}}{{.}}{{else}}{{$args := .}}{{$l := .L}}{{with .P}}
 {{if .Fold}}<details class="report-reading-records"><summary>{{.Fold}}</summary>{{end}}
 {{if .Cards}}<section class="report-group" data-tone="{{.Tone}}">
 <div class="report-group-title"><span class="report-group-mark">{{reportIcon (groupIcon .Tone)}}</span><h3>{{.Heading}}</h3>{{if .Model}}<p class="report-group-note" role="note">{{.Model}}</p>{{end}}</div>
@@ -1767,8 +1897,8 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 <h6 class="report-finding-heading" tabindex="-1">{{.Title}}</h6>
 <div class="report-workbench-meta"><span class="report-status-badge" data-tone="{{.Tone}}">{{.State}}</span> <span class="report-detail-severity">{{.Severity}}</span>{{if not .Preview}}<code class="report-index-path report-path-text">{{range $i, $segment := pathSegments (displayLocation .Location)}}{{if $i}}<wbr>{{end}}{{$segment}}{{end}}</code>{{end}}</div>
 {{template "source_preview" .Preview}}
-{{if .Lines}}<ul class="export-card-points">{{range .Lines}}<li>{{template "item" .}}</li>{{end}}</ul>{{end}}
-{{if .Context}}<details class="report-finding-context"><summary>{{$l.Label "opening.finding_basis"}}</summary><ul class="export-card-points">{{range .Context}}<li>{{template "item" .}}</li>{{end}}</ul></details>{{end}}
+{{if .Lines}}<ul class="export-card-points">{{with plainItems .Lines}}{{.}}{{else}}{{range .Lines}}<li>{{template "item" .}}</li>{{end}}{{end}}</ul>{{end}}
+{{if .Context}}<details class="report-finding-context"><summary>{{$l.Label "opening.finding_basis"}}</summary><ul class="export-card-points">{{with plainItems .Context}}{{.}}{{else}}{{range .Context}}<li>{{template "item" .}}</li>{{end}}{{end}}</ul></details>{{end}}
 </div>
 </details></td></tr>
 {{end}}</tbody></table></div>
@@ -1776,7 +1906,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 </div></section>
 {{end}}{{if .ShowEmpty}}<p>{{.Empty}}</p>{{end}}
 {{range .Parts}}{{template "part" (pair $l $args.Guides .)}}{{end}}
-{{if .Fold}}</details>{{end}}{{end}}{{end}}
+{{if .Fold}}</details>{{end}}{{end}}{{end}}{{end}}
 {{define "item"}}{{if .Label}}<strong>{{.Label}}</strong> {{end}}{{if .Link}}<a href="#{{.Link}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{range .Codes}} <code>{{.}}</code>{{end}}{{range .Sources}}{{template "citation" .}}{{end}}{{end}}
 {{define "citation"}}<div class="report-evidence">
 {{if .Example}}<p class="report-document-example"><strong>{{.ExampleLabel}}</strong> <code>{{.Example.Call}}</code> → <code>{{.Example.Output}}</code></p>{{end}}
@@ -1814,11 +1944,12 @@ type inspectionDetailArgs struct {
 }
 
 func newPartArgs(l Locale, guides map[string]bool, p secPart) partArgs {
-	return partArgs{L: l, Guides: guides, P: p}
+	return partArgs{L: l, Guides: guides, P: p, Compact: plainPartHTML(&p, guides)}
 }
 
 type partArgs struct {
-	L      Locale
-	Guides map[string]bool
-	P      secPart
+	Compact template.HTML
+	L       Locale
+	Guides  map[string]bool
+	P       secPart
 }
