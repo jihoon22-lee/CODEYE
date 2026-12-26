@@ -769,7 +769,7 @@ migration 이력은 `codeye_schema_migrations(version, name, checksum, applied_a
 - 연결 URL에는 host·user·database가 있어야 한다. TLS 기본은 `verify-full`이고 평문은 literal loopback만 허용한다. 승인된 root CA는 URL의 `sslrootcert`로 지정한다.
 - 저장 계층은 연결에 영향을 주는 `PGHOST`, `PGSERVICE`, `PGPASSWORD`, `PGOPTIONS` 등의 libpq 환경변수가 있으면 거부한다. Windows 설치 경로 `PGROOT`·`PGBIN`은 연결 변수가 아니므로 허용한다. psql 설정, 개인 client certificate, passfile을 자동으로 쓰지 않는다.
 - 원시 DSN과 SQL 오류 detail은 CLI·API 공개 오류로 보내지 않는다.
-- `codeye migrate`와 관리형 PostgreSQL의 `codeye up`·`start`(데이터가 있으면 먼저 `pg_dump` 사본을 쓴다)만 schema를 바꾼다. `doctor`, `serve`와 저장 서비스 Open은 migration을 호출하지 않는다. `migrate`는 최대 1분 안에 전용 DB의 public schema에 적용하며, DB·사용자 권한을 자동 생성·변경하지 않는다.
+- `codeye migrate`와 관리형 PostgreSQL의 `codeye up`·`start`(데이터가 있으면 먼저 `pg_dump` 사본을 쓴다)만 schema를 바꾼다. `doctor`, `serve`와 저장 서비스 Open은 migration을 호출하지 않는다. 두 경로 모두 migration 전체에 최대 5분을 쓴다. 전용 연결의 SQL 한 문장도 이 한도 안에서 처리하고, 호출자가 더 일찍 취소하면 그때 중단한다. 일반 연결은 한 문장에 15초까지 쓴다. 두 연결 모두 잠금 대기는 5초다. 전용 DB의 public schema에 적용하며 DB·사용자 권한을 자동 생성·변경하지 않는다.
 - migration은 바이너리에 내장한 SQL을 READ COMMITTED 트랜잭션 하나와 `pg_advisory_xact_lock`으로 적용한다. 같은 DB의 동시 적용은 잠금으로 직렬화되고, 실패하면 전체 rollback된다.
 - 적용 이력과 바이너리 SQL의 checksum이 다르거나, 바이너리가 모르는 미래 버전이 있거나, 이력 중간에 빠진 버전이 있으면 멈춘다. 새 migration을 적용한 DB에서 구버전 바이너리는 `migrate`와 `serve`를 거부한다(`ErrUnknownVersion`).
 - 이미 공유·적용한 migration 파일은 수정하지 않고 다음 번호로 바꾼다. 각 파일은 BEGIN/COMMIT 없이 비한정 이름(current schema)을 쓴다.
