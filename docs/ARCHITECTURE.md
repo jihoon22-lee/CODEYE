@@ -665,8 +665,9 @@ task key와 단계의 대응. `review.*`는 이전 방식의 분석이 남긴 ta
 | [0027](../migrations/sql/0027_analysis_stages.sql) | `tasks.stage`의 단계 일곱 | 열세 단계의 나머지 이름. [A203](decisions/stages.md#분석-단계) |
 | [0028](../migrations/sql/0028_project_checklists.sql) | `project_checklists`(점검 목록과 실행 방법의 판. 만든 분석이나 사람, 마지막으로 훑은 분석과 그 스냅샷), `runs.checklist_revision`·`checklist_user_revision`(실행이 시작한 판), 감사 action `project.checklist_saved` | 판의 내용과 만든 것은 바뀌지 않고 마지막으로 훑은 분석만 바뀐다. 최신 판과 그 앞 20판, 끝나지 않은 실행이 시작한 판을 남긴다. 기존 행은 바꾸지 않는다. [A221](decisions/stages.md#분석-단계) |
 | [0029](../migrations/sql/0029_staged_schedules.sql) | `schedules.run_request`의 분석 방식 이름 | 지우지 않은 예약의 이전 이름 `deep-review`·`with-tests`·`focused`를 `stages`로 바꾼다. 범위와 다른 값, 예약 이력, run, 보고서는 바꾸지 않는다. [A235](decisions/stages.md#분석-단계) |
+| [0030](../migrations/sql/0030_stage_event_index.sql) | `events_stage_idx` | 진행 표시에 쓰는 작업 생성·대화 진행·단계 기록 이벤트만 실행 ID와 순번으로 색인한다. [A285](decisions/foundation.md#저장과-api) |
 
-migration 이력은 `codeye_schema_migrations(version, name, checksum, applied_at)`다. 0006~0010은 기존 행을 바꾸지 않는다(0010은 새 열의 기본값만 채운다). 0011은 쓰지 않은 로그인 링크를 끝내고 로그인 제한 카운터를 버린다.
+migration 이력은 `codeye_schema_migrations(version, name, checksum, applied_at)`다. 0006~0010은 기존 행을 바꾸지 않는다(0010은 새 열의 기본값만 채운다). 0011은 쓰지 않은 로그인 링크를 끝내고 로그인 제한 카운터를 버린다. 0030은 기존 행을 바꾸지 않는다. 생성 순번이 없는 작업도 진행률 집계에 남긴다.
 
 이전 데이터의 처리(0003):
 

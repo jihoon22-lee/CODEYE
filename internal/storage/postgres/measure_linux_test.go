@@ -145,3 +145,104 @@ func TestMeasureTrace(t *testing.T) {
 		t.Fatalf("active run as member used %d commands", c.queries)
 	}
 }
+
+// TestMeasureStageView measures one live run against a synthetic history.
+// Create the current run's tasks through worker events. Unrelated artifacts
+// and older runs are volume fixtures only; do not time their insertion.
+func TestMeasureStageView(t *testing.T) {
+	e := newStageEnv(t)
+	n := e.enroll("node", e.root.ID)
+	e.idle(n)
+	e.enqueue("measured", fullRun)
+	o, id := e.startRun(n, n.workers[0])
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := e.s.pool.Exec(e.ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	renew := func() {
+		if _, err := e.s.RenewAttempt(e.ctx, n.id, o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 5,000 other runs x 154 events. Batch the fixtures so the normal
+	// statement timeout stays in effect during setup as well as reads.
+	for batch := range 20 {
+		exec(`WITH older AS (
+			INSERT INTO runs(id,project_id,actor_id,idempotency_key,request_digest,project_revision,status,request,event_sequence)
+			SELECT gen_random_uuid(),project_id,actor_id,'older'||i,request_digest,project_revision,'completed',request,154
+			FROM runs CROSS JOIN generate_series(1+$2::int*250,250+$2::int*250) i WHERE id=$1 RETURNING id)
+			INSERT INTO events(run_id,sequence,entity_version,type,payload)
+			SELECT id,k,1,CASE WHEN k=1 THEN 'run.queued' WHEN k=2 THEN 'attempt.leased'
+				 WHEN k=3 THEN 'run.status' WHEN k<=80 THEN 'artifact.finalized'
+				 WHEN k<=103 THEN 'task.created' ELSE 'task.status' END,
+				 jsonb_build_object('detail',repeat('x',145)) ||
+				 CASE WHEN k BETWEEN 104 AND 116 THEN '{"record_status":"done"}'::jsonb ELSE '{}'::jsonb END
+			FROM older CROSS JOIN generate_series(1,154) k`, id, batch)
+		renew()
+	}
+	count := 0
+	for _, size := range []int{23, 115, 506} {
+		// Match the ratio of artifact events to tasks in the Rust fixture.
+		extra := (size - count) / 23 * 77
+		for ; count < size; count++ {
+			key := fmt.Sprintf("check.%d", count)
+			task := e.plan(n, o, count == 0, taskDecl{key, "static_analysis"})[key]
+			e.move(n, o, task, "running", "")
+			record := ""
+			if count < 13 {
+				record = "done"
+			}
+			e.mustEvent(n, o, nodeproto.EventTaskStatus, nodeproto.TaskStatusPayload{
+				TaskID: task.id, ExpectedVersion: task.version, Status: "succeeded", RecordStatus: stagePtr(record),
+			})
+			if count%50 == 0 {
+				renew()
+			}
+		}
+		exec(`WITH changed AS (
+			UPDATE runs SET event_sequence=event_sequence+$2 WHERE id=$1 RETURNING id,event_sequence,version)
+			INSERT INTO events(run_id,sequence,entity_version,type,payload)
+			SELECT id,event_sequence-$2+i,version,'artifact.finalized',jsonb_build_object('detail',repeat('a',220))
+			FROM changed CROSS JOIN generate_series(1::bigint,$2) i`, id, extra)
+		for _, table := range []string{"events", "tasks", "runs", "attempts"} {
+			exec("ANALYZE " + table)
+		}
+		for i := -1; i < 100; i++ {
+			start := time.Now()
+			view, err := e.s.GetRunView(e.ctx, e.user, id)
+			elapsed := time.Since(start)
+			if err != nil || view.TotalTasks != int64(size) || view.CompletedTasks != int64(size) {
+				t.Fatalf("view %d: %d/%d, %v", size, view.CompletedTasks, view.TotalTasks, err)
+			}
+			if i < 0 {
+				continue
+			}
+			var raw []byte
+			if err := e.s.pool.QueryRow(e.ctx, "EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) "+runViewSQL, id).Scan(&raw); err != nil {
+				t.Fatal(err)
+			}
+			var plans []struct {
+				MS   float64 `json:"Execution Time"`
+				Plan struct {
+					Hits  int `json:"Shared Hit Blocks"`
+					Reads int `json:"Shared Read Blocks"`
+				}
+			}
+			if err := json.Unmarshal(raw, &plans); err != nil || len(plans) != 1 {
+				t.Fatalf("plan: %v", err)
+			}
+			b, err := json.Marshal(map[string]any{
+				"name": "stage-view", "tasks": size, "events": view.EventSequence,
+				"ms": float64(elapsed) / 1e6, "sqlMs": plans[0].MS,
+				"hits": plans[0].Plan.Hits, "reads": plans[0].Plan.Reads,
+				"indexScans": strings.Count(string(raw), "events_stage_idx"),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Println("MEASURE", string(b))
+		}
+	}
+}

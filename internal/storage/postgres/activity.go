@@ -43,6 +43,10 @@ const lifecycleTypes = `('attempt.leased','run.retried','run.status','snapshot.f
 // run after the latest lease or retry: the controller failed or cancelled it
 // while it waited in the queue (actor_revoked, snapshot_unavailable,
 // profile_replaced), and that is why it ended.
+//
+// The task creation and stage progress filters match events_stage_idx.
+// A creation sequence is unique within a run. Keep tasks without one
+// (older records) and serialize just the named fields of stageTaskRow.
 const stageSelect = `SELECT x.id::text,x.status,x.snapshot_id IS NOT NULL,x.created_at,
 	(SELECT e.created_at FROM events e WHERE e.run_id=x.id AND e.sequence=x.event_sequence),
 	(SELECT max(l.created_at) FROM events l WHERE l.run_id=x.id AND l.type='attempt.leased'),
@@ -54,10 +58,12 @@ const stageSelect = `SELECT x.id::text,x.status,x.snapshot_id IS NOT NULL,x.crea
 			AND (f.type='run.failed' OR f.type='run.cancel_requested' AND f.payload->>'status'='cancelled')
 			ORDER BY f.sequence DESC LIMIT 1) END,
 	(SELECT j.reason FROM report_rejections j JOIN attempts a ON a.id=j.attempt_id WHERE a.run_id=x.id AND a.epoch=x.lease_epoch),
-	COALESCE((SELECT json_agg(json_build_object('id',t.id,'stage',t.stage,'status',t.status,'reason',t.reason,'started_at',t.started_at,'finished_at',t.finished_at,
-			'weight',t.weight,'created_sequence',t.created_sequence,
-			'created_at',(SELECT ce.created_at FROM events ce WHERE ce.run_id=t.run_id AND ce.sequence=t.created_sequence)) ORDER BY t.id)
-		FROM tasks t WHERE t.run_id=x.id),'[]'::json),
+	COALESCE((SELECT json_agg(item ORDER BY item.id) FROM (
+		SELECT t.id,t.stage,t.status,t.reason,t.started_at,t.finished_at,t.weight,t.created_sequence,ce.created_at
+		FROM tasks t LEFT JOIN events ce
+			ON ce.run_id=t.run_id AND ce.sequence=t.created_sequence AND ce.type='task.created'
+		WHERE t.run_id=x.id
+	) item),'[]'::json),
 	COALESCE(x.request->>'profile','')='stages',
 	COALESCE((SELECT json_agg(json_build_object('task_id',w.payload->>'task_id','record_status',w.payload->>'record_status','number',w.payload->'number','total',w.payload->'total') ORDER BY w.sequence)
 		FROM events w WHERE x.request->>'profile'='stages' AND w.run_id=x.id AND w.sequence>COALESCE(bound.seq,0)
