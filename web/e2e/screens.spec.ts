@@ -455,3 +455,61 @@ test.describe('the trend chart on a phone', () => {
     expect(await seen(points.last())).toBe(true);
   });
 });
+
+// TC-1081: at intermediate widths the account label used to cover the
+// last navigation button, even when the page itself did not scroll.
+test('account and administration share a line without hiding either button', async ({ page }) => {
+  await open(page, '#/projects');
+  const admin = page.getByRole('navigation', { name: '주 메뉴' }).getByRole('button', { name: '관리', exact: true });
+  const toggle = page.locator('.account-toggle');
+  await expect(admin).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const [width, scale] of [[390, 1], [641, 1], [720, 1], [1440, 1], [768, 2]]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, scale);
+    const a = (await admin.boundingBox())!;
+    const b = (await toggle.boundingBox())!;
+    expect(a.x + a.width).toBeLessThanOrEqual(b.x);
+    expect(b.x + b.width).toBeLessThanOrEqual(width);
+    expect(Math.abs(a.y + a.height / 2 - b.y - b.height / 2)).toBeLessThan(1);
+    await admin.click({ trial: true });
+    await admin.focus();
+    await page.keyboard.press('Tab');
+    await expect(toggle).toBeFocused();
+    await page.keyboard.press('Enter');
+    const panel = page.locator('.account-panel');
+    await expect(panel).toBeVisible();
+    const box = (await panel.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(toggle).toBeFocused();
+  }
+});
+
+// A focused button can have a visible centre but a clipped name.
+test('zoomed navigation exposes the whole focused label in both directions', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  await open(page, '#/projects');
+  const entries = page.getByRole('navigation', { name: '주 메뉴' }).getByRole('button');
+  await expect(entries).toHaveCount(3);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    document.documentElement.style.zoom = '2';
+  });
+  await entries.first().focus();
+  for (const key of ['Tab', 'Tab', 'Shift+Tab', 'Shift+Tab']) {
+    await page.keyboard.press(key);
+    const focused = entries.and(page.locator(':focus'));
+    await expect(focused).toHaveCount(1);
+    expect(await focused.evaluate(el => {
+      const region = el.parentElement!.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const text = range.getBoundingClientRect();
+      return Math.max(0, region.left - text.left, text.right - region.right);
+    })).toBeLessThan(1);
+  }
+  await expect(entries.first()).toBeFocused();
+});
