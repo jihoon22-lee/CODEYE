@@ -149,7 +149,14 @@ func newWorkspace(t *testing.T) string {
 
 func helperSpec(t *testing.T, ws string, mode string, args ...string) Spec {
 	t.Helper()
+	// The test binary is also the child. Give its coverage runtime a
+	// private output directory so its warnings cannot change stderr.
+	var env map[string]string
+	if testing.CoverMode() != "" {
+		env = map[string]string{"GOCOVERDIR": t.TempDir()}
+	}
 	return Spec{
+		Env:           env,
 		TaskID:        "task-1",
 		AttemptEpoch:  1,
 		Executable:    helperExe(t),

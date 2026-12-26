@@ -168,6 +168,7 @@ python3 scripts/soak_native.py --cargo "$(rustup which cargo)" > soak.jsonl
 go test ./...
 ```
 
+- `go test -cover ./internal/doctor ./internal/worker/executor`로 진단·실행기의 출력 검사도 커버리지를 켠 채 확인한다(TC-36, TC-56). 시험 바이너리를 다시 실행할 때는 보조 프로세스의 측정 자료를 시험용 임시 폴더에 따로 쓴다. 버전 문구와 표준 오류의 길이와 내용은 그대로 대조한다.
 - 단위 시험은 외부 서비스 없이 실행된다. PostgreSQL이 필요한 저장·HTTP 통합 시험은 `CODEYE_TEST_DATABASE_URL`이 없으면 건너뛰며(skip, 실행 안 함) 통과로 세지 않는다. 격리된 시험용 DB URL을 직접 주거나 아래 `scripts/test_postgres.py`를 쓴다.
 - Go toolchain은 시험 바이너리를 만든 것(`GOROOT/bin/go`)을 PATH 검색 없이 쓴다. `CODEYE_TEST_GO`로 바꿀 수 있다. `GOTOOLCHAIN=local`로 실행한다.
 - 실도구 시험은 도구 경로 환경변수가 있을 때만 실행한다. 없으면 skip하고, 같은 판정 경로는 캡처한 실제 출력을 재생하는 시험이 검사한다.

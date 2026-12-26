@@ -77,10 +77,15 @@ func TestNativeRunner(t *testing.T) {
 		{"wait", "recovery_required", 50 * time.Millisecond},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
+			env := []string{"CODEYE_PROBE_HELPER=" + tc.mode, "GORACE=atexit_sleep_ms=0"}
+			if testing.CoverMode() != "" {
+				// Otherwise the coverage runtime adds a warning to the version line.
+				env = append(env, "GOCOVERDIR="+t.TempDir())
+			}
 			start := time.Now()
 			r := (NativeRunner{}).Run(t.Context(), Command{
 				Name: binary, Args: []string{"-test.run=^TestProbeHelper$"},
-				Env:     []string{"CODEYE_PROBE_HELPER=" + tc.mode, "GORACE=atexit_sleep_ms=0"},
+				Env:     env,
 				Timeout: tc.timeout,
 			})
 			if r.Reason != tc.reason {
@@ -93,7 +98,7 @@ func TestNativeRunner(t *testing.T) {
 				t.Fatalf("unexpected output length: %d", len(r.Output))
 			}
 			if tc.mode == "env" && r.Output != "version 1.2.3" {
-				t.Fatal("environment or cwd not isolated")
+				t.Fatalf("expected the version alone, got %d bytes", len(r.Output))
 			}
 		})
 	}
