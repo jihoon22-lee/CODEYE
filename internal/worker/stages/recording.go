@@ -119,7 +119,7 @@ func (p *pen) Definitions() []stagetools.Definition {
 			"condition": text("The exact original triggering condition, including the input."),
 			"impact":    text("The exact originally claimed impact."),
 			"path":      text("How that input reaches the cited check, naming both files for calls across files."),
-			"observed":  text("What the cited code or command establishes for that same input. Read the original and cited lines in this conversation, or inspect the cited command result."),
+			"observed":  text("What the cited code or command establishes for that same input. Check every citation in this conversation. For code, read the original and cited lines. For commands, inspect each cited result."),
 		})
 	}
 	return []stagetools.Definition{
@@ -174,7 +174,7 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 	if p.review != nil && in.List == listVerdicts {
 		checked, ok := p.review.compare(in.Entry, in.Comparison)
 		if !ok {
-			return refusedText(refuseEntry, "wrong이나 fixed로 제외하려면 comparison에 원래 condition과 impact를 그대로 쓰고, 같은 입력이 근거에 닿는 path와 그때의 결과 observed를 적는다. 서로 다른 파일을 잇는 path에는 원래 파일과 추가로 인용한 각 파일의 경로를 적는다. 이 대화에서 원래 문제의 한 위치와 인용할 모든 줄을 read_file이나 search로 확인하거나, 확인한 명령 결과의 번호를 evidence에 적는다. 다른 입력이거나 근거가 부족하면 unconfirmed로 남긴다")
+			return refusedText(refuseEntry, "wrong이나 fixed로 제외하려면 comparison에 원래 condition과 impact를 그대로 쓰고, 같은 입력이 근거에 닿는 path와 그때의 결과 observed를 적는다. 서로 다른 파일을 잇는 path에는 원래 파일과 추가로 인용한 각 파일의 경로를 적는다. "+reviewCitations+" 다른 입력이거나 근거가 부족하면 unconfirmed로 남긴다")
 		}
 		in.Entry = checked
 	}

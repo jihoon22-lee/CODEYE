@@ -186,6 +186,43 @@ func TestRefutationIncompleteOrContradicted(t *testing.T) {
 	}
 }
 
+// TC-1713, TC-1920: a fresh command cannot make an unread location or
+// another conversation's command count as checked, or vice versa.
+func TestRefutationChecksEveryCitation(t *testing.T) {
+	const path = "main.py:4 → store.py:2"
+	problem := guide.Entry{"condition": "음수 주문", "impact": "재고 증가", "locations": []any{"main.py:4"}}
+	check := comparison{Condition: "음수 주문", Impact: "재고 증가", Path: path, Observed: "저장 전에 거절"}
+	proof := newReviewEvidence(problem)
+	proof.note(stagetools.Result{CheckedCommand: "C1"})
+	proof.note(stagetools.Result{CheckedCommand: "C2"})
+
+	try := func(places, commands []string, want bool) {
+		t.Helper()
+		for _, verdict := range []string{guide.VerdictWrong, guide.VerdictFixed} {
+			raw, err := json.Marshal(object{"verdict": verdict, "reason": "저장 전 거절", "locations": places, "evidence": commands})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := proof.compare(raw, check); ok != want {
+				t.Errorf("%s %v %v: accepted %v, want %v", verdict, places, commands, ok, want)
+			}
+		}
+	}
+	at := []string{"store.py:2"}
+	seen := []string{"C1", "C2"}
+	try(nil, seen, true)
+	try(nil, []string{"C1", "C3"}, false)
+	try(at, seen, false)
+	proof.note(stagetools.Result{Shown: []stagetools.LineRange{{Path: "main.py", Start: 4, End: 4}}})
+	try(at, seen, false)
+	proof.note(stagetools.Result{Shown: []stagetools.LineRange{{Path: "store.py", Start: 2, End: 2}}})
+	try(at, []string{"C3"}, false)
+	try(at, []string{"C3", "C2"}, false)
+	try(at, []string{"C2", "C3"}, false)
+	try(at, nil, true)
+	try(at, seen, true)
+}
+
 // TC-1713: an assertion can quote both file names and the problem verbatim
 // without having looked at either file. The first review cannot do the
 // second one's reading for it.

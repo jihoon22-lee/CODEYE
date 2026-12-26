@@ -188,13 +188,16 @@ func (r *reviewEvidence) checked(v guide.Entry, path string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	from, to := r.problem.Strs("locations"), v.Strs("locations")
-	for _, id := range v.Strs("evidence") {
-		if r.commands[id] {
-			return linkedPlaces(path, from, to)
+	// A verdict may cite code, commands or both. No single citation
+	// establishes that the reviewer also checked the other ones.
+	commands := v.Strs("evidence")
+	for _, id := range commands {
+		if !r.commands[id] {
+			return false
 		}
 	}
 	if len(to) == 0 {
-		return false
+		return len(commands) > 0
 	}
 	for _, at := range to {
 		if !r.saw(at) {
@@ -213,6 +216,9 @@ func (r *reviewEvidence) checked(v guide.Entry, path string) bool {
 	}
 	return len(callers) > 0 && linkedPlaces(path, callers, to)
 }
+
+// Keep the initial instructions and retry advice in agreement.
+const reviewCitations = "코드 위치나 명령 결과, 또는 둘 다 근거로 쓸 수 있다. 위치를 인용하면 이 대화에서 원래 문제의 한 위치(있으면)와 인용할 모든 줄을 read_file이나 search로 확인한다. evidence에는 이 대화에서 결과를 확인한 명령 번호만 적는다."
 
 // comparison belongs to the recording tool only. The path and observation
 // are screened and validated as part of the ordinary verdict's reason.

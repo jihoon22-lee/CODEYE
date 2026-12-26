@@ -65,7 +65,7 @@ func prompt(in promptInput) (string, error) {
 	}
 	if in.review != nil {
 		end = append(end, "# 대조할 반박 근거\n"+in.mask(jsonLine(in.review.proposed))+
-			"\n이 판정은 아직 확정되지 않았다. 같은 입력과 경로에서 원래 말한 결과가 생기지 않는지 직접 확인한다. wrong 또는 fixed를 기록할 때 codeye_record의 entry 옆에 comparison을 넣는다. condition과 impact는 원래 문제의 값, path는 호출 경로(다른 파일이면 원래 파일과 추가로 인용한 각 파일의 경로 포함), observed는 그 경로에서 근거로 확인한 결과다. 이 대화에서 원래 문제의 위치 중 한 곳(있으면)과 인용할 위치의 모든 줄을 read_file이나 search로 직접 확인한다. 또는 이 대화에서 확인한 명령 결과의 번호를 evidence에 적는다. 반박이 다른 상황만 다루거나 확인하지 못했으면 unconfirmed로 둔다.")
+			"\n이 판정은 아직 확정되지 않았다. 같은 입력과 경로에서 원래 말한 결과가 생기지 않는지 직접 확인한다. wrong 또는 fixed를 기록할 때 codeye_record의 entry 옆에 comparison을 넣는다. condition과 impact는 원래 문제의 값, path는 호출 경로(다른 파일이면 원래 파일과 추가로 인용한 각 파일의 경로 포함), observed는 그 경로에서 근거로 확인한 결과다. "+reviewCitations+" 반박이 다른 상황만 다루거나 확인하지 못했으면 unconfirmed로 둔다.")
 	}
 	if in.share != nil {
 		var ids, lists []string
