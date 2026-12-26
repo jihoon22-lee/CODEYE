@@ -353,7 +353,7 @@ func gatherResults(p testPlan, key, scratch string, res executor.Result) (name s
 			name = "cargo"
 		}
 		return name, cargoResults(res.Stdout.Data)
-	case "python":
+	case "python", pythonRootSuite:
 		if name == "" || name == "unittest" {
 			return "unittest", unittestResults(res.Stderr.Data)
 		}

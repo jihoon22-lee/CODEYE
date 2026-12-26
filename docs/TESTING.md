@@ -56,7 +56,7 @@
 | REQ-006,007,008 | ARCHITECTURE, ANALYZERS | TC-06,07,08,354, TC-1580~1583, TC-1600~1604, TC-1938 |
 | REQ-009,010,011 | REQUIREMENTS, REVIEW, ARCHITECTURE | TC-09,10,11,16, TC-1567, TC-1619 |
 | REQ-012,013 | ARCHITECTURE, REPORT | TC-1558~1560,1562,1563, TC-1570~1576, TC-1647~1651, TC-12,13,15,130,134,353,354,530,531,533,534, TC-1072~1074, TC-1080~1088, TC-1567, TC-1806,1808 |
-| REQ-014 | ARCHITECTURE, EXECUTION | TC-17,18,189, TC-1784,1791, TC-1937, TC-1938 |
+| REQ-014 | ARCHITECTURE, EXECUTION | TC-17,18,189, TC-1784,1791, TC-1937, TC-1938, TC-1948 |
 | REQ-016,017,034 | API, REPORT | TC-26,98,99,390~393,395, TC-1070,1071,1073, TC-1075~1079,1081,1082,1087, TC-1774,1775,1788,1790,1792,1795 |
 | REQ-018,019 | ARCHITECTURE, EXECUTION | TC-21,24,440~443, TC-560~569, TC-571~589, TC-596~597, TC-1785,1786, TC-1941,1947 |
 | REQ-020,021 | EXECUTION | TC-19,20, TC-1947 |
@@ -110,6 +110,8 @@
 ## 시험 실행 방법
 
 [TC-1938](testing/analyzers.md)의 실제 도구 시험은 `CODEYE_TEST_CARGO`에 rustup 프록시를 거치지 않는 설치된 Cargo의 절대 경로를 설정하고 Linux에서 `go test -count=1 -run 'Test(RealNonMemberCrateIsNotClaimed|NestedApplicationUsesItsGeneratedLock)' ./internal/worker/analysis/rustpack ./internal/worker/testexec`로 실행한다. 시험이 만든 파일 레지스트리만 읽으며 인터넷을 쓰지 않는다.
+
+[TC-1948](testing/execution.md)의 실제 unittest 실행은 Python 3과 네트워크를 격리할 수 있는 Linux에서 `go test -count=1 -v -run '^TestUnittestIncludesRootFailureNextToTestsDirectory$' ./internal/worker/testexec`로 확인한다. `go test -run '^$' -bench '^BenchmarkPythonModuleTestPlanning$' -benchmem ./internal/worker/testexec`는 모듈당 파일 98개를 가정한 실행 목록 작성 비용을 잰다. 파일 복사와 테스트 명령의 실행 시간은 제외한다.
 
 [TC-1937](testing/execution.md)의 장시간 실행은 네트워크와 프로세스를 격리할 수 있는 Linux에서 `CODEYE_LONG_TESTS=1 go test -timeout=65m -count=1 -v -run '^TestGoPackagesKeepCompletedResults$' ./internal/worker/testexec`로 확인한다. 네 패키지를 각각 455초 이상 실행하고, 별도 묶음의 제한시간을 2초로 줄여 실제 중단과 정리를 검사한다. 기본 시험에서는 긴 네 패키지의 대기를 생략한다.
 

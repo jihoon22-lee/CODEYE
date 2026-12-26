@@ -265,6 +265,7 @@
 | [A279](decisions/operations.md#여러-노드와-운영-수용) | 장시간 실행은 같은 유휴 시점끼리 비교하고 저장 한도와 실제 쓰기 실패를 따로 시험한다 |
 | [A280](decisions/execution.md#노드-프로토콜) | 배정 응답을 다시 받으면 실행하기 전에 소유권을 확인한다 |
 | [A281](decisions/execution.md#소스와-실행) | CPU와 메모리를 기다리는 시간이 길어지면 새 배정을 줄인다 |
+| [A282](decisions/execution.md#소스와-실행) | Python 모듈 최상위와 tests 디렉터리의 unittest를 따로 확인한다 |
 
 ## 지운 기능의 결정
 

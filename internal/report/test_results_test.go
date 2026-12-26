@@ -129,3 +129,24 @@ func TestSplitTestTotalsKeepPartialAndFailureDistinct(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestSeparateRootUnittestFailureInReport(t *testing.T) {
+	r := Report{}
+	r.Inputs.Profile = domain.ProfileWithTests
+	r.Tasks = []Task{{Key: "test.python.m01", Status: "succeeded"}, {Key: "test.python-root.m01", Status: "failed", Reason: new("test_command_failed")}}
+	r.Executions = []Execution{
+		{TaskKey: r.Tasks[0].Key, Name: "test.run", Status: "exited", Cleanup: "confirmed", ExitCode: new(0), Cwd: "app", TestCases: &TestCaseResults{Runner: "unittest", Counts: resultdoc.Counts{Passed: 1}}},
+		{TaskKey: r.Tasks[1].Key, Name: "test.run", Status: "exited", Cleanup: "confirmed", ExitCode: new(1), Cwd: "app", TestCases: &TestCaseResults{Runner: "unittest", Counts: resultdoc.Counts{Failed: 1}}},
+	}
+	r.Coverage.TestStatus = overallTestStatus(r.Tasks, testExecutions(r.Executions))
+	part := secView{view: view{L: Korean, R: r}}.TestRunPart()
+	if r.Coverage.TestStatus != TestFailed || len(part.Table.Rows) != 2 || part.Table.Rows[0][0].Text != "unittest" ||
+		part.Table.Rows[1][0].Text != "unittest · 모듈 최상위" || part.Table.Rows[1][0].Note != "app" || !strings.Contains(part.Table.Rows[1][2].Note, "실패 1") {
+		t.Fatalf("separate outcomes: %s %+v", r.Coverage.TestStatus, part.Table)
+	}
+	r.Tasks[1].Status = "unsupported"
+	r.Tasks[1].Reason = new("test_argument_limit")
+	if got := overallTestStatus(r.Tasks, testExecutions(r.Executions[:1])); got != TestPartial {
+		t.Fatalf("incomplete root group: %s", got)
+	}
+}

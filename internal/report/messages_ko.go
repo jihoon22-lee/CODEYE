@@ -693,6 +693,7 @@ var koSectionLabels = map[string]string{
 	"tests.suite.javascript-module":        "JavaScript 모듈 테스트",
 	"tests.suite.javascript-e2e":           "JavaScript 브라우저 테스트",
 	"tests.suite.python":                   "Python unittest",
+	"tests.suite.python-root":              "unittest · 모듈 최상위",
 	"tests.suite.rust":                     "Rust Cargo 테스트",
 	"tests.suite.unavailable":              "테스트 탐색",
 	"tests.passed":                         "통과",

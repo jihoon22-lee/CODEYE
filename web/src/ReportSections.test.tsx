@@ -124,6 +124,25 @@ describe('existing test results', () => {
     expect(within(table).queryByText('test.go')).toBeNull();
   });
 
+  it('shows a failing module-root unittest separately from tests directory results', () => {
+    const doc = testReport();
+    doc.builder.version = '19';
+    const group = doc.tasks.find((x: { key: string }) => x.key === 'test.python');
+    const command = doc.executions.find((x: { task_key: string }) => x.task_key === 'test.python');
+    group.key = command.task_key = 'test.python-root.m01';
+    command.cwd = 'app';
+    command.exit_code = 1;
+    command.stdout_truncated = command.stderr_truncated = false;
+    command.test_cases = { runner: 'unittest', counts: { passed: 0, failed: 1, skipped: 0 } };
+    doc.tasks.push({ ...group, key: 'test.python.m01', status: 'succeeded', reason: null });
+    doc.executions.push({ ...command, task_key: 'test.python.m01', exit_code: 0,
+      test_cases: { runner: 'unittest', counts: { passed: 1, failed: 0, skipped: 0 } } });
+    const { container } = render(<ReportDocument report={parseAnalysisReport(doc, doc.run_id)} />);
+    const table = container.querySelector<HTMLElement>('.report-test-results table')!;
+    expect(within(table).getByText('unittest · 모듈 최상위').closest('tr')?.textContent).toContain('통과 0 · 실패 1');
+    expect(within(table).getByText('unittest').closest('tr')?.textContent).toContain('통과 1 · 실패 0');
+  });
+
   it('adds only finished package results, keeping a timeout and a failing declaration in view', () => {
     const doc = testReport();
     doc.builder.version = '19';
