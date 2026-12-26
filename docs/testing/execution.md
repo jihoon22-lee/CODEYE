@@ -73,7 +73,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-59 | 일회용 등록, 철회·만료 | 사용자와 노드 credential 분리 | REQ-019; NFR-006 |
 | TC-60 | 두 노드의 동시 claim | 한 epoch·예약·이벤트, 재전송과 실패 rollback | REQ-018,019,022; TC-21 |
 | TC-61 | 호환성·root 권한·자원 조건, 비호환 요청 뒤의 호환 작업 | 실제 대기 사유 표시, 호환 작업 선택 | REQ-002,018,019 |
-| TC-62 | 갱신 중단 | stale 쓰기 409, cleanup 불확실 시 예약 유지 | REQ-022,035; TC-22 |
+| TC-62 | 갱신 중단. `TestRenewalRejectsExpiryWhileWaitingToWrite`에서 쓰기 잠금을 기다리는 동안 만료. `TestRenewalSeesCancellationAfterProjectWait`에서 프로젝트 잠금을 기다리는 동안 취소 | 만료된 시도는 갱신 전 시각을 유지하고 stale 쓰기는 409. cleanup 불확실 시 예약 유지. 아직 유효한 시도에는 취소를 전달 | REQ-022,035; TC-22 |
 | TC-63 | 워커 환경·IPC, 취소, journal·PID 재사용 | 노드 비밀값 제외, 취소 후 자손 종료, 복구 | REQ-015,022; TC-18,23 |
 | TC-64 | 고정 snapshot 재시도와 artifact 접수 | hash·크기·attempt 소유권에 묶인 artifact만 접수 | REQ-003,035; NFR-007 |
 | TC-65 | 기존 0002 DB 이행, Linux 실제 두 에이전트에서 취소 후 다음 run, Windows Job 소유자 종료 | 이행 성공, 다음 run 접수, Job 종료 | NFR-001,003,009 |

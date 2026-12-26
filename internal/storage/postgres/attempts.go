@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -34,19 +35,15 @@ func readAttempt(row pgx.Row) (attempt, error) {
 }
 func validOwner(o Ownership) bool { return validIDs(o.AttemptID, o.NodeID, o.WorkerID) && o.Epoch > 0 }
 func lockAttempt(ctx context.Context, tx pgx.Tx, id string) (Run, attempt, error) {
-	var run, project string
-	if err := tx.QueryRow(ctx, "SELECT a.run_id::text,r.project_id::text FROM attempts a JOIN runs r ON r.id=a.run_id WHERE a.id=$1", id).Scan(&run, &project); err != nil {
-		return Run{}, attempt{}, err
-	}
-	// Common lock order: project -> run -> attempt. The project is only share-locked
-	// (ordering against project-level writers; no ACL decision is made here, so cleanup
-	// remains possible after ACL revocation). The run and attempt rows carry the real
-	// exclusion, and nothing in an attempt transaction upgrades the project lock.
-	var ignored string
-	if err := tx.QueryRow(ctx, "SELECT id::text FROM projects WHERE id=$1 FOR SHARE", project).Scan(&ignored); err != nil {
-		return Run{}, attempt{}, err
-	}
-	r, err := lockRun(ctx, tx, run)
+	// The two foreign keys are immutable. Take the project share lock
+	// before returning the run ID to the locking read. The run and the
+	// attempt must still be locked in that order, including for cleanup
+	// after an ACL change.
+	r, err := readRun(tx.QueryRow(ctx, `WITH locked_project AS MATERIALIZED (
+		SELECT a.run_id FROM attempts a
+		JOIN runs r ON r.id=a.run_id JOIN projects p ON p.id=r.project_id
+		WHERE a.id=$1 FOR SHARE OF p
+	) SELECT `+runColumns+` FROM runs WHERE id=(SELECT run_id FROM locked_project) FOR UPDATE`, id))
 	if err != nil {
 		return r, attempt{}, err
 	}
@@ -56,8 +53,12 @@ func lockAttempt(ctx context.Context, tx pgx.Tx, id string) (Run, attempt, error
 func sameOwner(r Run, a attempt, o Ownership) bool {
 	return a.NodeID == o.NodeID && a.WorkerID == o.WorkerID && a.Epoch == o.Epoch && r.LeaseEpoch == o.Epoch
 }
+func ownsAttempt(r Run, a attempt, o Ownership) bool {
+	return sameOwner(r, a, o) && a.Status == "leased" && !r.Status.Terminal() &&
+		r.Status != domain.RunQueued && r.Status != domain.RunRecoveryRequired
+}
 func activeLease(ctx context.Context, tx pgx.Tx, r Run, a attempt, o Ownership) error {
-	if !sameOwner(r, a, o) || a.Status != "leased" || r.Status.Terminal() || r.Status == domain.RunQueued || r.Status == domain.RunRecoveryRequired {
+	if !ownsAttempt(r, a, o) {
 		return domain.ErrStaleAttempt
 	}
 	var valid bool
@@ -118,12 +119,24 @@ func (s *Store) Heartbeat(ctx context.Context, o Ownership, ttl time.Duration) (
 		if err != nil {
 			return Lease{}, err
 		}
-		if err = activeLease(ctx, tx, r, a, o); err != nil {
-			return Lease{}, err
-		}
-		err = tx.QueryRow(ctx, "UPDATE attempts SET expires_at=clock_timestamp()+$2*interval '1 second' WHERE id=$1 RETURNING expires_at", a.ID, ttl.Seconds()).Scan(&a.ExpiresAt)
-		return a.Lease, err
+		return renewLease(ctx, tx, r, a, o, ttl)
 	})
+}
+
+// The caller holds both row locks. A separate expiry check could pass
+// and then the write could wait until after the old lease had expired.
+func renewLease(ctx context.Context, tx pgx.Tx, r Run, a attempt, o Ownership, ttl time.Duration) (Lease, error) {
+	if !ownsAttempt(r, a, o) {
+		return Lease{}, domain.ErrStaleAttempt
+	}
+	err := tx.QueryRow(ctx, `UPDATE attempts
+		SET expires_at=clock_timestamp()+$2*interval '1 second'
+		WHERE id=$1 AND expires_at>clock_timestamp()
+		RETURNING expires_at`, a.ID, ttl.Seconds()).Scan(&a.ExpiresAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Lease{}, domain.ErrStaleAttempt
+	}
+	return a.Lease, err
 }
 func (s *Store) Advance(ctx context.Context, o Ownership, expected int64, next domain.RunStatus) (Run, error) {
 	if !validOwner(o) || expected < 1 {

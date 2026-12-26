@@ -271,6 +271,8 @@
 2. claim 응답은 `{lease, job}`이고 lease에 claim 직후 `run_version`을 넣는다. complete·이벤트는 body의 `worker_id`와 인증 노드로 소유자를 대조한다.
 3. 별도 snapshot 경로와 3단계 artifact upload 대신 `snapshot_fixed` 이벤트와 attempt 범위 단일 PUT을 쓴다. manifest bytes를 먼저 artifact로 올리고 그 hash가 snapshot digest와 같아야 한다.
 4. 노드 경로는 Bearer만 받고 Origin이 있으면 거부한다. 다른 노드의 attempt는 404, 소유권·epoch·만료 불일치는 409 `STALE_ATTEMPT`다.
+   - 실행 권한을 확인한 뒤 별도 문장으로 갱신하면 쓰기 잠금을 기다리는 사이에 기한이 지날 수 있다. 기존 만료 시각이 DB 시각보다 뒤인 행만 `UPDATE`한다. 시간만 지난 행도 만료 처리 전까지 같은 실행에 속하므로 갱신하지 못하면 409로 답한다(TC-62).
+   - 시도가 속한 실행과 실행이 속한 프로젝트는 바뀌지 않는다. 한 SQL 문장 안에서 프로젝트에 공유 잠금을 걸어 얻은 실행 ID로 실행 행을 잠근다. 다음 문장에서 시도를 잠근다. 기존 잠금 순서대로 처리하고, 프로젝트를 기다리는 동안 바뀐 취소 상태는 잠근 실행 행에서 읽는다.
 5. 자원 회계에서 CPU는 정책 예산(활성 예약 전체 차감)이다. 메모리·disk는 관측 여유에서 마지막 heartbeat 이후 예약만 뺀다.
 6. 대기 사유와 프로젝트의 `execution_unavailable`은 저장 데이터에서 계산한다.
 

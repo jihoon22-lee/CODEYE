@@ -536,6 +536,18 @@ func TestEnqueueSharesTheProjectLockAndAuditsAtomically(t *testing.T) {
 	}
 }
 
+func (e *nodeEnv) waitForBlockedSessions(tx pgx.Tx, waiting int) {
+	e.t.Helper()
+	// Each statement must already be waiting for this specific transaction.
+	end := time.Now().Add(4 * time.Second)
+	for e.count("SELECT count(*) FROM pg_stat_activity WHERE $1::int=ANY(pg_blocking_pids(pid))", int32(tx.Conn().PgConn().PID())) < waiting {
+		if time.Now().After(end) {
+			e.t.Fatalf("expected %d sessions blocked by the transaction", waiting)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestProjectRoleAfterQueuedLockWait(t *testing.T) {
 	e := newNodeEnv(t)
 	project, actor := e.project.ID, e.newUser()
@@ -566,14 +578,7 @@ func TestProjectRoleAfterQueuedLockWait(t *testing.T) {
 	go func() { _, err := e.s.GetRunView(e.ctx, actor, r.ID); results <- err }()
 	go func() { _, err := e.s.RunEvents(e.ctx, actor, r.ID, 0, 10); results <- err }()
 	go func() { _, err := e.s.ListProjectRuns(e.ctx, actor, project, "", 50); results <- err }()
-	// Each statement must already be waiting for this specific transaction.
-	end := time.Now().Add(4 * time.Second)
-	for e.count("SELECT count(*) FROM pg_stat_activity WHERE $1::int=ANY(pg_blocking_pids(pid))", int32(tx.Conn().PgConn().PID())) < waiting {
-		if time.Now().After(end) {
-			t.Fatal("read and enqueue did not wait on membership change")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	e.waitForBlockedSessions(tx, waiting)
 	if err = tx.Commit(e.ctx); err != nil {
 		t.Fatal(err)
 	}

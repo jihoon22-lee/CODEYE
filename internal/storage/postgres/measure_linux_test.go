@@ -110,6 +110,13 @@ func TestMeasureTrace(t *testing.T) {
 	show("hit", now)
 	*c = countTrace{}
 	now = time.Now()
+	renewed, err := e.s.RenewAttempt(e.ctx, good.id, owner(good, lease))
+	if err != nil || renewed.CancelRequested || renewed.ExpiresAt.IsZero() || c.queries > 5 {
+		t.Fatalf("renewal: %v, %+v, %d commands", err, renewed, c.queries)
+	}
+	show("renew", now)
+	*c = countTrace{}
+	now = time.Now()
 	if _, err = e.s.GetRunView(e.ctx, e.user, lease.Lease.RunID); err != nil {
 		t.Fatal(err)
 	}
