@@ -55,18 +55,31 @@ func blobsSQL(migration int) string {
 // retentionMigration added artifacts.content_removed_at.
 const retentionMigration = 13
 
-func rowCounts(ctx context.Context, q interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}) (map[string]int64, error) {
-	out := map[string]int64{}
-	for _, t := range countedTables {
-		var n int64
-		if err := q.QueryRow(ctx, "SELECT count(*) FROM "+pgx.Identifier{t}.Sanitize()).Scan(&n); err != nil {
-			return nil, err
-		}
-		out[t] = n
+// A backup and a restore must count exactly the same tables and compare
+// the actual finalized blobs, even on a database with millions of events.
+// Give these scans a maintenance budget only in this read-only transaction.
+// The caller's deadline and the session's lock timeout still apply.
+func backupInventory(ctx context.Context, tx pgx.Tx, migration int) ([]Blob, map[string]int64, error) {
+	if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '5min'"); err != nil {
+		return nil, nil, err
 	}
-	return out, nil
+	rows, err := tx.Query(ctx, blobsSQL(migration))
+	if err != nil {
+		return nil, nil, err
+	}
+	blobs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Blob])
+	if err != nil {
+		return nil, nil, err
+	}
+	counts := make(map[string]int64, len(countedTables))
+	for _, table := range countedTables {
+		var n int64
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+pgx.Identifier{table}.Sanitize()).Scan(&n); err != nil {
+			return nil, nil, err
+		}
+		counts[table] = n
+	}
+	return blobs, counts, nil
 }
 
 // WithBackupPoint runs fn while one exported snapshot is held open. fn must
@@ -112,11 +125,7 @@ func (s *Store) WithBackupPoint(ctx context.Context, fn func(BackupPoint) error)
 	if p.MigrationVersion, err = migrations.Inspect(ctx, tx); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, blobsSQL(p.MigrationVersion))
-	if err != nil {
-		return classify(err)
-	}
-	if p.Blobs, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Blob]); err != nil {
+	if p.Blobs, p.Rows, err = backupInventory(ctx, tx, p.MigrationVersion); err != nil {
 		return classify(err)
 	}
 	if p.Blobs == nil {
@@ -127,9 +136,6 @@ func (s *Store) WithBackupPoint(ctx context.Context, fn func(BackupPoint) error)
 		metadataOnly += " OR content_removed_at IS NOT NULL"
 	}
 	if err := tx.QueryRow(ctx, metadataOnly).Scan(&p.MetadataOnly); err != nil {
-		return classify(err)
-	}
-	if p.Rows, err = rowCounts(ctx, tx); err != nil {
 		return classify(err)
 	}
 	return fn(p)
@@ -213,14 +219,7 @@ func (s *Store) ReadRestoredState(ctx context.Context) (RestoredState, error) {
 	if st.MigrationVersion, err = migrations.Inspect(ctx, tx); err != nil {
 		return st, err
 	}
-	rows, err := tx.Query(ctx, blobsSQL(st.MigrationVersion))
-	if err != nil {
-		return st, classify(err)
-	}
-	if st.Blobs, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Blob]); err != nil {
-		return st, classify(err)
-	}
-	st.Rows, err = rowCounts(ctx, tx)
+	st.Blobs, st.Rows, err = backupInventory(ctx, tx, st.MigrationVersion)
 	return st, classify(err)
 }
 
