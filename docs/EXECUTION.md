@@ -1207,6 +1207,7 @@ claim 응답의 job:
 ### lease와 만료
 
 - lease는 180초, 노드·attempt heartbeat는 5초 간격이다. 갱신·만료 판단은 DB `clock_timestamp()`를 쓴다.
+  - 갱신을 기록하는 SQL에서 DB 시각과 만료 시각을 비교한다. 요청이 일찍 도착해도 쓰기 대기 중에 기한이 지나면 기존 시각을 유지하고 `409 STALE_ATTEMPT`로 답한다. 기다리는 동안 취소가 접수됐고 실행 권한이 아직 유효하면 갱신 응답에 취소 요청을 함께 보낸다.
   - lease 길이는 lease마다 `lease_seconds`로 노드에 알린다. 노드는 등록 때 저장한 값보다 이 값을 따른다.
   - 분석 하나가 몇 시간 걸리므로, 메모리가 모자란 컴퓨터가 1분쯤 답하지 못해도 하던 분석을 이어 갈 만큼 길게 둔다([A270](decisions/operations.md#여러-노드와-운영-수용)).
 - controller(`serve`)는 5초마다 만료된 lease를 `recovery_required`(cleanup `uncertain`)로 옮긴다. 한 번에 최대 100개다. 이때 예약은 유지한다. 만료 뒤 갱신·이벤트·완료는 409다.

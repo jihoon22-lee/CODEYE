@@ -37,13 +37,11 @@ func (s *Store) RenewAttempt(ctx context.Context, node string, o Ownership) (nod
 		if err != nil {
 			return out, err
 		}
-		if err = activeLease(ctx, tx, r, a, o); err != nil {
+		lease, err := renewLease(ctx, tx, r, a, o, LeaseTTL)
+		if err != nil {
 			return out, err
 		}
-		if err = tx.QueryRow(ctx, "UPDATE attempts SET expires_at=clock_timestamp()+$2*interval '1 second' WHERE id=$1 RETURNING expires_at", a.ID, LeaseTTL.Seconds()).Scan(&out.ExpiresAt); err != nil {
-			return out, err
-		}
-		out.ExpiresAt = out.ExpiresAt.UTC()
+		out.ExpiresAt = lease.ExpiresAt.UTC()
 		out.CancelRequested = r.Status == domain.RunCancelRequested || r.Status == domain.RunCancelling
 		return out, nil
 	})
