@@ -368,27 +368,81 @@ func TestCancelCommandKillsTreeAndCompletesCancelled(t *testing.T) {
 	}
 }
 
+// TC-62: stop the process group before the controller's deadline. A
+// completion can arrive later, in which case only a cleanup report is valid.
 func TestLeaseWatchdogCancelsBeforeExpiry(t *testing.T) {
-	h := newHarness(t, "sleep")
-	h.fc.addJob(h.job())
-	cfg := testConfig(h.fc.srv.URL, h.state, h.token, h.rootID, h.src, "worker")
-	cfg.LeaseDuration = 4 * time.Second
-	h.fc.leaseFor = cfg.LeaseDuration
-	h.fc.hangAttemptHB = true // network partition for lease renewals only
-	startAgent(t, cfg)
-	p := waitStartedProc(t, h.state)
-	start := time.Now()
-	// The watchdog fires at lease − margin; the server lease is still valid,
-	// so the real cleanup result is accepted through complete.
-	c := waitFor(t, h.fc.completeCh, 30*time.Second, "complete")
-	if c.Outcome != "failed" || c.Reason == nil || *c.Reason != "lease_lost" || c.CleanupState != "confirmed" {
-		t.Fatalf("complete %+v", c)
-	}
-	if elapsed := time.Since(start); elapsed > cfg.LeaseDuration {
-		t.Fatalf("lease-loss handling took %v (lease %v)", elapsed, cfg.LeaseDuration)
-	}
-	if !groupEmpty(p.PGID) {
-		t.Fatal("task survived lease loss")
+	for _, tc := range []struct {
+		name string
+		hold bool
+	}{
+		{"renewals blocked", false},
+		{"completion held past expiry", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, "sleep")
+			h.fc.addJob(h.job())
+			cfg := testConfig(h.fc.srv.URL, h.state, h.token, h.rootID, h.src, "worker")
+			cfg.LeaseDuration = 4 * time.Second
+			h.fc.leaseFor = cfg.LeaseDuration
+			h.fc.hangAttemptHB = true
+			gate := make(chan struct{})
+			release := sync.OnceFunc(func() { close(gate) })
+			defer release()
+			if tc.hold {
+				h.fc.completeGate = gate
+			}
+			startAgent(t, cfg)
+			p := waitStartedProc(t, h.state)
+			h.fc.mu.Lock()
+			var lease nodeproto.Lease
+			count := len(h.fc.attempts)
+			for _, a := range h.fc.attempts {
+				lease = a.lease
+			}
+			h.fc.mu.Unlock()
+
+			if count != 1 {
+				t.Fatalf("got %d attempts, want one", count)
+			}
+			// The controller and agent share a clock in this test. Start
+			// checking the group when the watchdog is due to fire.
+			time.Sleep(time.Until(lease.ExpiresAt.Add(-cfg.LeaseMargin)))
+			for time.Now().Before(lease.ExpiresAt) && !groupEmpty(p.PGID) {
+				time.Sleep(20 * time.Millisecond)
+			}
+			if !time.Now().Before(lease.ExpiresAt) {
+				t.Fatal("process group not confirmed empty before lease expiry")
+			}
+			if tc.hold {
+				time.Sleep(time.Until(lease.ExpiresAt))
+				release()
+			}
+			var c nodeproto.CompleteRequest
+			select {
+			case c = <-h.fc.completeCh:
+				if tc.hold {
+					t.Fatal("controller accepted an expired completion")
+				}
+			case report := <-h.fc.reportCh:
+				if report.AttemptID != lease.AttemptID || report.WorkerID != lease.WorkerID ||
+					report.LeaseEpoch != lease.LeaseEpoch || report.CleanupState != nodeproto.CleanupConfirmed {
+					t.Fatalf("wrong cleanup report: %+v", report)
+				}
+				h.fc.mu.Lock()
+				defer h.fc.mu.Unlock()
+				a := h.fc.attempts[lease.AttemptID]
+				if a.expiredComplete == nil || a.complete != nil || !a.cleanedUp {
+					t.Fatal("expected a rejected expired completion and an accepted cleanup report")
+				}
+				c = *a.expiredComplete
+			case <-time.After(30 * time.Second):
+				t.Fatal("no completion or cleanup report")
+			}
+			if c.WorkerID != lease.WorkerID || c.LeaseEpoch != lease.LeaseEpoch || c.Outcome != nodeproto.OutcomeFailed ||
+				c.Reason == nil || *c.Reason != "lease_lost" || c.CleanupState != nodeproto.CleanupConfirmed {
+				t.Fatalf("complete %+v", c)
+			}
+		})
 	}
 }
 
