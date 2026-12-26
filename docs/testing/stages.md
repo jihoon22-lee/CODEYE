@@ -326,6 +326,7 @@
 | TC-1931 | 이어진 문제가 있는 실행과 없는 실행의 추세 | 점마다 조치 항목 가운데 이어진 문제의 수가 있다. 고쳐진 것, 틀린 것, 숨긴 것, 보강할 부분은 세지 않는다. 이전 보고서는 0이다 | REQ-040; [A269](../decisions/reports.md#보고서) |
 | TC-1932 | 이어진 보고서의 Markdown, HTML, SARIF, 수정 요청문, 점검 목록의 문제 수. 고쳐진 문제로 이슈 만들기 | 맨 위에 새로 찾음, 이어짐, 고쳐짐의 수가 있고 문제마다 처음 찾은 때와 이번에 어떻게 되었는지가 있다. 고쳐진 문제는 까닭과 함께 따로 접혀 있고 SARIF에서는 `pass`다. 새 이슈는 거절하고 전에 만든 이슈는 그대로 보인다. 이어받지 않은 보고서의 출력은 전과 같은 바이트다 | REQ-013,060; [A268](../decisions/reports.md#보고서) |
 | TC-1933 | 이어진 보고서와 첫 분석의 보고서를 화면에서 엶. 근거를 만든 보고서가 지워짐, 같은 함수의 문제가 여럿인 비교, 이어진 문제를 세기 시작한 추세 | 맨 위의 한 줄, 문제마다의 표시, 고쳐진 문제의 접힌 목록과 근거가 있다. 다시 따지지 않은 문제는 근거를 만든 보고서로 간다. 지워졌으면 그렇다고 적고, 읽지 못한 것뿐이면 링크를 둔다. 비교의 상태가 문제마다 맞는다. 추세에 점선과 글이 있다. 첫 분석의 화면에는 이런 말이 없다 | REQ-040,060; [A268, A269](../decisions/reports.md#보고서) |
+| TC-1949 | 단계의 재현 판정에 미시작, 중단, 종료 코드·신호, 브라우저 동작, 기동 응답을 차례로 인용한다. 문제와 판정이 서로 다른 명령을 인용하거나 지난 판정을 유지한다. | 이번에 판정한 문제에는 실행 결과가 확인된 근거만 붙인다. 결과가 없으면 확인 못 함으로 남기고 우선순위에서 뺀다. 명령 기록, 지난 분석의 근거와 기존 보고서 읽기는 유지한다. 채점에서 없는 번호와 실행 결과 누락을 구분한다. PR에서 문제가 연결된 약속의 범위를 알 수 없으면 다시 대조할 대상으로 남긴다. | REQ-056,059,060,061; [A283](../decisions/stages.md#분석-단계) |
 | TC-1936 | [단계 문제 시험](../../internal/report/analysis_problems_test.go)과 단계 보고서 화면. 서로 다른 단계가 하나의 문제를 따로 기록. 같은 위치에서 조건·영향·수정 방법·판정이 다른 문제. 바뀐 줄 밖의 문제와 접힌 문제뿐인 항목. 종합의 선택이 없는 보고서. 이전 생성기의 출력 | 같은 문제의 단계·명령·원본 기록과 비교용 식별은 한 카드에서 보존하고 다르면 따로 센다. 종합이 고른 조치 대상의 순서가 요약·첫머리와 맞는다. 전부 접혀 있으면 펼쳐 둔 0개와 접은 수가 함께 보인다. 대상 없음, 미실행과 확인 불가를 구분한다. 과거 출력 검증값은 그대로다 | REQ-055,060; [A274](../decisions/stages.md#분석-단계) |
 | TC-1934 | 이어진 보고서를 Chromium 390px와 1440px, 밝은 화면과 어두운 화면으로 엶 | 맨 위의 한 줄과 고쳐진 문제의 목록이 보이고 문서 가로 스크롤이 없다. 표시와 글의 명암비가 4.5 이상이다 | REQ-060, NFR-005; [A268](../decisions/reports.md#보고서) |
 
@@ -361,6 +362,7 @@
 |---|---|---|
 | `TestStagesExample`, `TestStagesStatus` | TC-1657, TC-1718 | 없음 |
 | `TestStagesWithoutARecord` | TC-1658, TC-1718 | 없음 |
+| `TestReproductionRequiresAnObservedResult`, `TestMixedReproductionEvidenceUsesCompletedCommands`, `TestOnlyNewReportsCheckCommandOutcomes`, [채점 검사](../../scripts/test_guide_score.py) | TC-1949 | 없음 |
 | `TestProblemPlaces`, `TestProblemIdentity`, `TestProblemWithoutAPlace`, `TestJudgedToolResults`, `TestJudgedProblemIsHidden`, `TestLoadRecordsDecideTheLevel`, `TestUnknownLists`, `TestPlatformTestsOfAStagesRun` | TC-1718 | 없음 |
 | `TestStagesCodeFree`, `TestStagesExports`, `TestExportOfUnknownRecords`, `TestStagesCodeFreeExports`, `TestFixRequestOfAProblem` | TC-1718 | 없음 |
 | `TestEnclosingDeclaration`, `TestSourceExcerptsOfStageProblems` | TC-1718 | 없음 |

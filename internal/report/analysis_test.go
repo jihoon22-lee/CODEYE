@@ -921,3 +921,95 @@ func (s *stagesRun) replaceBody(t *testing.T, i int, body []byte) {
 	}
 	s.in.Bodies[m.ID] = raw
 }
+
+// A command number is assigned even if the execution never starts. These
+// records exercise the report builder independently of the recording tool.
+func TestReproductionRequiresAnObservedResult(t *testing.T) {
+	const id = "review-create-loan-double-lend"
+	for _, c := range []struct {
+		name, kind, state string
+		exit              *int
+		signal            string
+		ready, want       bool
+	}{
+		{"command not launched", "shell", "not_started", nil, "", false, false},
+		{"interrupted by close", "shell", "space_ended", nil, "killed", false, false},
+		{"stopped before answering", "app", "stopped", nil, "terminated", false, false},
+		{"still running", "shell", "running", nil, "", false, false},
+		{"no exit status", "shell", "exited", nil, "", false, false},
+		{"unknown state", "shell", "other", new(0), "", false, false},
+		{"could not click", "browser", "not_started", nil, "", false, false},
+		{"browser action", "browser", "exited", nil, "", false, true},
+		{"crash", "shell", "exited", nil, "segmentation fault", false, true},
+		{"nonzero exit", "shell", "exited", new(2), "", false, true},
+		{"completed check", "shell", "exited", new(0), "", false, true},
+		{"app answered", "app", "stopped", nil, "terminated", true, true},
+		{"database answered", "database", "space_ended", nil, "killed", true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newStagesRun(t)
+			delete(s.entry(t, "code_review", "problems", "id", id), "evidence")
+			v := s.entry(t, "recheck", "verdicts", "problem_id", id)
+			v["evidence"] = []any{"C49"}
+			for i := range s.commands {
+				cmd := &s.commands[i]
+				if cmd.ID != "C49" {
+					continue
+				}
+				cmd.Kind, cmd.State, cmd.ExitCode, cmd.Signal, cmd.Ready = c.kind, c.state, c.exit, c.signal, c.ready
+				if c.kind == "app" || c.kind == "database" {
+					cmd.ReadyURL = "http://127.0.0.1:8104"
+				}
+			}
+			r := s.build(t)
+			f := r.finding(t, "problem_"+id)
+			if !slices.ContainsFunc(r.Analysis.Commands, func(e AnalysisCommand) bool { return e.ID == "C49" && e.State == c.state }) {
+				t.Fatal("lost the original command record")
+			}
+			if c.want {
+				if f.Validation != ValidationReproduced || f.Problem.Verdict != VerdictReproduced || !slices.Equal(f.Problem.Commands, []string{"C49"}) {
+					t.Fatalf("lost observed result: %+v", f.Problem)
+				}
+			} else if f.Validation != ValidationInconclusive || f.Problem.Verdict != VerdictUnconfirmed || f.Problem.VerdictReason != textStageUnverified ||
+				len(f.Problem.Commands) != 0 || slices.ContainsFunc(f.Evidence, func(e Evidence) bool { return e.Kind == "execution" }) ||
+				slices.Contains(r.Summary.Priorities, f.ID) || slices.Contains(r.Overview.Opening.Actions, f.ID) || f.Conditions[0].Status == "verified" {
+				t.Fatalf("unsupported reproduction: %+v, %s", f.Problem, f.Validation)
+			}
+			if err := ValidateBuilt(Project(r, false)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestMixedReproductionEvidenceUsesCompletedCommands(t *testing.T) {
+	const id = "review-create-loan-double-lend"
+	s := newStagesRun(t)
+	s.entry(t, "code_review", "problems", "id", id)["evidence"] = []any{"C50"}
+	s.entry(t, "recheck", "verdicts", "problem_id", id)["evidence"] = []any{"C49", "C999"}
+	for i := range s.commands {
+		if c := &s.commands[i]; c.ID == "C49" {
+			c.State, c.ExitCode = "not_started", nil
+		}
+	}
+	r := s.build(t)
+	f := r.finding(t, "problem_"+id)
+	if f.Validation != ValidationReproduced || !slices.Equal(f.Problem.Commands, []string{"C50"}) {
+		t.Fatalf("wrong evidence: %+v", f.Problem)
+	}
+}
+
+func TestOnlyNewReportsCheckCommandOutcomes(t *testing.T) {
+	r := newStagesRun(t).build(t)
+	for i := range r.Analysis.Commands {
+		if c := &r.Analysis.Commands[i]; c.ID == "C49" {
+			c.State, c.ExitCode = "not_started", nil
+		}
+	}
+	if err := ValidateBuilt(r); err == nil || !strings.Contains(err.Error(), "observed command result") {
+		t.Fatalf("new report: %v", err)
+	}
+	if err := ValidateStored(r); err != nil {
+		t.Fatalf("stored report no longer opens: %v", err)
+	}
+}

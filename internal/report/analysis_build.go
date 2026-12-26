@@ -304,6 +304,7 @@ const (
 	textStageRecord           = "단계가 남긴 기록입니다."
 	textEarlierRecord         = "지난 분석에서 이어받은 기록입니다."
 	textStageProblemVerify    = "문제에 적힌 조건을 다시 만들어 같은 일이 일어나지 않는지 봅니다."
+	textStageUnverified       = "인용한 명령의 실행 결과를 확인하지 못했습니다."
 	textStageRecordMissing    = "실행이 이 단계의 기록을 남기지 않고 끝났습니다."
 	textStageRecordUnreadable = "이 단계의 기록을 읽을 수 없습니다."
 )
@@ -324,9 +325,9 @@ func (s *stagesRead) finding(p *foundProblem) Finding {
 	switch {
 	case p.left != nil && v == nil:
 		v = p.left.Verdict
-	case v.str("verdict") == VerdictReproduced && !slices.ContainsFunc(append(e.strs("evidence"), v.strs("evidence")...), s.known):
+	case v.str("verdict") == VerdictReproduced && !slices.ContainsFunc(e.strs("evidence"), s.observed) && !slices.ContainsFunc(v.strs("evidence"), s.observed):
 		v = maps.Clone(v)
-		v["verdict"] = VerdictUnconfirmed // reproduced by a command the report does not have
+		v["verdict"], v["reason"] = VerdictUnconfirmed, textStageUnverified
 	}
 	at := guide.Stand(guide.Entry(e), guide.Entry(v))
 	e = p.moved(at.Verdict)
@@ -408,6 +409,28 @@ func titleOf(e entry) string {
 
 func (s *stagesRead) known(command string) bool { _, ok := s.commands[command]; return ok }
 
+// A command number is assigned before a command starts. A signal can be
+// the observed failure, and a completed browser step has no exit code.
+// Stopping a service can preserve a readiness check that already succeeded.
+func commandObserved(kind, state string, exit *int, signal string, ready bool) bool {
+	answered := ready && (kind == "app" || kind == "database")
+	switch state {
+	case "exited":
+		return exit != nil || signal != "" || kind == "browser" || answered
+	case "stopped", "space_ended", "running":
+		return answered
+	default:
+		return false
+	}
+}
+
+func (p placedCommand) observed() bool {
+	c := &p.c
+	return commandObserved(c.Kind, c.State, c.ExitCode, c.Signal, c.Ready && c.ReadyURL != "")
+}
+
+func (s *stagesRead) observed(id string) bool { return s.commands[id].observed() }
+
 func (s *stagesRead) location(p AnalysisPlace) Location {
 	return Location{SnapshotID: s.r.Inputs.SnapshotID, Path: p.Path, StartLine: p.StartLine, EndLine: p.EndLine}
 }
@@ -438,8 +461,8 @@ func (s *stagesRead) evidence(f *Finding, e entry) []string {
 		add(p.Path+"\x00"+itoa(p.StartLine)+"\x00"+itoa(p.EndLine), Evidence{Kind: kind, Description: textStagePlace, Location: &l, BlobSHA256: sha})
 	}
 	for _, id := range e.strs("evidence") {
-		at, ok := s.commands[id]
-		if !ok {
+		at := s.commands[id]
+		if !at.observed() {
 			continue
 		}
 		if !slices.Contains(f.Problem.Commands, id) {

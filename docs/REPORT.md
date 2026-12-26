@@ -199,6 +199,7 @@ JSON·Markdown·자체 포함 HTML·SARIF는 같은 리비전의 같은 projecti
 | `wrong` | `refuted` | `wrong_finding_ids`, 참고(`recheck_refuted`) |
 | `fixed` | `refuted` | `fixed_finding_ids`, 참고(`recheck_fixed`). [이어진 문제](#carried-problems)에만 있다 |
 
+- 이번 분석에서 재현했다고 쓸 때는 원래 문제나 재확인에서 인용한 명령에 [확인한 실행 결과](decisions/stages.md#분석-단계)가 있어야 한다. 명령이 스스로 끝나 남긴 종료 코드나 신호, 마친 브라우저 동작, 기동 확인에 응답한 앱·DB가 여기에 든다. 실행 결과가 없는 명령도 `analysis.commands`에는 남지만 문제의 실행 근거로 세지 않는다. 확인할 결과가 하나도 없으면 `unconfirmed`로 남기고 그 이유를 표시한다.
 - 보강할 부분도 같은 판정을 갖는다. 생성기 43은 단계가 처음부터 보강할 부분으로 적은 문제를 재확인하지 않아, 그 보고서에서는 판정이 없고 `unreviewed`다.
 - 어긴 약속도 사용자가 겪는 일도 비어 있는 문제는 `improvement`로 옮기고, 옮기기 전 항목을 `recorded_item`에 남긴다.
 - 재확인이 바꾼 심각도는 발견에 적용하고 처음 값을 `recorded_severity`에 남긴다.

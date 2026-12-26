@@ -174,6 +174,69 @@ class ScoreTests(unittest.TestCase):
                 change(report)
                 self.assertIn(kind, {m["kind"] for m in self.score(report)["mismatches"]})
 
+    def test_reproduction_needs_an_observed_result(self):
+        name = "review-delete-book-any-member"
+        for kind, state, end, witnessed in (
+                ("shell", "not_started", {}, False),
+                ("shell", "space_ended", {"signal": "killed"}, False),
+                ("app", "stopped", {"ready": False}, False),
+                ("app", "stopped", {"ready": True}, True),
+                ("database", "space_ended", {"ready": True}, True),
+                ("browser", "exited", {}, True),
+                ("browser", "not_started", {}, False),
+                ("shell", "exited", {}, False),
+                ("shell", "exited", {"signal": "segmentation fault"}, True),
+                ("shell", "exited", {"exit_code": 1}, True)):
+            with self.subTest(kind=kind, state=state, end=end):
+                report = copy.deepcopy(REPORT)
+                problem = next(f["problem"] for f in report["findings"] if f.get("problem", {}).get("id") == name)
+                self.assertEqual(len(problem["commands"]), 1)
+                cmd = next(c for c in report["analysis"]["commands"] if c["id"] == problem["commands"][0])
+                cmd.update(kind=kind, state=state, exit_code=None)
+                cmd.update(end)
+                reasons = [(m["kind"], m["at"]) for m in guide_score.mismatches_of(report)]
+                self.assertEqual(("reproduced_without_command", name) in reasons, not witnessed)
+
+    def test_unknown_command_does_not_count_as_an_execution(self):
+        report = copy.deepcopy(REPORT)
+        problem = next(f["problem"] for f in report["findings"] if f.get("problem", {}).get("verdict") == "reproduced")
+        test = next(c["test"] for c in report["analysis"]["checklist"] if c["test"]["result"] == "pass")
+        problem["commands"] = test["commands"] = ["C999"]
+        errors = [m["kind"] for m in guide_score.mismatches_of(report)]
+        self.assertEqual(errors.count("unknown_command"), 2)
+        self.assertIn("result_without_command", errors)
+        self.assertIn("reproduced_without_command", errors)
+        problem["commands"] = ["C999", "C49"]
+        self.assertNotIn("reproduced_without_command", [m["kind"] for m in guide_score.mismatches_of(report)])
+
+    def test_checklist_screen_recipe_and_promise_references(self):
+        report = copy.deepcopy(REPORT)
+        analysis = report["analysis"]
+        check = next(c for i in analysis["checklist"] for c in i["app"]["checks"] if c.get("screen"))
+        check["screen"] = "C988"
+        analysis["recipes"][0]["commands"] = ["C989"]
+        analysis["promises"][0]["commands"] = ["C990"]
+        errors = guide_score.mismatches_of(report)
+        self.assertCountEqual([m["stage"] for m in errors if m["kind"] == "unknown_command"],
+                              ["app", "build", "conformance"])
+
+    def test_linked_promise_in_a_pull_request_needs_its_original_scope(self):
+        report = json.loads((ROOT / "examples/report-stages-pull-request.json").read_text(encoding="utf-8"))
+        promise = next(p for p in report["analysis"]["promises"] if p["id"] == "admin-delete")
+        self.assertEqual(guide_score.mismatches_of(report),
+                         [{"kind": "change_scope_unknown", "stage": "conformance", "at": promise["id"]}])
+        # Still flagged when inspection evidence, a full analysis or no link
+        # rules out the special case of a retained, unrelated promise.
+        for change in ({"note": "구현 확인이 남았다"}, {"commands": ["C4"]}, {"finding_ids": []}):
+            with self.subTest(change=change):
+                original = promise.copy()
+                promise.update(change)
+                self.assertEqual(guide_score.mismatches_of(report)[0]["kind"], "done_with_gaps")
+                promise.clear()
+                promise.update(original)
+        del report["pull_request"]
+        self.assertEqual(guide_score.mismatches_of(report)[0]["kind"], "done_with_gaps")
+
     def test_command_line(self):
         report, out = self.base / "report.json", self.base / "score.json"
         report.write_text(json.dumps(REPORT), encoding="utf-8")
