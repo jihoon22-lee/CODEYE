@@ -23,12 +23,12 @@ import (
 // evidence for each is in docs/REVIEW.md#opencode-어댑터-계약. Other 2.x
 // releases run too; their records carry the opencode_version_untested
 // limitation.
-var TestedVersions = []string{"2.4.5", "2.6.3"}
+var TestedVersions = []string{"2.4.5", "2.6.3", "2.6.7"}
 
 // VersionTested reports whether v is one of TestedVersions.
 func VersionTested(v string) bool { return slices.Contains(TestedVersions, v) }
 
-// TestedVersionList is TestedVersions for display ("2.4.5, 2.6.3").
+// TestedVersionList is the comma-separated list shown by the CLI.
 func TestedVersionList() string { return strings.Join(TestedVersions, ", ") }
 
 // MaxRequestBytes is the largest text one message sends.

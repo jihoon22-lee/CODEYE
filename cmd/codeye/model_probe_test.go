@@ -107,6 +107,13 @@ func TestModelProbeAsksInAConversation(t *testing.T) {
 			t.Fatalf("answer %q: %d %+v\n%s", answer, code, r, text)
 		}
 	}
+	for _, release := range []string{"2.6.7", "2.99.0"} {
+		code, text, r := probe(release, "5")
+		tested := release == "2.6.7"
+		if code != 0 || !r.Verified || r.VersionTested != tested || strings.Contains(text, "not a tested release") == tested {
+			t.Fatalf("release %s: %d %+v\n%s", release, code, r, text)
+		}
+	}
 	if code, text, r := probe(testedOpenCode, "I cannot say."); code != 1 || r.Verified || r.Stage != probeStageOutput || r.Reason != "model_output_invalid" || !strings.Contains(text, "FAILED at output") {
 		t.Fatalf("wrong answer: %d %+v\n%s", code, r, text)
 	}

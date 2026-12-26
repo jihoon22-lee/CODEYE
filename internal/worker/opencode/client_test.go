@@ -267,13 +267,27 @@ func TestCredentialReadAtCallTime(t *testing.T) {
 // answer that is not a release version are refused.
 func TestUntestedVersion(t *testing.T) {
 	dir := t.TempDir()
-	for version, want := range map[string]string{"2.0.0-beta.1": "", "2.4.5": "", "1.20.0": ReasonSessionUnsupported, "99.0": "opencode_version_unsupported", "opencode": "opencode_version_unsupported"} {
+	for _, tc := range []struct {
+		version, reason string
+		untested        bool
+	}{
+		{"2.0.0-beta.1", "", true},
+		{"2.4.5", "", false},
+		{"2.6.3", "", false},
+		{"2.6.7", "", false},
+		{"2.6.7-beta.1", "", true},
+		{"2.99.0", "", true},
+		{"1.20.0", ReasonSessionUnsupported, false},
+		{"99.0", "opencode_version_unsupported", false},
+		{"opencode", "opencode_version_unsupported", false},
+	} {
+		version, want := tc.version, tc.reason
 		runner := released(version+"\n", func(context.Context, executor.Spec) executor.Result { return successful(events("5")) })
 		r := ask(t.Context(), t, Config{Executable: filepath.Join(dir, "opencode"), Model: "opencode/free", Timeout: time.Minute}, t.TempDir(), runner)
 		if r.Reason != want {
 			t.Fatalf("%s: %q", version, r.Reason)
 		}
-		if want == "" && (r.Version != version || VersionUntested(r.Version) != (version != "2.4.5")) {
+		if want == "" && (r.Version != version || VersionUntested(r.Version) != tc.untested) {
 			t.Fatalf("%s: version %q", version, r.Version)
 		}
 	}
@@ -287,7 +301,7 @@ func TestTestedVersions(t *testing.T) {
 			t.Errorf("%s is untested", v)
 		}
 	}
-	if !VersionUntested("1.19.6") || !VersionUntested("2.4.6") || VersionUntested("") || TestedVersionList() != "2.4.5, 2.6.3" {
+	if !VersionUntested("1.19.6") || !VersionUntested("2.4.6") || VersionUntested("") || TestedVersionList() != "2.4.5, 2.6.3, 2.6.7" {
 		t.Fatalf("untested 1.19.6 %v, empty %v, list %q", VersionUntested("1.19.6"), VersionUntested(""), TestedVersionList())
 	}
 }

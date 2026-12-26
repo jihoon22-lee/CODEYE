@@ -206,7 +206,7 @@ PR 분석의 단계는 그 PR이 바꾼 파일과 줄을 받아 [볼 범위](EXE
 
 모델은 서비스 머신의 OpenCode CLI로만 부른다([`client.go`](../internal/worker/opencode/client.go), [`executor/opencode.go`](../internal/worker/executor/opencode.go)). 실행 규칙(argv, 제한시간, 프로세스 트리 정리)은 [실행](EXECUTION.md#native-실행기)을 따른다. 따로 떠 있는 OpenCode 서버에는 붙지 않는다.
 
-- **버전.** 대화에는 2.x가 필요하다. 시험한 릴리스는 2.4.5와 2.6.3이다(`opencode.TestedVersions`, [A120](decisions/models.md#모델-연결과-호출)). 실제 호출이 통과한 릴리스만 이 목록에 더한다. 목록에 없는 2.x도 실행하고 `opencode_version_untested`를 남긴다.
+- **버전.** 대화에는 2.x가 필요하다. 시험한 릴리스는 2.4.5, 2.6.3, 2.6.7이다(`opencode.TestedVersions`, [A120, A182](decisions/models.md#모델-연결과-호출)). 실제 실행 파일로 호출을 확인한 릴리스만 이 목록에 더한다. 2.6.7은 로컬 모의 공급자와 연결해 대화 이어 보내기, 도구 호출, 시간 초과와 취소를 검사했다. 이 표시는 모델의 분석 정확도를 뜻하지 않는다. 목록에 없는 2.x도 실행하고 `opencode_version_untested`를 남긴다.
   - `--version` 확인은 30초 안에 끝나야 한다. 넘으면 `opencode_version_timeout`이다. 릴리스 형식이 아닌 답은 `opencode_version_unsupported`다.
   - 서비스는 검사한 실행 파일의 사본을 쓴다([OpenCode 판 고정](OPERATIONS.md#opencode-판-고정)). 자동 갱신은 끈다.
 - **설정.** 플랫폼이 만든 설정(`OPENCODE_CONFIG_CONTENT`)만 준다. 고른 공급자 하나, `permission: deny`, 모든 도구 `false`에 `codeye_*`만 `true`이고, share·snapshot·autoupdate·LSP·formatter·plugin을 끈다. 프로젝트 설정, 외부 skill, 모델 목록 조회는 환경변수로 끈다.
