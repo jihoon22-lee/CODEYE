@@ -840,10 +840,11 @@ cd /절대/경로/배포판들/codeye-VERSION-linux-amd64
 ./codeye upgrade
 ```
 
-**판마다의 DB migration**(`codeye version --json`의 `migrations`)과 올릴 때 읽을 절이다. 지금 판은 29다. 그 판부터 위로 모든 절을 함께 확인한다. 두 판의 수가 다르면 그 사이의 migration이 적용된다.
+**판마다의 DB migration**(`codeye version --json`의 `migrations`)과 올릴 때 읽을 절이다. 지금 판은 30이다. 그 판부터 위로 모든 절을 함께 확인한다. 두 판의 수가 다르면 그 사이의 migration이 적용된다.
 
 | 판 | migration | 이 판에서 올릴 때 |
 |---|---|---|
+| v0.3.1 | 29 | [v0.3.1에서 올릴 때](#v031에서-올릴-때) |
 | v0.3.0 | 29 | [v0.3.0에서 올릴 때](#v030에서-올릴-때) |
 | v0.2.11 | 28 | [v0.2.11에서 올릴 때](#v0211에서-올릴-때) |
 | v0.2.10 | 26 | [v0.2.10에서 올릴 때](#v0210에서-올릴-때) |
@@ -1013,6 +1014,12 @@ codeye upgrade [--config PATH] [--name codeye] [--dry-run | --accept-checks] [--
 6. `status`에서 controller·에이전트·DB가 정상인지 확인한다. `"$new/codeye" report verify --config "$config"`를 다시 실행해 migration 뒤에도 저장된 모든 리비전이 열리는지(schema `current`, 종료 코드 0) 확인한다. 이전에 쓰던 서비스 주소에서 기존 웹 계정으로 로그인해 같은 프로젝트와 보고서를 연다. 관리자용 링크는 `up` 출력에서 받거나 `"$new/codeye" open --config "$config" --no-open`으로 새로 발급한다.
 
 복구가 필요하면 새 서비스를 정지하고 준비해 둔 배포판·설정 사본과 백업 세트를 사용한다. 변경 전 상태로 복구할 때는 백업 당시의 바이너리로 새 `state_dir`에 세트를 복원한다. 외부 PostgreSQL은 빈 전용 DB도 준비한다. 새 schema를 적용한 DB에서는 이전 바이너리가 시작하지 않는다(schema `newer`). 자동 migration 전의 dump는 DB만 담으므로 DB와 보고서 산출물을 함께 복원할 때는 `codeye backup`으로 만든 전체 세트를 쓴다. [백업과 복원](#백업과-복원)
+
+### v0.3.1에서 올릴 때
+
+- [migration 30](../migrations/sql/0030_stage_event_index.sql)에서 실행 단계 표시에 쓰는 이벤트의 부분 인덱스를 만든다. 기존 실행·작업·이벤트·보고서의 내용은 바뀌지 않는다.
+- 이벤트가 많은 DB는 올리기 전에 백업 사본으로 적용 시간과 추가 디스크 사용량을 확인한다. 표를 읽는 동안 이벤트 쓰기가 대기하므로 기존 서비스를 멈춘 뒤 적용한다. 잠금 대기는 5초, 개별 SQL 문은 15초까지다. [측정 예시](decisions/foundation.md#저장과-api)보다 크거나 느린 DB는 사본에서 완료되는지 먼저 확인한다. 도중에 실패하면 같은 명령을 다시 실행하기 전에 여유 공간과 DB 로그를 확인한다.
+- 새 DB에 이전 실행 파일을 연결할 수 없다. 되돌릴 때는 위 절차대로 올리기 전 백업과 당시 실행 파일을 사용한다. 이력이나 인덱스를 손으로 지우지 않는다.
 
 ### v0.3.0에서 올릴 때
 

@@ -528,6 +528,16 @@ func TestTC99LegacyRunIsNotRecorded(t *testing.T) {
 	if e.count("SELECT count(*) FROM tasks WHERE run_id=$1 AND stage IS NULL", run) != 2 {
 		t.Fatal("stage inferred")
 	}
+	// Older installations recorded task rows without a creation sequence.
+	// A missing creation event must not remove the row from the totals.
+	if _, err := e.s.pool.Exec(e.ctx, `INSERT INTO tasks(id,run_id,status,required_for_verdict)
+		VALUES($1,$2,'succeeded',true)`, domain.NewID(), run); err != nil {
+		t.Fatal(err)
+	}
+	view, err := e.s.GetRunView(e.ctx, e.user, run)
+	if err != nil || view.CompletedTasks != 2 || view.TotalTasks != 3 {
+		t.Fatalf("legacy completed/total %d/%d: %v", view.CompletedTasks, view.TotalTasks, err)
+	}
 	a := e.activity(e.project.ID)
 	if a.Run == nil || a.Run.ID != run || a.Stages == nil || a.Stages.Detail != progress.NotRecorded || len(a.Stages.Stages) != 0 || a.LastEventAt == nil {
 		t.Fatalf("legacy activity %+v", a)

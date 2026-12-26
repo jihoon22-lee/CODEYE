@@ -16,6 +16,7 @@ CASES = {
     "contention": ("internal/httpapi", "TestMeasureContention"),
     "backup": ("internal/backup", "TestMeasureBackup"),
     "claims": ("internal/storage/postgres", "TestMeasureTrace"),
+    "stage-view": ("internal/storage/postgres", "TestMeasureStageView"),
     "verify": ("cmd/codeye", "TestMeasureVerifyDB"),
     "cancel": ("internal/worker/executor", "TestMeasureCleanup"),
 }
