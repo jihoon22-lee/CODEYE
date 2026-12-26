@@ -193,3 +193,101 @@ func TestUnselectedReviewReasonStaysInDetails(t *testing.T) {
 		t.Fatal("the localized review skip reason must appear only in analysis details")
 	}
 }
+
+// Compare the complete block with independent text-context actions. The
+// template remains responsible for all links, attributes and citations.
+func TestCompactListTextAndFallback(t *testing.T) {
+	var ascii strings.Builder
+	for i := 0; i < 128; i++ {
+		ascii.WriteByte(byte(i))
+	}
+	boundary := strings.Repeat("+", maxCompactHTML-len("<li></li>"))
+	for _, tc := range []struct {
+		name    string
+		items   []secItem
+		compact bool
+	}{
+		{"text", []secItem{{Text: "한글 𝄞 🦉"}, {Label: ascii.String(), Text: "</li> + &#43;", Codes: []string{"<code>", "", ascii.String()}}}, true},
+		{"empty strings", []secItem{{}, {Codes: []string{""}}}, true},
+		{"limit", []secItem{{Text: boundary}}, true},
+		{"text over", []secItem{{Text: boundary + "x"}}, false},
+		{"total over", []secItem{{Label: "group"}, {Codes: []string{boundary}}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var want, got strings.Builder
+			for _, item := range tc.items {
+				want.WriteString("<li>")
+				if err := htmlSectionsTemplate.ExecuteTemplate(&want, "item", item); err != nil {
+					t.Fatal(err)
+				}
+				want.WriteString("</li>")
+			}
+			fast := plainItemsHTML(tc.items)
+			if (fast != "") != tc.compact || tc.compact && string(fast) != want.String() {
+				t.Fatal("list text or threshold differs")
+			}
+			if err := htmlSectionsTemplate.ExecuteTemplate(&got, "part", newPartArgs(Korean, nil, secPart{List: tc.items})); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(got.String(), "<ul>"+want.String()+"</ul>") {
+				t.Fatal("list markup changed")
+			}
+		})
+	}
+	for _, other := range []secItem{{Link: "entry"}, {ObservationID: "id"}, {Sources: []sourceCitation{{}}}} {
+		if got := plainItemsHTML([]secItem{{Text: "one"}, other}); got != "" {
+			t.Fatal("lost an item attribute or citation")
+		}
+	}
+}
+
+func TestCompactTableRowsAndFallback(t *testing.T) {
+	const cells = `{{range .}}<td>{{if .Code}}<code>{{.Text}}</code>{{else}}{{.Text}}{{end}}</td>{{end}}`
+	standard := template.Must(template.New("expected").Parse(cells))
+	boundary := strings.Repeat("+", maxCompactHTML-len("<tr></tr>\n\n")-len("<td><code></code></td>"))
+	for _, tc := range []struct {
+		name    string
+		rows    [][]secCell
+		compact bool
+	}{
+		{"text", [][]secCell{{txt("<tr>한글 + &amp;"), code("a\x00b\n𝄞")}, {}, {txt(""), code("")}}, true},
+		{"limit", [][]secCell{{code(boundary)}}, true},
+		{"row over", [][]secCell{{code(boundary + "x")}}, false},
+		{"large cell", [][]secCell{{txt(strings.Repeat("글자+", 10000))}}, false},
+		{"many rows", [][]secCell{{code(boundary)}, {txt("next")}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			table := secTable{Rows: tc.rows}
+			var want, got strings.Builder
+			for _, row := range tc.rows {
+				want.WriteString("<tr>")
+				if err := standard.Execute(&want, row); err != nil {
+					t.Fatal(err)
+				}
+				want.WriteString("</tr>\n\n")
+			}
+			out := table.HTMLRows()
+			if !out.Plain || (out.Compact != "") != tc.compact || tc.compact && string(out.Compact) != want.String() {
+				t.Fatal("table text or threshold differs")
+			}
+			if err := htmlSectionsTemplate.ExecuteTemplate(&got, "part", newPartArgs(Korean, nil, secPart{Table: &table})); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(got.String(), want.String()+"</table>") {
+				t.Fatal("table markup changed")
+			}
+		})
+	}
+	for _, table := range []secTable{{TestResults: true}, {Details: []secTableDetail{{ID: "a"}}}, {RowIDs: []string{"one"}}, {ObservationIDs: []string{"a"}}} {
+		table.Rows = [][]secCell{{txt("a")}}
+		if table.HTMLRows().Compact != "" {
+			t.Fatal("compact writer would discard table metadata")
+		}
+	}
+	for _, c := range []secCell{{Anchor: "a"}, {URL: "https://example.org"}, {Note: "details"}} {
+		table := secTable{Rows: [][]secCell{{txt("one")}, {c}}}
+		if got := table.HTMLRows(); got.Plain || got.Compact != "" {
+			t.Fatal("rich cells cannot use plain writers")
+		}
+	}
+}

@@ -151,21 +151,29 @@ type htmlCells struct {
 	Large   []secCell
 }
 
-// plainCellsHTML renders a short row of text nodes in a single template action.
-// Markup is fixed. Never use this for attributes, links or raw HTML.
-// In text context html/template also encodes '+' (HTMLEscapeString does not).
-func plainCellsHTML(row []secCell) htmlCells {
-	var b strings.Builder
-	const maxRow = 32 << 10 // before escaping, including space for the tags
+// Keep only a small block of text nodes in memory, measured before
+// escaping and including space for the tags. Larger tables use the row
+// writer, which can in turn stream a single oversized cell.
+const maxCompactHTML = 32 << 10
+
+// Match html/template's text context, including its encoding of '+'.
+// Never use this for attributes, links or raw markup.
+func escapeTextNode(s string) string {
+	return strings.ReplaceAll(template.HTMLEscapeString(s), "+", "&#43;")
+}
+
+func cellBytes(row []secCell) int {
 	size := len(row) * len("<td><code></code></td>")
 	for i := range row {
 		size += len(row[i].Text)
-		if size > maxRow {
-			// Keep only descriptors, so small rows can stay on the stack.
-			return htmlCells{Large: slices.Clone(row)}
+		if size > maxCompactHTML {
+			break
 		}
 	}
-	b.Grow(size)
+	return size
+}
+
+func writePlainCells(b *strings.Builder, row []secCell) {
 	for i := range row {
 		c := &row[i]
 		if c.Code {
@@ -173,14 +181,102 @@ func plainCellsHTML(row []secCell) htmlCells {
 		} else {
 			b.WriteString("<td>")
 		}
-		b.WriteString(strings.ReplaceAll(template.HTMLEscapeString(c.Text), "+", "&#43;"))
+		b.WriteString(escapeTextNode(c.Text))
 		if c.Code {
 			b.WriteString("</code></td>")
 		} else {
 			b.WriteString("</td>")
 		}
 	}
+}
+
+func plainCellsHTML(row []secCell) htmlCells {
+	size := cellBytes(row)
+	if size > maxCompactHTML {
+		return htmlCells{Large: slices.Clone(row)}
+	}
+	var b strings.Builder
+	b.Grow(size)
+	writePlainCells(&b, row)
 	return htmlCells{Compact: template.HTML(b.String())}
+}
+
+type htmlRows struct {
+	Compact template.HTML
+	Plain   bool
+}
+
+// HTMLRows selects the table, row or full template writer once per table.
+// Identifiers and detail rows belong to the template even for plain cells.
+func (t *secTable) HTMLRows() htmlRows {
+	if !t.PlainCells() {
+		return htmlRows{}
+	}
+	out := htmlRows{Plain: true}
+	if len(t.Details) != 0 || len(t.ObservationIDs) != 0 || len(t.RowIDs) != 0 {
+		return out
+	}
+	const endRow = "</tr>\n\n"
+	size := len(t.Rows) * (len("<tr>") + len(endRow))
+	for _, row := range t.Rows {
+		size += cellBytes(row)
+		if size > maxCompactHTML {
+			return out
+		}
+	}
+	var b strings.Builder
+	b.Grow(size)
+	for _, row := range t.Rows {
+		b.WriteString("<tr>")
+		writePlainCells(&b, row)
+		b.WriteString(endRow)
+	}
+	out.Compact = template.HTML(b.String())
+	return out
+}
+
+// A link, observation id or source citation needs the full item template.
+// In the compact form all varying strings appear only in text context.
+func plainItemsHTML(items []secItem) template.HTML {
+	size := len(items) * len("<li></li>")
+	for i := range items {
+		c := &items[i]
+		if c.Link != "" || c.ObservationID != "" || len(c.Sources) > 0 {
+			return ""
+		}
+		size += len(c.Text)
+		if c.Label != "" {
+			size += len("<strong></strong> ") + len(c.Label)
+		}
+		for _, text := range c.Codes {
+			size += len(" <code></code>") + len(text)
+			if size > maxCompactHTML {
+				return ""
+			}
+		}
+		if size > maxCompactHTML {
+			return ""
+		}
+	}
+	var b strings.Builder
+	b.Grow(size)
+	for i := range items {
+		c := &items[i]
+		b.WriteString("<li>")
+		if c.Label != "" {
+			b.WriteString("<strong>")
+			b.WriteString(escapeTextNode(c.Label))
+			b.WriteString("</strong> ")
+		}
+		b.WriteString(escapeTextNode(c.Text))
+		for _, text := range c.Codes {
+			b.WriteString(" <code>")
+			b.WriteString(escapeTextNode(text))
+			b.WriteString("</code>")
+		}
+		b.WriteString("</li>")
+	}
+	return template.HTML(b.String())
 }
 
 func executionCells(e Execution) htmlCells {
@@ -1629,15 +1725,16 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{range .Counts}}<tr><td>{{.Label}}</td><td data-count="{{.Name}}">{{.Value}}</td></tr>
 {{end}}</table>
 {{end}}{{if and .Table .Table.Rows}}<div class="scroll"><table{{if eq .Table.DetailGroup "metrics-detail"}} class="report-measurement-table"{{else if .Table.TestResults}} class="report-test-result-table"{{end}}>{{if .Table.TestResults}}<thead>{{end}}<tr>{{range .Table.Head}}<th scope="col">{{.}}</th>{{end}}{{if .Table.Details}}<th scope="col">{{$l.Label "inspection.detail_column"}}</th>{{end}}</tr>{{if .Table.TestResults}}</thead>{{end}}
-{{$t := .Table}}{{$plain := $t.PlainCells -}}
+{{$t := .Table}}{{$rows := $t.HTMLRows -}}
+{{with $rows.Compact}}{{.}}{{else}}{{$plain := $rows.Plain -}}
 {{range $i, $row := $t.Rows}}<tr{{if $t.ObservationIDs}}{{with index $t.ObservationIDs $i}} id="{{.}}" data-observation="{{.}}"{{end}}{{end}}{{if $t.RowIDs}}{{with index $t.RowIDs $i}} id="{{.}}"{{end}}{{end}}>{{if $plain -}}
 {{template "text-cells" (plainCells $row)}}{{else -}}
 {{range $column, $cell := $row}}<td{{if $t.TestResults}} data-label="{{index $t.Head $column}}"{{end}}>{{if $t.TestResults}}<div class="report-cell-value">{{end}}{{if .Anchor}}<a href="#{{.Anchor}}">{{else if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{end}}{{if .Code}}<code>{{if $t.TestResults}}{{range $i, $segment := pathSegments .Text}}{{if $i}}<wbr>{{end}}{{$segment}}{{end}}{{with .Suffix}}<span class="report-test-line">{{.}}</span>{{end}}{{else}}{{.Text}}{{end}}</code>{{else}}{{.Text}}{{end}}{{if or .Anchor .URL}}</a>{{end}}{{if .Note}}{{if $t.NoteBelow}}<br>{{end}}<small class="report-test-detail">{{.Note}}</small>{{end}}{{if $t.TestResults}}</div>{{end}}</td>{{end}}{{end -}}
 {{if $t.Details}}<td><details class="report-row-toggle" name="{{$t.DetailGroup}}"><summary aria-controls="{{(index $t.Details $i).ID}}" aria-label="{{(index $t.Details $i).Label}}">{{$l.Label "inspection.open_detail"}}</summary></details></td>{{end}}</tr>
 {{if $t.Details}}{{with index $t.Details $i}}<tr class="report-row-detail" id="{{.ID}}"><td colspan="{{$t.DetailColumns}}">
 {{template "inspection_detail" (inspectionPair $l .)}}</td></tr>{{end}}{{end}}
-{{end}}</table></div>
-{{end}}{{if .List}}<ul>{{range .List}}<li{{with .ObservationID}} id="{{.}}" data-observation="{{.}}"{{end}}>{{template "item" .}}</li>{{end}}</ul>
+{{end}}{{end}}</table></div>
+{{end}}{{if .List}}<ul>{{with plainItems .List}}{{.}}{{else}}{{range .List}}<li{{with .ObservationID}} id="{{.}}" data-observation="{{.}}"{{end}}>{{template "item" .}}</li>{{end}}{{end}}</ul>
 {{end}}{{if .Workflow}}{{template "workflow_reading" .Workflow}}{{end}}{{range .Sources}}{{template "citation" .}}{{end}}{{$states := .States}}{{$notes := .Notes}}{{range .Findings}}<section class="card export-full-finding" id="{{.ID}}" data-finding="{{.ID}}">
 <h4>{{.Title}}</h4>
 <ul>
