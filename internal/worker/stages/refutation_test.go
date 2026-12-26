@@ -1,12 +1,16 @@
 package stages
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stagetools"
 )
 
 // The scripted reviewer quotes only the problem actually handed to it.
@@ -21,6 +25,19 @@ func reviewRecord(c *chat, v object) object {
 			c.model.t.Fatal("missing problem")
 		}
 		path, _ := json.Marshal([]any{given[0]["locations"], v["locations"]})
+		var places [][]string
+		if err := json.Unmarshal(path, &places); err != nil {
+			c.model.t.Fatal(err)
+		}
+		for _, group := range places {
+			for _, at := range group {
+				p, ok := guide.ParsePlace(at)
+				if !ok {
+					c.model.t.Fatal(at)
+				}
+				c.use("read_file", object{"path": p.Path, "start_line": p.Start, "end_line": p.End})
+			}
+		}
 		args["comparison"] = object{"condition": given[0]["condition"], "impact": given[0]["impact"], "path": "입력에서 호출한 저장 함수 " + string(path), "observed": "변경하기 전에 거절한다"}
 	}
 	return args
@@ -46,6 +63,24 @@ func TestRefutationNamesBothFiles(t *testing.T) {
 				t.Fatalf("linkedPlaces(%q) = %v, want %v", test.path, got, test.want)
 			}
 		})
+	}
+}
+
+func TestEveryCitedGuardIsNamed(t *testing.T) {
+	for _, check := range []struct {
+		guards []string
+		path   string
+		want   bool
+	}{
+		{[]string{"a.py:7"}, "같은 파일에서 확인", true},
+		{[]string{"a.py:7", "b.py:10"}, "같은 파일에서 확인", false},
+		{[]string{"a.py:7", "b.py:10"}, "a.py → b.py", true},
+		{[]string{"b.py:10", "c.py:7"}, "a.py → b.py", false},
+		{[]string{"b.py:10", "c.py:7"}, "a.py → b.py → c.py", true},
+	} {
+		if got := linkedPlaces(check.path, []string{"a.py:2"}, check.guards); got != check.want {
+			t.Errorf("%v %q: %v", check.guards, check.path, got)
+		}
 	}
 }
 
@@ -148,5 +183,124 @@ func TestRefutationIncompleteOrContradicted(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TC-1713: an assertion can quote both file names and the problem verbatim
+// without having looked at either file. The first review cannot do the
+// second one's reading for it.
+func TestOnlyTheReviewersOwnEvidenceCanExclude(t *testing.T) {
+	for _, check := range []string{"quote", "file list", "gap", "caller only", "guard only", "other file", "both files", "search", "earlier command", "fresh command"} {
+		t.Run(check, func(t *testing.T) {
+			var command string
+			want := "unconfirmed"
+			if check == "both files" || check == "search" || check == "fresh command" {
+				want = "wrong"
+			}
+			r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+				review := strings.Contains(c.texts[0], "# 대조할 반박 근거")
+				v := object{"problem_id": "p", "verdict": "wrong", "occurs": "none", "reason": "저장 전에 거절한다", "locations": []string{"app/store.py:2-4"}}
+				args := object{"list": "verdicts", "entry": v}
+				if strings.HasSuffix(check, "command") {
+					if !review || check == "fresh command" {
+						number, _, _ := strings.Cut(strings.TrimLeft(c.use("run", object{"command": "pytest", "purpose": "음수 수량을 거절하는지 확인한다"}), "[ "), " ")
+						command = strings.Trim(number, "]:,.")
+					}
+					delete(v, "locations")
+					v["evidence"] = []string{command}
+				}
+				if !review {
+					c.use("search", object{"pattern": "line"})
+					c.use("record", args)
+					return c.finish("done", "", "")
+				}
+				read := func(file string, start, end int) {
+					c.use("read_file", object{"path": file, "start_line": start, "end_line": end})
+				}
+				switch check {
+				case "file list":
+					c.use("list_files", object{})
+				case "other file":
+					read("README.md", 1, 8)
+				case "search":
+					c.use("search", object{"pattern": "line"})
+				case "caller only", "guard only", "both files", "gap":
+					if check != "guard only" {
+						read("app/main.py", 4, 4)
+					}
+					if check != "caller only" {
+						read("app/store.py", 4, 4)
+						read("app/store.py", 2, 2)
+						if check != "gap" {
+							read("app/store.py", 3, 3)
+						}
+					}
+				}
+				args["comparison"] = object{"condition": "수량이 0보다 작을 때", "impact": "재고가 늘어난다", "path": "app/main.py:4 → app/store.py:2-4", "observed": "저장 전에 거절한다"}
+				if _, refused := c.try("record", args); refused {
+					c.record("verdicts", object{"problem_id": "p", "verdict": "unconfirmed", "occurs": "usual", "reason": "근거를 확인하지 못했다"})
+				}
+				return c.finish("done", "", "")
+			})
+			r.given("code_review", "done", "", "", map[string][]object{"problems": {problem("p", "error", "high", object{"locations": []string{"app/main.py:4"}})}})
+			r.run(stageTask("recheck"))
+			p := r.parts["recheck"]
+			got := p.Lists["verdicts"]
+			if len(r.docs["recheck"].Conversations) != 2 || len(got) != 1 || got[0]["verdict"] != want || (p.Status == "partial") != (want == "unconfirmed") {
+				t.Fatalf("%+v", p)
+			}
+		})
+	}
+}
+
+// Several read tools and record may run at once. A partly covered
+// location never suffices, even when another location is complete.
+func TestReviewReadsCanArriveTogether(t *testing.T) {
+	review := newReviewEvidence(guide.Entry{"locations": []any{"a:1"}})
+	verdict := guide.Entry{"locations": []any{"a:2", "b:1-32"}}
+	const path = "a:1 → b:1"
+	review.note(stagetools.Result{Shown: []stagetools.LineRange{{Path: "a", Start: 1, End: 2}}})
+	var g sync.WaitGroup
+	for i := 1; i < 32; i++ {
+		g.Go(func() {
+			review.note(stagetools.Result{Shown: []stagetools.LineRange{{Path: "b", Start: i, End: i}}})
+			if review.checked(verdict, path) {
+				t.Error("accepted without b:32")
+			}
+		})
+	}
+	g.Wait()
+	review.note(stagetools.Result{Shown: []stagetools.LineRange{{Path: "b", Start: 24, End: 32}}})
+	if !review.checked(verdict, path) {
+		t.Error("missing a complete read")
+	}
+}
+
+type reviewTool struct{ result stagetools.Result }
+
+func (t reviewTool) Definitions() []stagetools.Definition                            { return nil }
+func (t reviewTool) Call(context.Context, string, json.RawMessage) stagetools.Result { return t.result }
+
+func TestRefusedToolOutputIsNotEvidence(t *testing.T) {
+	span := stagetools.LineRange{Path: "a", Start: 3, End: 4}
+	proof := newReviewEvidence(nil)
+	at := guide.Entry{"locations": []any{"a:3-4"}}
+	id := guide.Entry{"evidence": []any{"C1"}}
+	m := &meter{limit: 2, deadline: time.Now().Add(time.Hour), over: func() bool { return false }, now: time.Now}
+	result := stagetools.Result{Text: "abc", Shown: []stagetools.LineRange{span}, CheckedCommand: "C1"}
+	request := func() stagetools.Result {
+		return (metered{Toolset: reviewTool{result}, meter: m, review: proof}).Call(t.Context(), "read_file", nil)
+	}
+	if !request().IsError || proof.checked(at, "") || proof.checked(id, "") {
+		t.Fatal("over budget")
+	}
+	result.Text = "x"
+	result.IsError = true
+	if !request().IsError || proof.checked(at, "") || proof.checked(id, "") {
+		t.Fatal("refused")
+	}
+	result.IsError = false
+	if request().IsError || !proof.checked(at, "") || !proof.checked(id, "") {
+		t.Fatal("not registered")
 	}
 }

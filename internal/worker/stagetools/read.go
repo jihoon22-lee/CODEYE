@@ -47,6 +47,9 @@ const (
 // not the working copy the commands change.
 type ReadSet struct {
 	src explore.Source
+	// TrackLines asks for the ranges a refutation can use. Set before
+	// serving the conversation. Other stages need no list of hits.
+	TrackLines bool
 	// hid: a line that holds a secret was hidden.
 	hid atomic.Bool
 }
@@ -234,6 +237,23 @@ var refusedHint = map[string]string{
 	explore.RefuseSymlink:       "a symbolic link; read the file it points to",
 }
 
+// LineRange is contiguous, unmasked source text shown in full. End is inclusive.
+type LineRange struct {
+	Path       string
+	Start, End int
+}
+
+func (r *Result) markLine(file string, line int) {
+	if n := len(r.Shown); n > 0 {
+		last := &r.Shown[n-1]
+		if last.Path == file && last.End+1 == line {
+			last.End = line
+			return
+		}
+	}
+	r.Shown = append(r.Shown, LineRange{file, line, line})
+}
+
 func (r *ReadSet) read(a *arguments) Result {
 	p, start, end := a.projectPath("path"), a.integer("start_line", 1, 1<<30), a.integer("end_line", 1, 1<<30)
 	if p == "" {
@@ -263,6 +283,7 @@ func (r *ReadSet) read(a *arguments) Result {
 		end = len(lines)
 	}
 	var b strings.Builder
+	var result Result
 	last, hid, hidden := start-1, 0, r.hidden(p)
 	for n := start; n <= end && n < start+maxReadLines; n++ {
 		line := fmt.Sprintf("%d| %s\n", n, shorten(lines[n-1], maxLineShown))
@@ -273,6 +294,8 @@ func (r *ReadSet) read(a *arguments) Result {
 		last = n
 		if hidden[n] {
 			hid++
+		} else if r.TrackLines && len(lines[n-1]) <= maxLineShown {
+			result.markLine(p, n)
 		}
 	}
 	text := fmt.Sprintf("%s, lines %d-%d of %d\n%s", p, start, last, len(lines), b.String())
@@ -283,7 +306,8 @@ func (r *ReadSet) read(a *arguments) Result {
 	if last < end {
 		text += fmt.Sprintf("(go on with start_line %d)\n", last+1)
 	}
-	return Result{Text: text}
+	result.Text = text
+	return result
 }
 
 func (r *ReadSet) search(ctx context.Context, a *arguments) Result {
@@ -308,6 +332,7 @@ func (r *ReadSet) search(ctx context.Context, a *arguments) Result {
 	}
 	slices.SortStableFunc(found, func(x, y explore.File) int { return cmp.Compare(max(x.Size, lateFile), max(y.Size, lateFile)) })
 	var b strings.Builder
+	var result Result
 	hits, in, stopped := 0, 0, ""
 	deadline := time.Now().Add(searchTime)
 search:
@@ -343,6 +368,8 @@ search:
 			b.WriteString(text)
 			if hidden[n+1] {
 				r.hid.Store(true)
+			} else if r.TrackLines && len(line) <= maxHitShown {
+				result.markLine(f.Path, n+1)
 			}
 			hits++
 			if first {
@@ -357,7 +384,8 @@ search:
 		}
 		return Result{Text: "no matching lines\n" + note}
 	}
-	return Result{Text: b.String() + fmt.Sprintf("(%s in %s%s%s)\n", count(hits, "line"), count(in, "file"), note, stopped)}
+	result.Text = b.String() + fmt.Sprintf("(%s in %s%s%s)\n", count(hits, "line"), count(in, "file"), note, stopped)
+	return result
 }
 
 func count(n int, what string) string {

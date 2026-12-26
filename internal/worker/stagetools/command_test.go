@@ -90,6 +90,14 @@ func TestCommandAnswersSayHowTheCommandEnded(t *testing.T) {
 		if r.IsError {
 			t.Errorf("%s: an error: %s", name, r.Text)
 		}
+		var checked string
+		switch name {
+		case "ended", "failed", "no output", "an app", "cut", "left a job":
+			checked = c.reply.Command.ID
+		}
+		if r.CheckedCommand != checked {
+			t.Errorf("%s: checked %q, want %q", name, r.CheckedCommand, checked)
+		}
 		for _, w := range c.want {
 			if !strings.Contains(r.Text, w) {
 				t.Errorf("%s: no %q in %q", name, w, r.Text)

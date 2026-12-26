@@ -131,6 +131,12 @@ def check_records(root, records, stored, as_saved=()):
             for kept in (command["output"], command["screen"]):
                 if kept and not kept.get("not_saved"):
                     assert kept["sha256"] in stored, (name, command["id"])
+    # The mock's second verdict must follow a new read of the cited file.
+    recheck = records["recheck"]
+    for verdict in recheck["result"]["verdicts"]:
+        if verdict["verdict"] in ("wrong", "fixed"):
+            turns = [c for c in went_on(recheck) if c["share"] == [verdict["problem_id"]]]
+            assert len(turns) == 2 and turns[1]["tools"].get("read_file") == {"count": 1, "refused": 0}, verdict["problem_id"]
     # TC-1873: a text that named its item as the form does was sent back once and written again.
     texts = {t["item"]: t["text"] for t in records["summary"]["result"]["texts"]}
     sent_back = [item for item, text in texts.items() if text == "모의: 이 항목의 설명이다."]

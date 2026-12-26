@@ -410,6 +410,8 @@ def recheck(ask):
             )
         return call
 
+    if "# 대조할 반박 근거" in ask.prompt:
+        yield tool("read_file", path="notes.py")
     for ident in ask.ids():
         if ident in FIXED and ask.moved():
             yield judge(problem_id=ident, verdict="fixed", occurs="none", reason="모의: 화면에 적는 칸이 생겼다", locations=[FIXED[ident]])

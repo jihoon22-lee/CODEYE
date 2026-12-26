@@ -146,9 +146,12 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 	m.deadline = end
 	pen := newPen(t.stage, hand, t.gaps, t.mask, m.left)
 	pen.unanswered = t.unanswered
-	pen.review = t.review
+	if t.review != nil {
+		files.TrackLines = true
+		pen.review = newReviewEvidence(t.review.problem)
+	}
 	m.over = func() bool { return pen.finished() != nil }
-	sets := []stagetools.Toolset{metered{Toolset: files, meter: m}}
+	sets := []stagetools.Toolset{metered{Toolset: files, meter: m, review: pen.review}}
 	if t.commands {
 		s, err := t.spaces.Open(ctx, runner, space.Stage{ID: t.stage.ID, Packages: t.packages, KeepDatabase: t.database, Timeout: time.Until(end) + t.hold + spaceMargin, TaskID: t.taskID, AttemptEpoch: t.epoch})
 		if err != nil {
@@ -175,7 +178,7 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 		if offers.Browser {
 			pen.unseen = t.unseen
 		}
-		sets = append(sets, metered{Toolset: stagetools.NewCommandSet(watched{s, t.evidence}), meter: m})
+		sets = append(sets, metered{Toolset: stagetools.NewCommandSet(watched{s, t.evidence}), meter: m, review: pen.review})
 	}
 	sets = append(sets, metered{Toolset: pen, meter: m, recording: true})
 	var names []string
