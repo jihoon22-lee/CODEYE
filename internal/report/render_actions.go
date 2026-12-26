@@ -148,10 +148,7 @@ func staticSeverities(r Report, findings map[string]Finding) map[string]string {
 func (v secView) buildActions() actionBlock {
 	l, r := v.L, v.R
 	a := actionBlock{Heading: l.Label("actions.heading")}
-	findingByID := make(map[string]Finding, len(r.Findings))
-	for _, f := range r.Findings {
-		findingByID[f.ID] = f
-	}
+	findingByID := v.findings
 	anchors := v.anchorSet()
 	o := r.opening()
 	graded := r.Summary.Areas != nil

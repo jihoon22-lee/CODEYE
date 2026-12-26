@@ -332,14 +332,7 @@ func newSummaryView(r Report, digest string, l Locale) secView {
 	for _, s := range full.Sections {
 		byID[s.ID] = s
 	}
-	obs := map[string]Observation{}
-	for _, o := range r.Observations {
-		obs[o.ID] = o
-	}
-	findings := map[string]Finding{}
-	for _, f := range r.Findings {
-		findings[f.ID] = f
-	}
+	obs, findings := v.observations, v.findings
 	order := SectionKeys
 
 	// Separate the opening review from the structured coverage and totals.

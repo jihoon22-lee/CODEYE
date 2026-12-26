@@ -30,7 +30,7 @@ type fixture struct {
 	attempt string
 }
 
-func readDoc(t *testing.T) map[string]any {
+func readDoc(t testing.TB) map[string]any {
 	t.Helper()
 	b, err := os.ReadFile("../../examples/observations-go-vet.json")
 	if err != nil {
@@ -43,7 +43,7 @@ func readDoc(t *testing.T) map[string]any {
 	return d
 }
 
-func canonical(t *testing.T, v any) []byte {
+func canonical(t testing.TB, v any) []byte {
 	t.Helper()
 	raw, err := json.Marshal(v)
 	if err != nil {
@@ -56,7 +56,7 @@ func canonical(t *testing.T, v any) []byte {
 	return c
 }
 
-func sourceManifest(t *testing.T, doc map[string]any, mismatch string) []byte {
+func sourceManifest(t testing.TB, doc map[string]any, mismatch string) []byte {
 	t.Helper()
 	paths := map[string]string{}
 	for _, o := range doc["observations"].([]any) {
@@ -91,7 +91,7 @@ type taskSpec struct {
 // newFixture builds a report input whose identities are fixed in call order, so the example a
 // test regenerates is byte-identical; a test that needs a second, distinct run asks for it
 // explicitly. Reports built from the fixture have the same digests every time.
-func newFixture(t *testing.T, tasks ...taskSpec) *fixture {
+func newFixture(t testing.TB, tasks ...taskSpec) *fixture {
 	t.Helper()
 	n := 0
 	ids := func() string {
@@ -211,11 +211,11 @@ func (f *fixture) setManifest(t *testing.T, rm analysis.ResultManifest) {
 	f.in.Bodies[f.in.ResultManifest.ID] = body
 }
 
-func goVet(t *testing.T) taskSpec {
+func goVet(t testing.TB) taskSpec {
 	return taskSpec{key: "go-vet", status: "succeeded", required: true, doc: readDoc(t)}
 }
 
-func build(t *testing.T, in Input, reg *Registry) Report {
+func build(t testing.TB, in Input, reg *Registry) Report {
 	t.Helper()
 	r, err := Build(in, reg)
 	if err != nil {

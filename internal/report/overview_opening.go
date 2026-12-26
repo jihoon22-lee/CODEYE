@@ -256,13 +256,13 @@ func reproducedRank(f Finding) int {
 // into those on primary paths and those on secondary paths (examples and
 // tests), each most severe first.
 func pendingCandidates(r Report, outside func(Finding) bool) (primary, secondary []Finding) {
-	review := r.CodeReview
-	if review == nil {
+	if r.CodeReview == nil {
 		return nil, nil
 	}
+	reviewed := aiFindings(r)
 	var pending []Finding
 	for _, f := range r.Findings {
-		if !slices.Contains(review.FindingIDs, f.ID) || hiddenDisposition[f.Disposition] || improvement(f) ||
+		if !reviewed[f.ID] || hiddenDisposition[f.Disposition] || improvement(f) ||
 			f.Validation != ValidationInconclusive && f.Validation != ValidationUnreviewed {
 			continue
 		}

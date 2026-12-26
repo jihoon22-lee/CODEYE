@@ -216,24 +216,21 @@ func (v secView) FindingIndex() exportFindingIndex {
 	if len(r.Findings) == 0 {
 		return exportFindingIndex{}
 	}
-	findings := slices.Clone(r.Findings)
+	findings := make([]*Finding, len(r.Findings))
+	for i := range r.Findings {
+		findings[i] = &r.Findings[i]
+	}
 	folded := r.Analysis.folded()
-	slices.SortStableFunc(findings, func(a, b Finding) int {
+	slices.SortStableFunc(findings, func(a, b *Finding) int {
 		return cmp.Or(cmp.Compare(count(folded[a.ID]), count(folded[b.ID])), sevRank(b.Severity)-sevRank(a.Severity))
 	})
 	anchors := v.anchorSet()
 	ai := aiFindings(r)
-	judged := map[string]ObservationJudgement{}
-	for _, o := range r.Observations {
-		if o.Judgement != nil {
-			judged[o.ID] = *o.Judgement
-		}
-	}
-	row := func(f Finding) exportFindingRow {
+	row := func(f *Finding) exportFindingRow {
 		row := exportFindingRow{
 			Severity:      f.Severity,
 			SeverityLabel: lab(l, "severity", f.Severity),
-			Title:         findingDisplayTitle(l, r, f),
+			Title:         v.FindingTitle[f.ID],
 			Validation:    lab(l, "validation", f.Validation),
 		}
 		if anchors[f.ID] {
@@ -252,10 +249,10 @@ func (v secView) FindingIndex() exportFindingIndex {
 				if f.Problem != nil {
 					row.AI = stageTitle(r, f.Problem.Stage)
 				}
-				row.Validation = findingState(l, f)
+				row.Validation = findingState(l, *f)
 			} else if len(f.ObservationIDs) > 0 {
-				if j, ok := judged[f.ObservationIDs[0]]; ok {
-					row.Validation = judgementText(l, j)
+				if j := v.observations[f.ObservationIDs[0]].Judgement; j != nil {
+					row.Validation = judgementText(l, *j)
 				}
 			}
 			if hiddenDisposition[f.Disposition] {
@@ -277,10 +274,6 @@ func (v secView) FindingIndex() exportFindingIndex {
 	if a := r.Summary.Areas; a != nil {
 		groups := map[string][]exportFindingRow{}
 		var keys []string
-		obs := make(map[string]Observation, len(r.Observations))
-		for _, o := range r.Observations {
-			obs[o.ID] = o
-		}
 		for _, f := range findings {
 			switch {
 			case hiddenDisposition[f.Disposition]:
@@ -289,7 +282,7 @@ func (v secView) FindingIndex() exportFindingIndex {
 				groups[f.Reference] = append(groups[f.Reference], row(f))
 			default:
 				out.Rows = append(out.Rows, row(f))
-				keys = append(keys, repeatKey(f, ai, obs))
+				keys = append(keys, repeatKey(*f, ai, v.observations))
 			}
 		}
 		results := len(out.Rows)

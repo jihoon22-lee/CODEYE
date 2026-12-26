@@ -427,6 +427,43 @@ func (v secView) staticResults(language StaticLanguage, obs map[string]Observati
 	return part
 }
 
+// A rule can name several observations of a single finding, or several
+// separate findings. Keep unchecked owners for the message prefix, and
+// skip the index altogether when no finding has a recheck.
+type recheckOwners map[string][]int
+
+func indexRecheckOwners(r Report) recheckOwners {
+	if !slices.ContainsFunc(r.Findings, func(f Finding) bool { return f.Recheck != nil }) {
+		return nil
+	}
+	ai := aiFindings(r)
+	owners := make(recheckOwners)
+	for i := range r.Findings {
+		f := &r.Findings[i]
+		if ai[f.ID] {
+			continue
+		}
+		for _, id := range f.ObservationIDs {
+			owners[id] = append(owners[id], i)
+		}
+	}
+	return owners
+}
+
+// Each owner contributes once, in report order. Sorting a fresh slice
+// also leaves the index untouched when the next row shares an owner.
+func (byObservation recheckOwners) of(ids []string) []int {
+	if len(byObservation) == 0 {
+		return nil
+	}
+	var owners []int
+	for _, id := range ids {
+		owners = append(owners, byObservation[id]...)
+	}
+	slices.Sort(owners)
+	return slices.Compact(owners)
+}
+
 func (v secView) staticTable(language StaticLanguage, obs map[string]Observation, severity map[string]string, excerpts map[string]*sourceexcerpt.Excerpt) *secTable {
 	l := v.L
 	table := &secTable{Head: []string{l.Label("col.tool"), l.Label("col.rule"), l.Label("col.message"), l.Label("col.count"),
@@ -473,23 +510,16 @@ func (v secView) staticTable(language StaticLanguage, obs map[string]Observation
 		// the message and in the detail; the tool's diagnostic stays as it
 		// was. A table row that holds several tool findings (one rule and
 		// place, other messages) names the message each recheck is about.
-		ai := aiFindings(v.R)
-		var rechecked []Finding
-		owners := 0
-		for _, f := range v.R.Findings {
-			if ai[f.ID] || !slices.ContainsFunc(f.ObservationIDs, func(id string) bool { return slices.Contains(g.ObservationIDs, id) }) {
+		owners := v.rechecks.of(g.ObservationIDs)
+		cell := summary
+		for _, i := range owners {
+			f := v.R.Findings[i]
+			if f.Recheck == nil {
 				continue
 			}
-			owners++
-			if f.Recheck != nil {
-				rechecked = append(rechecked, f)
-			}
-		}
-		cell := summary
-		for _, f := range rechecked {
 			cell += " · " + lab(l, "recheck", f.Recheck.Outcome)
 			notes := v.staticRecheckNotes(f)
-			if owners > 1 && len(notes) > 0 && len(f.ObservationIDs) > 0 {
+			if len(owners) > 1 && len(notes) > 0 && len(f.ObservationIDs) > 0 {
 				notes[0].Text = cutLine(v.Message[f.ObservationIDs[0]], summaryMessageRunes) + " · " + notes[0].Text
 			}
 			detail.Notes = append(detail.Notes, notes...)
