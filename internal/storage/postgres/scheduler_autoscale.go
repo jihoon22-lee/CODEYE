@@ -130,7 +130,14 @@ func reconcilePool(ctx context.Context, tx pgx.Tx, poolID string) (PoolReconcile
 	if err != nil {
 		return out, err
 	}
-	rows, err := tx.Query(ctx, "SELECT id::text FROM nodes WHERE pool_id=$1 AND revoked_at IS NULL AND worker_scaling='controller' ORDER BY id FOR UPDATE", poolID)
+	// Keep the pool decision and capacity locks in the outer transaction.
+	// The savepoint below covers only node locks and reads. In particular,
+	// never write a command or change a counter inside it.
+	nodeTx, err := tx.Begin(ctx)
+	if err != nil {
+		return out, err
+	}
+	rows, err := nodeTx.Query(ctx, "SELECT id::text FROM nodes WHERE pool_id=$1 AND revoked_at IS NULL AND worker_scaling='controller' ORDER BY id FOR UPDATE", poolID)
 	if err != nil {
 		return out, err
 	}
@@ -138,7 +145,7 @@ func reconcilePool(ctx context.Context, tx pgx.Tx, poolID string) (PoolReconcile
 	if err != nil {
 		return out, err
 	}
-	views, err := loadNodeViews(ctx, tx, nodeIDs, "")
+	views, err := loadNodeViews(ctx, nodeTx, nodeIDs, "")
 	if err != nil {
 		return out, err
 	}
@@ -149,7 +156,7 @@ func reconcilePool(ctx context.Context, tx pgx.Tx, poolID string) (PoolReconcile
 			continue // a stale node gets no commands; its workers are not counted
 		}
 		n := &scaleNode{view: v}
-		wrows, err := tx.Query(ctx, `SELECT w.id::text,w.state,w.state_since,
+		wrows, err := nodeTx.Query(ctx, `SELECT w.id::text,w.state,w.state_since,
 			EXISTS(SELECT 1 FROM node_commands c WHERE c.worker_id=w.id AND c.node_id=w.node_id AND c.kind IN ('drain_worker','stop_worker'))
 			FROM workers w WHERE w.node_id=$1 AND w.state NOT IN ('stopped','failed') ORDER BY w.id`, id)
 		if err != nil {
@@ -167,7 +174,7 @@ func reconcilePool(ctx context.Context, tx pgx.Tx, poolID string) (PoolReconcile
 			return out, err
 		}
 		n.workers = ws
-		prows, err := tx.Query(ctx, `SELECT c.worker_id::text,c.created_at FROM node_commands c
+		prows, err := nodeTx.Query(ctx, `SELECT c.worker_id::text,c.created_at FROM node_commands c
 			WHERE c.node_id=$1 AND c.kind='start_worker' AND c.created_at>$2::timestamptz-$3*interval '1 millisecond'
 			AND NOT EXISTS(SELECT 1 FROM workers w WHERE w.id=c.worker_id) ORDER BY c.sequence`, id, now, StartTimeout.Milliseconds())
 		if err != nil {
@@ -211,7 +218,7 @@ func reconcilePool(ctx context.Context, tx pgx.Tx, poolID string) (PoolReconcile
 	// through the same gate as ClaimAttempt (decodable request, capability,
 	// source root grant of the node, snapshot location, requester permission
 	// and root grant), capped by the remaining global/pool/project budgets.
-	active, err := countReservations(ctx, tx, poolID)
+	active, err := countReservations(ctx, nodeTx, poolID)
 	if err != nil {
 		return out, err
 	}
@@ -234,14 +241,14 @@ func reconcilePool(ctx context.Context, tx pgx.Tx, poolID string) (PoolReconcile
 		var after *candidate
 	scan:
 		for {
-			page, last, err := fairPage(ctx, tx, filter, after)
+			page, last, err := fairPage(ctx, nodeTx, filter, after)
 			if err != nil {
 				return out, err
 			}
 			// Inspect the artifact store at most once per decision, only
 			// if there is demand. Active attempts retain their reservations.
 			if len(page) > 0 && artifactQuota != nil {
-				reached, err := artifactQuotaReached(ctx, tx, artifactQuota)
+				reached, err := artifactQuotaReached(ctx, nodeTx, artifactQuota)
 				if err != nil {
 					return out, err
 				}
@@ -270,7 +277,7 @@ func reconcilePool(ctx context.Context, tx pgx.Tx, poolID string) (PoolReconcile
 				who := requester{c.projectID, c.actorID}
 				permit, known := allowed[who]
 				if !known {
-					permit, err = runnable(ctx, tx, c)
+					permit, err = runnable(ctx, nodeTx, c)
 					if err != nil {
 						return out, err
 					}
@@ -442,6 +449,19 @@ func reconcilePool(ctx context.Context, tx pgx.Tx, poolID string) (PoolReconcile
 	}
 	if live+starts < pol.MinWorkers && !contains(reasons, ScaleReasonScaleUpCooldown) {
 		addReason(ScaleReasonNodeCapacity)
+	}
+
+	// With no command to issue, release the node locks before recording
+	// the decision. A heartbeat need not wait for the status WAL flush.
+	// Releasing the savepoint on an action instead retains its locks until
+	// the outer transaction commits the sequence, command and epoch.
+	if len(actions) == 0 {
+		err = nodeTx.Rollback(ctx)
+	} else {
+		err = nodeTx.Commit(ctx)
+	}
+	if err != nil {
+		return out, err
 	}
 
 	// Issue commands under the node row locks taken above; the per-node

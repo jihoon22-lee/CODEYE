@@ -82,6 +82,104 @@ func (e *nodeEnv) finish(n testNode, c *nodeproto.ClaimResponse) {
 	}
 }
 
+func TestReconcileCreatesMissingPoolRowsOnce(t *testing.T) {
+	e := newNodeEnv(t)
+	id := domain.NewID()
+	sqlExec(t, e.s, "INSERT INTO worker_pools(id,name) VALUES($1,'unconfigured')", id)
+	for epoch := int64(1); epoch <= 2; epoch++ {
+		decisions, err := e.s.ReconcilePools(e.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := false
+		for _, x := range decisions {
+			if x.PoolID != id {
+				continue
+			}
+			if seen || x.Skipped || x.Status.Epoch != epoch || x.Status.Policy.Revision != 1 || x.Status.Policy.MaxWorkers != DefaultPoolPolicy.MaxWorkers {
+				t.Fatalf("unexpected decision for new pool at epoch %d: %+v", epoch, x)
+			}
+			seen = true
+		}
+		if !seen {
+			t.Fatal("missing pool decision")
+		}
+	}
+}
+
+// TC-71, TC-74: delaying the pool status commit must not stall heartbeats
+// when there are no worker commands. A command and its sequence still become
+// visible together, and another controller never takes this decision.
+func TestPoolDecisionHoldsNodeLocksOnlyForCommands(t *testing.T) {
+	e := newNodeEnv(t)
+	e.policy(PoolPolicyUpdate{MinWorkers: intp(0), MaxWorkers: intp(1), ScaleUpCooldownSeconds: intp(0)})
+	n := e.enroll("controller", e.root.ID)
+	caps := capable(e.root.ID)
+	e.ctlBeat(n, 2, 0, caps, nil)
+	pool := e.reconcile()
+	id := pool.PoolID
+
+	// A second connection probes the exact row locks without a timing
+	// assumption about either connection.
+	available := func(query string, args ...any) bool {
+		t.Helper()
+		var ok bool
+		if err := e.s.pool.QueryRow(e.ctx, query, args...).Scan(&ok); err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	check := func(wantCommands int) {
+		t.Helper()
+		tx, err := e.s.pool.Begin(e.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(e.ctx)
+		result, err := reconcilePool(e.ctx, tx, id)
+		if err != nil || result.Skipped || len(result.Actions) != wantCommands {
+			t.Fatalf("pool decision: %+v, %v", result, err)
+		}
+		if again := e.reconcile(); !again.Skipped {
+			t.Fatal("a second controller reconciled the pool during the decision")
+		}
+		if available("SELECT EXISTS(SELECT 1 FROM scheduler_limits WHERE singleton FOR UPDATE SKIP LOCKED)") {
+			t.Fatal("released the shared capacity lock")
+		}
+		free := available("SELECT EXISTS(SELECT 1 FROM nodes WHERE id=$1 FOR UPDATE SKIP LOCKED)", n.id)
+		if free != (wantCommands == 0) {
+			t.Fatalf("node free=%v with %d commands", free, wantCommands)
+		}
+		if wantCommands > 0 {
+			if err := tx.Rollback(e.ctx); err != nil {
+				t.Fatal(err)
+			}
+			if pending := e.ctlBeat(n, 2, 0, caps, nil); len(pending.Commands) != 0 {
+				t.Fatal("a rolled-back command reached the agent")
+			}
+			return
+		}
+		e.ctlBeat(n, 3, 0, caps, nil)
+		if err := tx.Commit(e.ctx); err != nil {
+			t.Fatal(err)
+		}
+		var maxWorkers int
+		if err := e.s.pool.QueryRow(e.ctx, "SELECT max_workers FROM nodes WHERE id=$1", n.id).Scan(&maxWorkers); err != nil || maxWorkers != 3 {
+			t.Fatalf("heartbeat lost: max workers %d, %v", maxWorkers, err)
+		}
+	}
+	check(0)
+	e.enqueue("ready", fullRun)
+	check(1)
+	retry := e.reconcile()
+	if len(retry.Actions) != 1 || retry.Actions[0].Kind != nodeproto.CommandStartWorker || retry.Actions[0].Sequence != 1 || retry.Status.Epoch != pool.Status.Epoch+2 {
+		t.Fatalf("lost or duplicated a decision: %+v", retry)
+	}
+	if pending := e.ctlBeat(n, 2, 0, caps, nil); len(pending.Commands) != 1 || pending.Commands[0].Sequence != retry.Actions[0].Sequence {
+		t.Fatalf("published commands: %+v", pending.Commands)
+	}
+}
+
 // TC-71: min0/max2, demand arrives, then idle: 0 → 2 → 0 with pending starts
 // counted (no duplicate starts on repeat or after a controller restart).
 func TestTC71AutoscalerZeroToMaxToZero(t *testing.T) {

@@ -231,6 +231,7 @@ python3 scripts/test_postgres.py --web --nodes --scheduler --instance --web-serv
 - `--web`: 실제 `codeye serve`에 대한 브라우저 smoke(Playwright·Chromium).
 - `--nodes`: 서로 다른 노드 신원 두 개의 Linux Native 수용 시험. `CODEYE_TEST_STATICCHECK`·`CODEYE_TEST_NODE`·`CODEYE_TEST_RUFF` 등 도구 변수가 있으면 실제 도구로도 실행하고, 없으면 해당 smoke를 SKIP으로 출력한다.
 - `--scheduler`: 별도 DB에서 실제 controller·autoscaler와 `-tags codeye_fixture`로 빌드한 agent·worker(TC-71~75). fixture handler는 시험용이며 분석 결과가 아니다.
+  - 저장소 시험은 조정 결과를 확정하기 전에 다른 DB 연결에서 상태를 갱신한다. 명령이 없을 때는 갱신이 진행되고 명령이 있을 때는 해당 노드가 잠겨 있다. 두 경우 모두 다른 controller는 그 pool을 건너뛴다(TC-71, TC-74).
 - `--instance`: `codeye start`/`status`/`stop`, 백업·복원, 복원본 재시작(TC-125, TC-127, TC-32), 관리형 PostgreSQL의 `codeye up` 경로(TC-170~173, 웹 빌드가 있으면 TC-171의 Chromium 확인 포함), 경로·Git 주소 입력(TC-187, 웹 빌드가 있으면 TC-188의 Chromium 확인 포함, cargo가 있으면 빌드 스크립트 안내까지).
   - 관리형 cluster는 PATH의 PostgreSQL 프로그램으로 만든다. Linux 전용이며 모델 호출·다운로드가 없다.
 - `--stages`: 정해 둔 도구 호출을 내는 가짜 upstream과 실제 OpenCode 2.x로 열세 단계를 끝까지 실행하고, 저장된 점검 목록과 앞 분석이 남긴 것으로 두 번 더 분석한다(TC-1717, TC-1739, TC-1902, TC-1913, TC-1924, TC-1925, TC-1930). 가짜 upstream이 받는 그림의 수를 줄여 가며 앱 단계와 그 한계를 본다(TC-1825, TC-1829). 유료 호출이 없다. OpenCode 2.x가 없으면 `SKIP`을 출력하고 마지막 줄이 건너뛴 것을 밝힌다. 격리 공간을 만들 수 없는 머신에서는 명령이 필요한 네 단계의 못 함을 확인하고 그렇게 적는다.

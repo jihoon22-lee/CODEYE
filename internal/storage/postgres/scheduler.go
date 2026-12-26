@@ -73,15 +73,21 @@ func currentPolicy(ctx context.Context, q queryRower, poolID string) (PoolPolicy
 }
 
 // ensurePoolRows gives a pool its default policy revision 1 and scaler state
-// row if missing (called in the transaction that creates the pool).
+// row if missing. Registration and reconciliation may both need them.
 func ensurePoolRows(ctx context.Context, tx pgx.Tx, poolID string) error {
 	d := DefaultPoolPolicy
-	if _, err := tx.Exec(ctx, `INSERT INTO pool_policies(pool_id,revision,min_workers,max_workers,idle_timeout_seconds,scale_up_cooldown_seconds,scale_down_cooldown_seconds)
-		SELECT $1,1,$2,$3,$4,$5,$6 WHERE NOT EXISTS(SELECT 1 FROM pool_policies WHERE pool_id=$1)`,
-		poolID, d.MinWorkers, d.MaxWorkers, d.IdleTimeoutSeconds, d.ScaleUpCooldownSeconds, d.ScaleDownCooldownSeconds); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, "INSERT INTO pool_scaler_state(pool_id) VALUES($1) ON CONFLICT(pool_id) DO NOTHING", poolID)
+	// A speculative insert can wait for a concurrent update of an existing
+	// state row, even with ON CONFLICT. Check the visible rows first so a
+	// competing controller gets to FOR UPDATE SKIP LOCKED without waiting.
+	_, err := tx.Exec(ctx, `WITH policy AS (
+		INSERT INTO pool_policies(pool_id,revision,min_workers,max_workers,idle_timeout_seconds,scale_up_cooldown_seconds,scale_down_cooldown_seconds)
+		SELECT $1,1,$2,$3,$4,$5,$6 WHERE NOT EXISTS(SELECT 1 FROM pool_policies WHERE pool_id=$1)
+		ON CONFLICT(pool_id,revision) DO NOTHING
+	)
+	INSERT INTO pool_scaler_state(pool_id)
+	SELECT $1 WHERE NOT EXISTS(SELECT 1 FROM pool_scaler_state WHERE pool_id=$1)
+	ON CONFLICT(pool_id) DO NOTHING`,
+		poolID, d.MinWorkers, d.MaxWorkers, d.IdleTimeoutSeconds, d.ScaleUpCooldownSeconds, d.ScaleDownCooldownSeconds)
 	return err
 }
 
