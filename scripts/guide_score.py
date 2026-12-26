@@ -108,6 +108,15 @@ def commands_in(value, at):
             yield from commands_in(item, f"{at}[{n}]")
 
 
+def observed(command):
+    """A command id exists before launch. Check the outcome behind the id."""
+    state, kind = command.get("state"), command.get("kind")
+    if state == "exited" and (command.get("exit_code") is not None or command.get("signal") or kind == "browser"):
+        return True
+    return (state in ("exited", "running", "stopped", "space_ended")
+            and kind in ("app", "database") and command.get("ready") is True)
+
+
 def mismatches_of(report):
     """Where a stage says more than its record holds. The service applies its own rules when a stage ends;
     these read only what the report shows."""
@@ -119,6 +128,16 @@ def mismatches_of(report):
 
     def add(kind, stage, at):
         out.append({"kind": kind, "stage": stage, "at": at})
+
+    def check_ids(ids, stage, at):
+        for number in ids:
+            if number not in commands:
+                add("unknown_command", stage, f"{at} {number}")
+
+    def has_result(record, stage, at):
+        ids = record.get("commands", [])
+        check_ids(ids, stage, at)
+        return any(observed(commands[number]) for number in ids if number in commands)
 
     for name, stage in stages.items():
         if stage["status"] in TRIED and not stage["recorded"]:
@@ -133,9 +152,9 @@ def mismatches_of(report):
             if suite.get("result") == "pass" and command and command["exit_code"]:
                 add("passed_but_command_failed", name, command["id"])
 
-    def gap(stage, at):
+    def gap(stage, at, kind="done_with_gaps"):
         if stages[stage]["status"] == "done":
-            add("done_with_gaps", stage, at)
+            add(kind, stage, at)
 
     for item in analysis["checklist"]:
         test, tries = item["test"], item["app"]["checks"]
@@ -146,20 +165,35 @@ def mismatches_of(report):
         if (not tries and item["kind"] != "risky_code") or any(t["result"] == "not_tried" for t in tries):
             gap("app", item["id"])
         for stage, checks in (("test", [test]), ("app", tries)):
-            if any(c["result"] in ("pass", "fail") and not c.get("commands") for c in checks):
-                add("result_without_command", stage, item["id"])
+            for check in checks:
+                if check.get("screen"):
+                    check_ids([check["screen"]], stage, item["id"])
+                ran = has_result(check, stage, item["id"])
+                if check["result"] in ("pass", "fail") and not ran:
+                    add("result_without_command", stage, item["id"])
         if item["level"] == "works" and test["result"] not in ("pass", "fail") and not any(t["result"] in ("pass", "fail") for t in tries):
             add("works_without_pass", "checklist", item["id"])
+    for recipe in analysis.get("recipes", []):
+        check_ids(recipe.get("commands", []), "build", recipe["component_id"])
     for promise in analysis["promises"]:
+        check_ids(promise.get("commands", []), "conformance", promise["id"])
         if promise["result"] == "not_tried":
-            gap("conformance", promise["id"])
+            # A PR retains promises outside its scope if a finding links to them.
+            # The report omits the documents stage's exact selection. Keep the
+            # check open without asserting that the worker skipped an assigned item.
+            uncertain = (report.get("pull_request") and promise.get("finding_ids")
+                         and not any(promise.get(k) for k in ("commands", "locations", "searched", "note")))
+            gap("conformance", promise["id"], "change_scope_unknown" if uncertain else "done_with_gaps")
     for name, (_, problem) in problems.items():
         if problem["result_item"] in RECHECKED and not problem.get("verdict"):
             gap("recheck", name)
         # One the last analysis left and nobody argued again was reproduced by commands of an earlier analysis.
         earlier = problem.get("earlier", {})
-        shown_by = earlier if earlier.get("state") in ("kept", "not_checked") else problem
-        if problem.get("verdict") == "reproduced" and not shown_by.get("commands"):
+        ran = has_result(problem, "recheck", name)
+        if earlier.get("state") in ("kept", "not_checked"):
+            # Earlier ids belong to a different report, even when numbers coincide.
+            ran = bool(earlier.get("commands"))
+        if problem.get("verdict") == "reproduced" and not ran:
             add("reproduced_without_command", "recheck", name)
     return out
 
@@ -213,7 +247,7 @@ def main():
     print(f"심어 둔 문제 {n['planted']}개 가운데 {n['found']}개를 찾았다. 그 가운데 {n['by_place_only']}개는 위치로만 짝지었다")
     print(f"문제가 아닌 곳 {n['decoys']}개 가운데 {n['decoys_reported']}개를 문제로 적었다")
     print(f"정답과 짝이 없는 문제 {n['other_problems']}개. 맞는지 따로 확인한다")
-    print(f"단계의 상태나 결과가 실행 기록과 맞지 않는 곳 {n['mismatches']}개")
+    print(f"단계 상태나 결과를 실행 기록·범위와 다시 대조할 곳 {n['mismatches']}개")
     if args.out:
         args.out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return 0

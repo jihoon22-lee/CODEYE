@@ -52,17 +52,19 @@ func validateAnalysis(r Report, x *rules) error {
 		}
 		stages[s.ID] = s
 	}
-	if x.built() && !slices.EqualFunc(a.Stages, domain.TaskStages, func(s AnalysisStage, id domain.Stage) bool { return s.ID == string(id) }) {
+	building := x.built()
+	if building && !slices.EqualFunc(a.Stages, domain.TaskStages, func(s AnalysisStage, id domain.Stage) bool { return s.ID == string(id) }) {
 		return invalidf("the analysis does not have the stages in their order")
 	}
 	artifacts := map[string]string{}
 	for _, f := range r.Artifacts {
 		artifacts[f.ID] = deref(f.TaskKey)
 	}
-	commands := map[string]bool{}
+	// Keep command membership separate from having an observed result.
+	commands := make(map[string]bool, len(a.Commands))
 	for _, c := range a.Commands {
 		stage, ok := stages[c.Stage]
-		if commands[c.ID] || !commandID.MatchString(c.ID) || !ok || c.Command == "" {
+		if _, duplicate := commands[c.ID]; duplicate || !commandID.MatchString(c.ID) || !ok || c.Command == "" {
 			return invalidf("analysis command %q is invalid", c.ID)
 		}
 		for _, f := range []*AnalysisSavedFile{c.Output, c.Screen} {
@@ -70,10 +72,13 @@ func validateAnalysis(r Report, x *rules) error {
 				return invalidf("the file of analysis command %s is no artifact of its stage", c.ID)
 			}
 		}
-		commands[c.ID] = true
+		commands[c.ID] = building && commandObserved(c.Kind, c.State, c.ExitCode, c.Signal, c.Ready != nil && *c.Ready)
 	}
 	known := func(ids []string) bool {
-		return !slices.ContainsFunc(ids, func(id string) bool { return !commands[id] })
+		return !slices.ContainsFunc(ids, func(id string) bool {
+			_, ok := commands[id]
+			return !ok
+		})
 	}
 	placed := map[string]bool{}
 	seldom := builderAtLeast(r.Builder.Version, SeldomFoldedSince)
@@ -128,10 +133,17 @@ func validateAnalysis(r Report, x *rules) error {
 		if x.Earlier != nil && a.Earlier == nil || !validEarlier(x, r.RunID) {
 			return invalidf("finding %s does not say where its problem comes from", f.ID)
 		}
+		needsProof := building && x.Verdict == VerdictReproduced && !shownEarlier(f)
 		for _, e := range f.Evidence {
 			if e.CommandID != "" && (e.Kind != "execution" || !slices.Contains(x.Commands, e.CommandID)) {
 				return invalidf("finding %s cites command %s that its problem does not", f.ID, e.CommandID)
 			}
+			if needsProof && commands[e.CommandID] {
+				needsProof = false
+			}
+		}
+		if needsProof {
+			return invalidf("reproduced problem %s has no observed command result", f.ID)
 		}
 	}
 	if e := a.Earlier; e != nil {
