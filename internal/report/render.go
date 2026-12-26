@@ -787,7 +787,10 @@ var htmlFuncs = template.FuncMap{
 	"reasonCell":      reasonCellHTML,
 	"unitsHTML":       unitsHTML,
 	"limitsHTML":      limitsHTML,
-	"artref":          artRef,
+	"cellText":        cellText,
+	"plainCells":      plainCellsHTML,
+	"executionCells":  executionCells,
+	"artifactCells":   artifactCells,
 	"pair":            newPartArgs,
 	"inspectionPair":  func(l Locale, d secTableDetail) inspectionDetailArgs { return inspectionDetailArgs{L: l, D: d} },
 	"tf":              tf,
@@ -800,7 +803,7 @@ var htmlFuncs = template.FuncMap{
 	"splitGuide":      splitGuide,
 }
 
-var htmlTemplate = template.Must(template.New("report").Funcs(htmlFuncs).Parse(`<!DOCTYPE html>
+var htmlTemplate = template.Must(template.New("report").Funcs(htmlFuncs).Parse(htmlTextCells + `<!DOCTYPE html>
 <html lang="ko">
 <head>
 <meta charset="utf-8">
@@ -880,11 +883,11 @@ var htmlTemplate = template.Must(template.New("report").Funcs(htmlFuncs).Parse(`
 {{end}}</table></div>{{end}}
 <h2 id="executions">{{.L.Label "executions"}}</h2>
 <div class="scroll"><table><tr><th>실행</th><th>상태</th><th>exit</th><th>정리</th><th>argv</th><th>cwd</th><th>stdout</th><th>stderr</th></tr>
-{{range .R.Executions}}<tr><td><code>{{.ID}}</code></td><td><code>{{.Status}}</code></td><td>{{derefInt .ExitCode "없음"}}</td><td><code>{{.Cleanup}}</code></td><td><code>{{join .Argv " "}}</code></td><td><code>{{.Cwd}}</code></td><td><code>{{artref .StdoutArtifactID .StdoutTruncated}}</code></td><td><code>{{artref .StderrArtifactID .StderrTruncated}}</code></td></tr>
+{{range .R.Executions}}<tr>{{template "text-cells" (executionCells .)}}</tr>
 {{end}}</table></div>
 <h2 id="artifacts">{{.L.Label "artifacts"}}</h2>
 <div class="scroll"><table><tr><th>id</th><th>task</th><th>role</th><th>media</th><th>sha256</th><th>bytes</th><th>decoder</th></tr>
-{{range .R.Artifacts}}<tr><td><code>{{.ID}}</code></td><td><code>{{deref .TaskKey "-"}}</code></td><td><code>{{.Role}}</code></td><td><code>{{.MediaType}}</code></td><td><code>{{.SHA256}}</code></td><td>{{i64 .SizeBytes}}</td><td><code>{{deref .Decoder "-"}}</code></td></tr>
+{{range .R.Artifacts}}<tr>{{template "text-cells" (artifactCells .)}}</tr>
 {{end}}</table></div>
 <h2 id="limitations">{{.L.Label "limitations"}}</h2>
 <ul>{{range .Limitations}}<li>{{.}}</li>{{end}}</ul>

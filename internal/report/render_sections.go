@@ -3,10 +3,12 @@ package report
 import (
 	"fmt"
 	"html/template"
+	"iter"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 )
@@ -105,7 +107,8 @@ type inspectionNote struct {
 func (t secTable) DetailColumns() int { return len(t.Head) + 1 }
 
 // PlainCells lets the template choose its cell markup once per table.
-// Values in both branches are still escaped by html/template.
+// Only text and code go in the simple path. Attributes, links and
+// notes stay in the full template.
 func (t *secTable) PlainCells() bool {
 	if t.TestResults {
 		return false
@@ -119,6 +122,80 @@ func (t *secTable) PlainCells() bool {
 		}
 	}
 	return true
+}
+
+// A large row sends chunks of its text directly through html/template.
+// This definition is shared by both the flat and sectioned layouts.
+const htmlTextCells = `{{define "text-cells"}}{{if .Large}}{{range .Large}}<td>{{if .Code}}<code>{{end}}{{range cellText .Text}}{{.}}{{end}}{{if .Code}}</code>{{end}}</td>{{end}}{{else}}{{.Compact}}{{end}}{{end}}`
+
+// Stream large cell text in pieces so html/template can release escaped
+// bytes as it goes. Each piece ends between complete UTF-8 characters.
+func cellText(text string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		const block = 16 << 10
+		for start := 0; start < len(text); {
+			end := min(len(text), start+block)
+			for end < len(text) && !utf8.RuneStart(text[end]) {
+				end++
+			}
+			if !yield(text[start:end]) {
+				return
+			}
+			start = end
+		}
+	}
+}
+
+type htmlCells struct {
+	Compact template.HTML
+	Large   []secCell
+}
+
+// plainCellsHTML renders a short row of text nodes in a single template action.
+// Markup is fixed. Never use this for attributes, links or raw HTML.
+// In text context html/template also encodes '+' (HTMLEscapeString does not).
+func plainCellsHTML(row []secCell) htmlCells {
+	var b strings.Builder
+	const maxRow = 32 << 10 // before escaping, including space for the tags
+	size := len(row) * len("<td><code></code></td>")
+	for i := range row {
+		size += len(row[i].Text)
+		if size > maxRow {
+			// Keep only descriptors, so small rows can stay on the stack.
+			return htmlCells{Large: slices.Clone(row)}
+		}
+	}
+	b.Grow(size)
+	for i := range row {
+		c := &row[i]
+		if c.Code {
+			b.WriteString("<td><code>")
+		} else {
+			b.WriteString("<td>")
+		}
+		b.WriteString(strings.ReplaceAll(template.HTMLEscapeString(c.Text), "+", "&#43;"))
+		if c.Code {
+			b.WriteString("</code></td>")
+		} else {
+			b.WriteString("</td>")
+		}
+	}
+	return htmlCells{Compact: template.HTML(b.String())}
+}
+
+func executionCells(e Execution) htmlCells {
+	return plainCellsHTML([]secCell{
+		code(e.ID), code(e.Status), txt(optInt(e.ExitCode, "없음")), code(e.Cleanup),
+		code(strings.Join(e.Argv, " ")), code(e.Cwd),
+		code(artRef(e.StdoutArtifactID, e.StdoutTruncated)), code(artRef(e.StderrArtifactID, e.StderrTruncated)),
+	})
+}
+
+func artifactCells(a Artifact) htmlCells {
+	return plainCellsHTML([]secCell{
+		code(a.ID), code(optText(a.TaskKey, "-")), code(a.Role), code(a.MediaType), code(a.SHA256),
+		txt(strconv.FormatInt(a.SizeBytes, 10)), code(optText(a.Decoder, "-")),
+	})
 }
 
 // secCard is one finding of the summary layout: its title and a few lines.
@@ -1291,7 +1368,7 @@ func mdItem(p func(...string), it secItem) {
 
 // --- HTML --------------------------------------------------------------------
 
-var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFuncs).Parse(`<!DOCTYPE html>
+var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFuncs).Parse(htmlTextCells + `<!DOCTYPE html>
 <html lang="ko">
 <head>
 <meta charset="utf-8">
@@ -1381,11 +1458,11 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{end}}</table></div>
 <h3>{{.L.Label "executions"}}</h3>
 <div class="scroll"><table><tr><th>실행</th><th>상태</th><th>exit</th><th>정리</th><th>argv</th><th>cwd</th><th>stdout</th><th>stderr</th></tr>
-{{range .R.Executions}}<tr><td><code>{{.ID}}</code></td><td><code>{{.Status}}</code></td><td>{{derefInt .ExitCode "없음"}}</td><td><code>{{.Cleanup}}</code></td><td><code>{{join .Argv " "}}</code></td><td><code>{{.Cwd}}</code></td><td><code>{{artref .StdoutArtifactID .StdoutTruncated}}</code></td><td><code>{{artref .StderrArtifactID .StderrTruncated}}</code></td></tr>
+{{range .R.Executions}}<tr>{{template "text-cells" (executionCells .)}}</tr>
 {{end}}</table></div>
 <h3>{{.L.Label "artifacts"}}</h3>
 <div class="scroll"><table><tr><th>id</th><th>task</th><th>role</th><th>media</th><th>sha256</th><th>bytes</th><th>decoder</th></tr>
-{{range .R.Artifacts}}<tr><td><code>{{.ID}}</code></td><td><code>{{deref .TaskKey "-"}}</code></td><td><code>{{.Role}}</code></td><td><code>{{.MediaType}}</code></td><td><code>{{.SHA256}}</code></td><td>{{i64 .SizeBytes}}</td><td><code>{{deref .Decoder "-"}}</code></td></tr>
+{{range .R.Artifacts}}<tr>{{template "text-cells" (artifactCells .)}}</tr>
 {{end}}</table></div>
 <h3>{{.L.Label "limitations"}}</h3>
 <ul>{{range .Limitations}}<li>{{.}}</li>{{end}}</ul>
@@ -1554,7 +1631,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{end}}{{if and .Table .Table.Rows}}<div class="scroll"><table{{if eq .Table.DetailGroup "metrics-detail"}} class="report-measurement-table"{{else if .Table.TestResults}} class="report-test-result-table"{{end}}>{{if .Table.TestResults}}<thead>{{end}}<tr>{{range .Table.Head}}<th scope="col">{{.}}</th>{{end}}{{if .Table.Details}}<th scope="col">{{$l.Label "inspection.detail_column"}}</th>{{end}}</tr>{{if .Table.TestResults}}</thead>{{end}}
 {{$t := .Table}}{{$plain := $t.PlainCells -}}
 {{range $i, $row := $t.Rows}}<tr{{if $t.ObservationIDs}}{{with index $t.ObservationIDs $i}} id="{{.}}" data-observation="{{.}}"{{end}}{{end}}{{if $t.RowIDs}}{{with index $t.RowIDs $i}} id="{{.}}"{{end}}{{end}}>{{if $plain -}}
-{{range $row}}<td>{{if .Code}}<code>{{.Text}}</code>{{else}}{{.Text}}{{end}}</td>{{end}}{{else -}}
+{{template "text-cells" (plainCells $row)}}{{else -}}
 {{range $column, $cell := $row}}<td{{if $t.TestResults}} data-label="{{index $t.Head $column}}"{{end}}>{{if $t.TestResults}}<div class="report-cell-value">{{end}}{{if .Anchor}}<a href="#{{.Anchor}}">{{else if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{end}}{{if .Code}}<code>{{if $t.TestResults}}{{range $i, $segment := pathSegments .Text}}{{if $i}}<wbr>{{end}}{{$segment}}{{end}}{{with .Suffix}}<span class="report-test-line">{{.}}</span>{{end}}{{else}}{{.Text}}{{end}}</code>{{else}}{{.Text}}{{end}}{{if or .Anchor .URL}}</a>{{end}}{{if .Note}}{{if $t.NoteBelow}}<br>{{end}}<small class="report-test-detail">{{.Note}}</small>{{end}}{{if $t.TestResults}}</div>{{end}}</td>{{end}}{{end -}}
 {{if $t.Details}}<td><details class="report-row-toggle" name="{{$t.DetailGroup}}"><summary aria-controls="{{(index $t.Details $i).ID}}" aria-label="{{(index $t.Details $i).Label}}">{{$l.Label "inspection.open_detail"}}</summary></details></td>{{end}}</tr>
 {{if $t.Details}}{{with index $t.Details $i}}<tr class="report-row-detail" id="{{.ID}}"><td colspan="{{$t.DetailColumns}}">
