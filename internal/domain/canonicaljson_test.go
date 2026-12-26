@@ -1,13 +1,42 @@
 package domain
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 	"testing"
 )
 
+// Generated JSON belongs to the caller, so the buffer version may rewrite
+// its input. Both paths must produce the same bytes and error classification.
+func canonicalBoth(t *testing.T, in string) ([]byte, error) {
+	t.Helper()
+	want, err := CanonicalJSON([]byte(in))
+	got, gotErr := CanonicalJSONInPlace([]byte(in))
+	if !bytes.Equal(want, got) || (err == nil) != (gotErr == nil) ||
+		errors.Is(err, ErrInvalid) != errors.Is(gotErr, ErrInvalid) {
+		t.Fatalf("buffer returned %q, %v, want %q, %v", got, gotErr, want, err)
+	}
+	return want, err
+}
+
+func FuzzCanonicalJSONInPlace(f *testing.F) {
+	for _, input := range []string{
+		`{"b":[1E+400,{"c":-0.0e-2,"a":"\u2028"}],"a":12345678901234567890123}`,
+		`{"a":1,"\u0061":2}`, `{"a":"\ud800"}`, `{"\uffff":0,"\ud800\udc00":1}`,
+		"{\"한글\":\"🦉<&>\u2029\"}", `{"a":1}{}`, `{"a":`, "[]", "",
+	} {
+		f.Add(input)
+	}
+	f.Fuzz(func(t *testing.T, input string) {
+		canonicalBoth(t, input)
+	})
+}
+
 func TestCanonicalJSON(t *testing.T) {
 	cases := []struct{ name, in, want string }{
+		{"mixed key order", `{"a":[{"\ud800\udc00":0,"\ue000":1,"한":2}]}`, "{\"a\":[{\"한\":2,\"\ue000\":1,\"\U00010000\":0}]}"},
+		{"line separators", "{\"z\":\"\u2028\u2029🦉\",\"a\":true}", `{"a":true,"z":"\u2028\u2029🦉"}`},
 		{"empty object", `{}`, `{}`},
 		{"whitespace", " \n\t{ \"a\" : 1 }\r\n ", `{"a":1}`},
 		{"key order", `{"b":1,"a":2,"B":3}`, `{"B":3,"a":2,"b":1}`},
@@ -27,7 +56,7 @@ func TestCanonicalJSON(t *testing.T) {
 		{"escaped key sorted decoded", `{"\u0062":1,"a":2}`, `{"a":2,"b":1}`},
 	}
 	for _, c := range cases {
-		got, err := CanonicalJSON([]byte(c.in))
+		got, err := canonicalBoth(t, c.in)
 		if err != nil {
 			t.Errorf("%s: unexpected error %v", c.name, err)
 			continue
@@ -51,7 +80,7 @@ func TestCanonicalJSONSurrogateNormalization(t *testing.T) {
 		`{"a":"\ud83d\u0041"}`: "{\"a\":\"\uFFFDA\"}",
 	}
 	for in, want := range cases {
-		got, err := CanonicalJSON([]byte(in))
+		got, err := canonicalBoth(t, in)
 		if err != nil || string(got) != want {
 			t.Errorf("%s -> %q, %v; want %q", in, got, err, want)
 		}
@@ -117,7 +146,7 @@ func TestCanonicalJSONRejects(t *testing.T) {
 		"nul":               "{}\x00",
 	}
 	for name, in := range bad {
-		out, err := CanonicalJSON([]byte(in))
+		out, err := canonicalBoth(t, in)
 		if err == nil {
 			t.Errorf("%s: accepted %q -> %s", name, in, out)
 			continue
@@ -130,7 +159,7 @@ func TestCanonicalJSONRejects(t *testing.T) {
 
 func TestCanonicalJSONMaxDepthAccepted(t *testing.T) {
 	in := strings.Repeat(`{"a":`, maxJSONDepth) + "1" + strings.Repeat("}", maxJSONDepth)
-	if _, err := CanonicalJSON([]byte(in)); err != nil {
+	if _, err := canonicalBoth(t, in); err != nil {
 		t.Errorf("depth %d rejected: %v", maxJSONDepth, err)
 	}
 }

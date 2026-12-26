@@ -797,6 +797,15 @@ func TestRenderPathAppliesOnlyDeclaredRules(t *testing.T) {
 	}
 }
 
+// Match the same source files as the call graph's build context. The
+// in-place formatter and the legacy encoder have different declarations.
+func pinnedDomainRules() string {
+	if slices.Contains(gobuild.Default.ToolTags, "goexperiment.jsonv2") {
+		return "b6931d2c5cdd56ef0c7ec4b212b930b74e1f1d182f564f0be74abb318f864e9c"
+	}
+	return "c27ab42b6fb7f2f3ef074c592031ea6bad5a8804b5f71776e9eddc12750a8579"
+}
+
 // pinnedOutsideRules are SHA-256 digests, by CODEYE package, of the source of
 // every declaration outside this package the read path and the output path
 // reach (renderPolicies apart), with the values of the constants they use.
@@ -808,7 +817,7 @@ func TestRenderPathAppliesOnlyDeclaredRules(t *testing.T) {
 // on the builder version) or copy the old rule here; then pin the new digest
 // (docs/DECISIONS.md A107).
 var pinnedOutsideRules = map[string]string{
-	"domain":                    "c966e30ffa1c8ab8f3d4b4b72cb92f50d9a1f9dc81e8dbfd470c86780c426b53",
+	"domain":                    pinnedDomainRules(),
 	"progress":                  "46433e4eea307be9ff120c9abb8e1fe9e915d06755baa1449e1165c3d41c491c",
 	"worker/analysis/gograph":   "f13f5a09083b3b3ff2639145a5f293172d6dba1cbf427635dd98b5d9a5c7ea07",
 	"worker/analysis/obsdoc":    "8c9ac9503facaf9bf6c32a66bbec0a88e202afba4e7eab8aca78e35aca17d259",

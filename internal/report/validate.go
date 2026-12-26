@@ -542,7 +542,7 @@ func encodeCanonical(r Report) ([]byte, error) {
 	if err := enc.Encode(r); err != nil {
 		return nil, err
 	}
-	return domain.CanonicalJSON(bytes.TrimSpace(buf.Bytes()))
+	return domain.CanonicalJSONInPlace(bytes.TrimSpace(buf.Bytes()))
 }
 
 // Unmarshal strictly decodes stored report bytes and validates them as a
