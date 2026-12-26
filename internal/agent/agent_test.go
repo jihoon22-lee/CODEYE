@@ -117,8 +117,10 @@ func helperAgent(ctx context.Context, args []string) int {
 	return 0
 }
 
+// Use the controller's lease length unless a test specifically exercises
+// expiry. The short heartbeat interval also drives the test's work queue.
 func testConfig(controller, state, token, rootID, root, workerArg string) Config {
-	return Config{ControllerURL: controller, StateDir: state, EnrollTokenFile: token, SourceRoots: map[string]string{rootID: root}, Workers: 1, WorkerCommand: []string{os.Args[0], workerArg}, HeartbeatInterval: 200 * time.Millisecond, LeaseDuration: 4 * time.Second, LeaseMargin: time.Second, ShutdownTimeout: 10 * time.Second}
+	return Config{ControllerURL: controller, StateDir: state, EnrollTokenFile: token, SourceRoots: map[string]string{rootID: root}, Workers: 1, WorkerCommand: []string{os.Args[0], workerArg}, HeartbeatInterval: 200 * time.Millisecond, LeaseMargin: time.Second, ShutdownTimeout: 10 * time.Second}
 }
 
 type lockedBuf struct {
@@ -248,6 +250,14 @@ func TestAgentEndToEndSuccessAndNoSecretInWorker(t *testing.T) {
 		t.Fatalf("shutdown: %v", err)
 	}
 	done <- nil // for cleanup
+
+	h.fc.mu.Lock()
+	defer h.fc.mu.Unlock()
+	for _, attempt := range h.fc.attempts {
+		if got := ag.leaseDuration(attempt.lease); got != h.fc.leaseFor {
+			t.Fatalf("agent uses %v but controller grants %v", got, h.fc.leaseFor)
+		}
+	}
 }
 
 func itoa(i int) string { return strconv.Itoa(i) }
@@ -362,6 +372,7 @@ func TestLeaseWatchdogCancelsBeforeExpiry(t *testing.T) {
 	h := newHarness(t, "sleep")
 	h.fc.addJob(h.job())
 	cfg := testConfig(h.fc.srv.URL, h.state, h.token, h.rootID, h.src, "worker")
+	cfg.LeaseDuration = 4 * time.Second
 	h.fc.leaseFor = cfg.LeaseDuration
 	h.fc.hangAttemptHB = true // network partition for lease renewals only
 	startAgent(t, cfg)
@@ -431,7 +442,8 @@ func TestPinnedRetryLoadsCachedSnapshotWithoutSource(t *testing.T) {
 	h.fc.addJob(h.job())
 	startAgent(t, testConfig(h.fc.srv.URL, h.state, h.token, h.rootID, h.src, "worker"))
 	if c := waitFor(t, h.fc.completeCh, 30*time.Second, "first complete"); c.Outcome != "succeeded" {
-		t.Fatalf("first %+v", c)
+		reason, _ := json.Marshal(c.Reason)
+		t.Fatalf("first outcome %s, cleanup %s, reason %s", c.Outcome, c.CleanupState, reason)
 	}
 	h.fc.mu.Lock()
 	digest := h.fc.digests[0]
@@ -445,7 +457,8 @@ func TestPinnedRetryLoadsCachedSnapshotWithoutSource(t *testing.T) {
 	h.fc.addJob(retry)
 	c := waitFor(t, h.fc.completeCh, 30*time.Second, "retry complete")
 	if c.Outcome != "succeeded" || c.CleanupState != "confirmed" {
-		t.Fatalf("retry %+v", c)
+		reason, _ := json.Marshal(c.Reason)
+		t.Fatalf("retry outcome %s, cleanup %s, reason %s", c.Outcome, c.CleanupState, reason)
 	}
 	h.fc.mu.Lock()
 	defer h.fc.mu.Unlock()

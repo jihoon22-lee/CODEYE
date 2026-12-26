@@ -224,15 +224,23 @@ func (ag *Agent) heartbeat(ctx context.Context) error {
 	ag.mu.Lock()
 	previous := ag.pressure
 	ag.pressure = pressure
-	// A claim still awaiting its receipt may already own a reservation.
-	ag.freshClaims = max(0, budget-active-ag.claiming)
+	// A claim may have started work while we waited for this reply.
+	// An unanswered claim may already own a reservation. Count it once,
+	// including when the worker has exited but its claim is still in flight.
+	occupied := ag.claiming
 	for _, w := range ag.workers {
+		if !w.claimInFlight && (w.att != nil || w.claimKey != "") {
+			occupied++
+		}
 		if reportedIdle[w.id] && w.state == nodeproto.WorkerIdle && w.att == nil && !w.claimInFlight {
 			// The controller now knows this worker idle and may lease to it. A
 			// worker with a claim in flight is idle only until that answer.
 			w.registered = true
 		}
 	}
+	// Work that finished since the sample must not give a paced heartbeat
+	// more than one new claim. Retrieving a receipt never uses this allowance.
+	ag.freshClaims = max(0, budget-max(active, occupied))
 	ag.recoveryAnswers.sent(req.OperatorRecoveryResults)
 	ag.mu.Unlock()
 	if previous != pressure {

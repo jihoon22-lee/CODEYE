@@ -19,6 +19,7 @@ func TestLeaseRenewedThroughALongTask(t *testing.T) {
 	h := newHarness(t, "sleep")
 	h.fc.addJob(h.job())
 	cfg := testConfig(h.fc.srv.URL, h.state, h.token, h.rootID, h.src, "worker")
+	cfg.LeaseDuration = 4 * time.Second
 	h.fc.leaseFor = cfg.LeaseDuration
 	startAgent(t, cfg)
 	p := waitStartedProc(t, h.state)

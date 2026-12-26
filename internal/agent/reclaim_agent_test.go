@@ -148,7 +148,12 @@ func TestAgentKeepsABuildCacheInUseForADependencyFetch(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the busy attempt never started\nlogs %s", logs.String())
 		}
-		time.Sleep(20 * time.Millisecond)
+		select {
+		case c := <-h.fc.completeCh:
+			reason, _ := json.Marshal(c.Reason)
+			t.Fatalf("busy attempt already ended with %s, reason %s", c.Outcome, reason)
+		case <-time.After(20 * time.Millisecond):
+		}
 	}
 	h.fc.addJob(h.job())
 	_, before := h.fc.heartbeatState()
