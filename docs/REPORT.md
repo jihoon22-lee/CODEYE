@@ -11,11 +11,13 @@ HTTP 계약은 [API](API.md), 분석기는 [분석기](ANALYZERS.md), 모델 호
 
 보고서는 run의 리비전마다 저장하는 구조화 JSON 한 벌이다. 형식의 기준은 [보고서 스키마](../schemas/report.schema.json)와 [발견 스키마](../schemas/finding.schema.json)이고 생성 코드는 [`internal/report`](../internal/report/build.go)다.
 
+게시 본문과 코드 미포함 JSON은 키를 UTF-8 바이트 순으로 정렬한다. 숫자 표기와 문자열 이스케이프가 달라지면 해시가 바뀐다. 생성한 버퍼에서 바로 정렬할 수 있는 경우만 중간 객체를 생략한다. 키에 U+10000 이상의 문자가 있거나 기존 방식으로 문자열을 정규화해야 하면 기존 처리로 돌아간다. 저장된 원문은 건드리지 않는다.
+
 | 항목 | 현재 값과 규칙 |
 |---|---|
 | `schema_version` | `0.1`. 새 필드는 모두 선택 필드다. |
 | `demo` | 제품이 게시한 보고서는 항상 `false`다. 합성 예시는 `true`다: 지금의 보고서 [`report-stages.json`](../examples/report-stages.json)과 그 다음 분석의 [`report-stages-continued.json`](../examples/report-stages-continued.json), 이전 방식의 분석이 만든 보고서 [`report.json`](../examples/report.json). [`report-go-vet.json`](../examples/report-go-vet.json)은 builder 1의 실제 코드 미포함 내보내기다. |
-| `builder.id` / `builder.version` | `codeye-report` / `44`. 생성 시점의 버전을 저장한다. 이전 보고서에 없는 필드는 비워 두고, 화면은 저장된 절과 근거만 표시한다. |
+| `builder.id` / `builder.version` | `codeye-report`와 생성 당시의 [`BuilderVersion`](../internal/report/types.go)을 저장한다. [단계 보고서 예시](../examples/report-stages.json)는 생성기 45의 우선순위 규칙을 따른다. 이전 보고서에 없는 필드는 비워 두고, 화면은 저장된 절과 근거만 표시한다. |
 | `builder.input_digest` | run·snapshot·attempt 사실, task 행, 결과 manifest, 산출물 행, 게시 시점 판정 집합과 builder ID·버전·스키마 버전을 SHA-256으로 계산한다. 프로젝트 정보가 있으면 프로젝트명·소스 경로·분석 시작 및 종료 시각을 포함한다. PR 실행에는 고정한 PR 정보도 포함한다. 보고서 ID·리비전·보고서 생성 시각은 제외한다. |
 | `export.include_code` | 저장본은 `true`다. 코드 미포함 내보내기는 같은 저장본의 projection이며 `false`다. |
 
