@@ -25,17 +25,17 @@ func TestExportGuideParagraphs(t *testing.T) {
 
 func TestExportPlainCells(t *testing.T) {
 	table := secTable{Rows: [][]secCell{{txt("name")}, {{Code: true, Text: "<sample>"}}}}
-	if !table.PlainCells() {
+	if !table.HTMLRows().Plain {
 		t.Fatal("plain text and code should use simple cells")
 	}
 	table.TestResults = true
-	if table.PlainCells() {
+	if table.HTMLRows().Plain {
 		t.Fatal("test results must keep labels and path segments")
 	}
 	table.TestResults = false
 	for _, c := range []secCell{{Anchor: "project"}, {URL: "https://example.org"}, {Note: "details"}} {
 		table.Rows[1][0] = c
-		if table.PlainCells() {
+		if table.HTMLRows().Plain {
 			t.Fatalf("would omit cell details: %+v", c)
 		}
 	}
@@ -284,10 +284,108 @@ func TestCompactTableRowsAndFallback(t *testing.T) {
 			t.Fatal("compact writer would discard table metadata")
 		}
 	}
-	for _, c := range []secCell{{Anchor: "a"}, {URL: "https://example.org"}, {Note: "details"}} {
+	for _, c := range []secCell{{Anchor: "a"}, {URL: "https://example.org"}, {Note: strings.Repeat("n", maxCompactHTML)}} {
 		table := secTable{Rows: [][]secCell{{txt("one")}, {c}}}
 		if got := table.HTMLRows(); got.Plain || got.Compact != "" {
 			t.Fatal("rich cells cannot use plain writers")
+		}
+	}
+}
+
+// Bypass just the part shortcut to compare the same layout with the
+// contextual template. Include combinations that cross the size bound
+// only when the heading, table, list and whitespace are counted together.
+func TestCompactPartsMatchTemplate(t *testing.T) {
+	var chars strings.Builder
+	for i := range 128 {
+		chars.WriteByte(byte(i))
+	}
+	text := chars.String() + "제목 + <em> &#43; 🦉"
+	boundary := strings.Repeat("+", maxCompactHTML-len("\n\n<p></p>\n\n\n"))
+	guides := map[string]bool{"explanation": true}
+	table := &secTable{
+		Head: []string{text, ""},
+		Rows: [][]secCell{{code(text), txt("one")}, {txt(text), code("")}},
+	}
+	items := []secItem{{Label: text, Text: text, Codes: []string{text, ""}}, {Text: "last"}}
+	for _, tc := range []struct {
+		name    string
+		part    secPart
+		compact bool
+	}{
+		{"empty", secPart{}, true},
+		{"text", secPart{Fold: text, Heading: text, Paras: []string{"", text}, ShowEmpty: true, Empty: text}, true},
+		{"combined", secPart{Fold: text, Heading: text, Paras: []string{text}, Table: table, List: items}, true},
+		{"limit", secPart{Paras: []string{boundary}}, true},
+		{"too big", secPart{Paras: []string{boundary + "a"}}, false},
+		{"total over", secPart{Heading: strings.Repeat("H", maxCompactHTML-64), Table: table, List: items}, false},
+		{"guide", secPart{Paras: []string{"before", "explanation", "after"}}, false},
+		{"link", secPart{List: []secItem{{Link: "anchor", Text: text}}}, false},
+		{"heading id", secPart{Heading: text, Anchor: "target"}, false},
+		{"fold and nested", secPart{Fold: text, Parts: []secPart{{List: items}}}, false},
+		{"table metadata", secPart{Table: &secTable{Head: table.Head, Rows: table.Rows, RowIDs: []string{"a", "b"}}}, false},
+		{"result labels", secPart{Table: &secTable{Head: table.Head, Rows: table.Rows, TestResults: true}}, false},
+		{"metrics", secPart{Table: &secTable{Head: table.Head, Rows: table.Rows, DetailGroup: "metrics-detail"}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := newPartArgs(Korean, guides, tc.part)
+			if (args.Compact != "") != tc.compact {
+				t.Fatal("unexpected writer")
+			}
+			var got, want strings.Builder
+			if err := htmlSectionsTemplate.ExecuteTemplate(&got, "part", args); err != nil {
+				t.Fatal(err)
+			}
+			args.Compact = ""
+			if err := htmlSectionsTemplate.ExecuteTemplate(&want, "part", args); err != nil {
+				t.Fatal(err)
+			}
+			if got.String() != want.String() {
+				t.Fatalf("different markup: %d / %d bytes", got.Len(), want.Len())
+			}
+		})
+	}
+}
+
+func TestCompactPartsLeaveRichContentToTemplate(t *testing.T) {
+	for i, p := range []secPart{
+		{Model: "model"}, {Reading: &sectionReading{}}, {Workflow: &workflowReadingView{}},
+		{Counts: []countRow{{}}}, {Cards: []secCard{{}}}, {Findings: []Finding{{}}},
+		{Sources: []sourceCitation{{}}}, {List: []secItem{{Sources: []sourceCitation{{}}}}},
+		{Table: &secTable{Rows: [][]secCell{{{URL: "https://example.org"}}}}},
+		{Table: &secTable{Rows: [][]secCell{{txt("x")}}, Details: []secTableDetail{{}}}},
+	} {
+		if plainPartHTML(&p, nil) != "" {
+			t.Fatalf("rich part %d", i)
+		}
+	}
+}
+
+// Notes stay after the closing code element, on the same line or a new
+// line as in the full template. Oversized notes must not be lost.
+func TestCompactTableNoteMarkup(t *testing.T) {
+	reference := template.Must(template.New("reference").Parse(`<tr><td><code>{{.Text}}</code>{{if .Below}}<br>{{end}}<small class="report-test-detail">{{.Note}}</small></td></tr>`))
+	for _, note := range []string{"<tag> + 한글 & \"literal\"", strings.Repeat("+", maxCompactHTML)} {
+		for _, below := range []bool{false, true} {
+			c := secCell{Text: "출력 + <code>", Code: true, Note: note}
+			table := secTable{Rows: [][]secCell{{c}}, NoteBelow: below}
+			out := table.HTMLRows()
+			if out.Plain || (out.Compact != "") != (len(note) < maxCompactHTML) {
+				t.Fatal("unexpected row mode for note")
+			}
+			var want, got strings.Builder
+			if err := reference.Execute(&want, struct {
+				secCell
+				Below bool
+			}{c, below}); err != nil {
+				t.Fatal(err)
+			}
+			if err := htmlSectionsTemplate.ExecuteTemplate(&got, "part", newPartArgs(Korean, nil, secPart{Table: &table})); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(got.String(), want.String()+"\n\n</table>") {
+				t.Fatal("changed note markup")
+			}
 		}
 	}
 }
