@@ -109,15 +109,25 @@ func startRecoveryAgent(t *testing.T, h *harness, mode string) *Agent {
 	cfg := testConfig(h.fc.srv.URL, h.state, h.token, h.rootID, h.src, "worker-none")
 	cfg.RetentionMode, cfg.RetentionFirst = mode, time.Hour
 	ag, _, _ := startAgent(t, cfg)
+	waitRecoveryHeartbeat(t, h.fc, 1)
+	return ag
+}
+
+// Count received heartbeats, not elapsed intervals. The agent may be
+// descheduled while the test is waiting for the next offer or answer.
+func waitRecoveryHeartbeat(t *testing.T, fc *fakeController, minimum int) nodeproto.NodeHeartbeatRequest {
+	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, n := h.fc.heartbeatState(); n > 0 {
-			return ag
+	for {
+		last, n := fc.heartbeatState()
+		if n >= minimum {
+			return last
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("received %d heartbeats, want at least %d", n, minimum)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatal("agent did not heartbeat")
-	return nil
 }
 
 func journalOf(t *testing.T, state string) *Journal {
@@ -183,11 +193,12 @@ func TestOperatorRecoveryEndsProtection(t *testing.T) {
 	}
 	// The controller stops offering once answered: the node does not answer
 	// the same confirmation again and again.
-	time.Sleep(700 * time.Millisecond)
+	_, answered := h.fc.heartbeatState()
+	last := waitRecoveryHeartbeat(t, h.fc, answered+3)
 	if n := len(h.fc.recoveryHistory(id)); n != 1 {
 		t.Fatalf("the node answered %d times", n)
 	}
-	if last, _ := h.fc.heartbeatState(); len(last.OperatorRecoveryResults) != 0 {
+	if len(last.OperatorRecoveryResults) != 0 {
 		t.Fatalf("answers are still sent: %+v", last.OperatorRecoveryResults)
 	}
 
@@ -344,7 +355,8 @@ func TestOperatorRecoveryRejectsWhatTheNodeDidNotRun(t *testing.T) {
 		t.Fatal("an unknown attempt was created")
 	}
 	// A rejected answer is final: the controller stops offering it.
-	time.Sleep(500 * time.Millisecond)
+	_, answered := h.fc.heartbeatState()
+	waitRecoveryHeartbeat(t, h.fc, answered+2)
 	for _, c := range cases {
 		if n := len(h.fc.recoveryHistory(c.offer.AttemptID)); n != 1 {
 			t.Fatalf("%s answered %d times", c.name, n)
@@ -660,11 +672,7 @@ func TestOperatorRecoveryFieldsAreOptional(t *testing.T) {
 	h := newHarness(t, "succeed")
 	h.fc.noRecoveryField = true
 	startRecoveryAgent(t, h, RetentionReport)
-	time.Sleep(600 * time.Millisecond)
-	last, n := h.fc.heartbeatState()
-	if n < 2 {
-		t.Fatalf("heartbeats: %d", n)
-	}
+	last := waitRecoveryHeartbeat(t, h.fc, 2)
 	b, _ := json.Marshal(last)
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(b, &raw); err != nil {

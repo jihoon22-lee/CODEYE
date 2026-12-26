@@ -421,7 +421,13 @@ func useShop(t *testing.T, set string) {
 	holds("second page")
 
 	// The browser ends: the next step says so and goes on with a new one.
-	sh(t, s, "pkill -9 -f '[u]ser-data-dir'; sleep 0.3")
+	gone := s.page.conn.gone
+	sh(t, s, "pkill -9 -f '[u]ser-data-dir'")
+	select {
+	case <-gone:
+	case <-time.After(cdpWait):
+		t.Fatal("the browser connection did not close")
+	}
 	r = do(BrowserAction{Action: "open", URL: "http://127.0.0.1:8000/"})
 	if !strings.Contains(r.Note, "started again") {
 		t.Errorf("%q", r.Note)
