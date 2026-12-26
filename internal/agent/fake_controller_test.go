@@ -45,8 +45,9 @@ type fakeController struct {
 	hangAttemptHB bool // never answer attempt heartbeats (lease watchdog test)
 	refuseReports int  // refuse this many confirmed reports with "conflict" (attempt still leased)
 	leaseFor      time.Duration
-	digests       []string // manifest digests fixed, in order
-	staleAttempts bool     // answer attempt heartbeats with 409
+	digests       []string        // manifest digests fixed, in order
+	staleAttempts bool            // answer attempt heartbeats with 409
+	completeGate  <-chan struct{} // hold a parsed completion before checking its lease
 	completeCh    chan nodeproto.CompleteRequest
 	reportCh      chan nodeproto.CleanupReport
 	eventCh       chan string
@@ -114,6 +115,8 @@ type fakeAttempt struct {
 	tasks     map[string]int64
 	runStatus string
 	complete  *nodeproto.CompleteRequest
+	// A completion received after expiry must never set complete.
+	expiredComplete *nodeproto.CompleteRequest
 	// cleanedUp: a cleanup report for the attempt was accepted.
 	cleanedUp bool
 }
@@ -547,10 +550,20 @@ func (f *fakeController) complete(w http.ResponseWriter, r *http.Request, id str
 		fail(w, 400, "INVALID")
 		return
 	}
+	if f.completeGate != nil {
+		select {
+		case <-f.completeGate:
+		case <-r.Context().Done():
+			return
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	a := f.attempts[id]
 	if !f.owned(a, req.WorkerID, req.LeaseEpoch) || f.staleAttempts {
+		if a != nil && !time.Now().Before(a.lease.ExpiresAt) {
+			a.expiredComplete = &req
+		}
 		fail(w, 409, nodeproto.CodeStaleAttempt)
 		return
 	}

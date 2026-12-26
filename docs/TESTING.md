@@ -169,7 +169,7 @@ python3 scripts/soak_native.py --cargo "$(rustup which cargo)" > soak.jsonl
 go test ./...
 ```
 
-- `go test -race -cover ./internal/agent`로 스냅샷 재사용과 사용 중인 캐시 보존을 확인한다(TC-585, TC-1947). 일반 시험의 에이전트는 모의 컨트롤러가 알린 실행 권한의 기한을 따른다. 만료 감시와 긴 작업의 갱신 시험에서는 양쪽에 같은 4초를 설정한다(TC-62, TC-1550). 배정 직후 기록이 늦어져 안전하게 작업할 시간이 부족한 경우도 별도로 확인한다(TC-1946).
+- `go test -race -cover ./internal/agent`로 스냅샷 재사용과 사용 중인 캐시 보존을 확인한다(TC-585, TC-1947). 일반 시험의 에이전트는 모의 컨트롤러가 알린 실행 권한의 기한을 따른다. 만료 감시와 긴 작업의 갱신 시험에서는 양쪽에 같은 4초를 설정한다(TC-62, TC-1550). [만료 감시](EXECUTION.md#lease-watchdog)는 서버가 정한 시각 전에 프로세스가 끝났는지와 실제 정리 결과가 서버에 도착했는지를 따로 확인한다. 배정 직후 기록이 늦어져 안전하게 작업할 시간이 부족한 경우도 별도로 확인한다(TC-1946).
 - `go test -cover ./internal/doctor ./internal/worker/executor`로 진단·실행기의 출력 검사도 커버리지를 켠 채 확인한다(TC-36, TC-56). 시험 바이너리를 다시 실행할 때는 보조 프로세스의 측정 자료를 시험용 임시 폴더에 따로 쓴다. 버전 문구와 표준 오류의 길이와 내용은 그대로 대조한다.
 - 단위 시험은 외부 서비스 없이 실행된다. PostgreSQL이 필요한 저장·HTTP 통합 시험은 `CODEYE_TEST_DATABASE_URL`이 없으면 건너뛰며(skip, 실행 안 함) 통과로 세지 않는다. 격리된 시험용 DB URL을 직접 주거나 아래 `scripts/test_postgres.py`를 쓴다.
 - Go toolchain은 시험 바이너리를 만든 것(`GOROOT/bin/go`)을 PATH 검색 없이 쓴다. `CODEYE_TEST_GO`로 바꿀 수 있다. `GOTOOLCHAIN=local`로 실행한다.
