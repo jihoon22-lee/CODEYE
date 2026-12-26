@@ -81,7 +81,7 @@ TC-01의 등록과 TC-04의 정상 소스 확보 경로를 읽기 전용 NFS에�
 | TC-71 | 0→2→0, 호환 능력 probe, 유휴 시간·상하 쿨다운·warm minimum | 정책대로 증감 | REQ-020,021 |
 | TC-72 | busy 3개에서 max 1로 축소 | 완료까지 drain·새 claim 차단 | REQ-020,021,022 |
 | TC-73 | 전역·프로젝트·pool·노드 자원 상한. 스냅샷과 권한이 서로 다른 노드, 해석 불가 요청으로 가득 찬 첫 페이지, 자원이 모자라는 노드와 여유 있는 노드(`TestCandidateFilterKeepsSourceAndSnapshotOnTheSameNode`, `TestClaimPagesPastIncompatibleQueueHead`, `TestDemandAvoidsExhaustedNode`) | 공정 배정과 대기 사유. 같은 노드가 조건을 모두 갖춰야 한다. 첫 페이지 뒤의 호환 요청을 배정하고, 포화된 노드에 추가 워커를 띄우지 않는다 | REQ-016,018,019,020 |
-| TC-74 | agent 강제 종료·재시작, controller 재시작 | 명령 중복 적용 방지 | REQ-021,022 |
+| TC-74 | agent 강제 종료·재시작, controller 재시작 | 같은 시점의 시작 명령 수와 유휴 워커를 대조한다. 에이전트 재시작 뒤 새 워커 하나가 준비된다. 상태 보고와 풀 조정을 거치고 컨트롤러를 재시작해도 워커가 바뀌거나 시작 명령이 늘지 않는다 | REQ-021,022 |
 | TC-75 | lease 만료 후 늦은 complete | 409, 정리 확인 후 예약 해제 | REQ-022,035 |
 | TC-440 | 분석기 슬롯 설정: 기본값(`GOMAXPROCS` ÷ 워커 수, 1~4, `GOMAXPROCS` 2·1에서 2·1, `TestAnalyzerSlotsDefaultAndBounds`), `--analyzer-slots` -1·65(`TestRunNodeDispatchAndUsage`), `agent.analyzer_slots` -1·65(`TestParseDefaultsAndStrictness`), 설정의 값이 에이전트 argv로 감(`TestInstanceAgentArgv`) | 범위 밖은 사용 오류·설정 오류다. 값을 적지 않으면 argv에 없고 에이전트가 정한다. 12 CPU·4 워커는 3, 1 워커는 4다 | REQ-018,020; NFR-009 |
 | TC-441 | 순차와 슬롯 실행의 동일성(`TestAnalyzerSlotsGiveTheSequentialReport`): 실제 워커에서 혼자 실행하는 task, 실패·시간 초과·미지원을 품은 공유 구간, 혼자 실행하는 task, 두 번째 구간을 슬롯 1과 4로 실행 | 보고서(식별자·시각·두 manifest의 digest 제외)가 바이트 단위로 같고 task 상태·사유가 같다. 슬롯 4에서 task가 실제로 겹치고 끝난 순서가 계획 순서와 다르며 실행 중 슬롯 합이 4를 넘지 않는다. 혼자 실행하는 task는 계획 위치에서 끝난다 | REQ-012,013,018; NFR-009 |

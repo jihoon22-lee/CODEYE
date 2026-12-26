@@ -221,23 +221,49 @@ def run(base, root, env):
         assert peer.wait(timeout=35) == 0
         children.remove(peer)
         cli("node", "revoke", "--id", scalar("SELECT id FROM nodes WHERE name='peer'"))
+
+        # 이전 워커가 idle이던 순간과 교체 명령이 생긴 순간을 섞지 않는다.
+        def warm_worker(starts):
+            row = scalar(f"""SELECT w.id, w.last_seen_at FROM workers w
+                JOIN node_commands c ON c.node_id=w.node_id AND c.worker_id=w.id
+                WHERE w.state='idle' AND c.kind='start_worker'
+                  AND (SELECT count(*) FROM node_commands WHERE kind='start_worker')={starts}
+                  AND (SELECT count(*) FROM workers WHERE state NOT IN ('stopped','failed'))=1""")
+            return row.split("|") if row else None
+
+        initial_starts = commands("start_worker") + 1
         cli("pool", "set", "--name", "default", "--min-workers", "1", "--max-workers", "2")
-        wait_for("warm 1", lambda: count("SELECT count(*) FROM workers WHERE state='idle'") == 1, children)
-        time.sleep(2)
-        before = commands("start_worker")
-        assert live_workers() == 1
+        previous, _ = wait_for("warm 1", lambda: warm_worker(initial_starts), children)
         agent.send_signal(signal.SIGKILL)
         agent.wait(timeout=10)
         children.remove(agent)
         agent_log2 = directory / "agent-restart.log"
         agent = spawn(agent_argv, node_env, agent_log2)
         children.append(agent)
-        wait_for("재시작 뒤 warm 1", lambda: count("SELECT count(*) FROM workers WHERE state='idle'") == 1
-                 and commands("start_worker") == before + 1, children, timeout=90)
-        time.sleep(3)
-        assert commands("start_worker") == before + 1, "재시작 뒤 중복 시작 명령"
-        assert live_workers() == 1
-        assert agent_log2.read_text().count('"code":"worker_ready"') == 1, "같은 명령으로 워커를 두 번 시작"
+
+        def replacement():
+            worker = warm_worker(initial_starts + 1)
+            return worker if worker and worker[0] != previous else None
+
+        current, _ = wait_for("재시작 뒤 새 워커 준비", replacement, children, timeout=90)
+
+        # 상태 보고를 한 번 더 받고 그 뒤 실제 pool 판단까지 거쳐야 중복 기동을 검사할 수 있다.
+        def check_stable_worker():
+            def observed():
+                worker = warm_worker(initial_starts + 1)
+                assert worker and worker[0] == current, "재시작 뒤 워커 교체 또는 중복 시작"
+                return worker[1]
+
+            last = observed()
+            wait_for("교체 워커의 다음 상태 보고", lambda: observed() != last, children)
+            epoch_sql = "SELECT epoch FROM pool_scaler_state s JOIN worker_pools p ON p.id=s.pool_id WHERE p.name='default'"
+            epoch = count(epoch_sql)
+            wait_for("상태 보고 뒤 조정", lambda: count(epoch_sql) > epoch, children)
+            observed()
+            assert agent_log2.read_text().count('"code":"worker_ready"') == 1, "같은 명령으로 워커를 두 번 시작"
+
+        check_stable_worker()
+
         # controller 재시작: 상태가 DB에 있으므로 새 시작 명령이 없다.
         controller.send_signal(signal.SIGINT)
         controller.wait(timeout=35)
@@ -245,8 +271,7 @@ def run(base, root, env):
         controller = spawn(serve_argv, env, directory / "controller2.log")
         children.append(controller)
         wait_for("controller 재시작", ready, children)
-        time.sleep(4)
-        assert commands("start_worker") == before + 1 and live_workers() == 1, "controller 재시작 뒤 중복 시작"
+        check_stable_worker()
         log("TC-74 agent/controller restart without duplicate starts: ok")
 
         # --- TC-75: lease 만료 뒤 늦은 complete는 409, 실제 정리 확인 뒤 failed -------------------------
