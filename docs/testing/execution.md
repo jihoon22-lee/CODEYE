@@ -20,7 +20,7 @@
 
 | TC | 검증 | 요구 |
 |---|---|---|
-| TC-40 | 빈 DB 적용·재적용·동시 migration, checksum/future/gap 거부, 실패 rollback | NFR-003 |
+| TC-40 | 빈 DB 적용·재적용·동시 migration, checksum/future/gap 거부, 실패 rollback. `TestSessionTimeouts`·`TestMigrationSessionTimeouts`로 실제 PostgreSQL의 일반 연결(문장 15초)과 migration 전용 연결(문장 5분), 공통 잠금 대기(5초)를 확인한다. `TestMigrationCancellationWaitsForCleanup`로 명령 취소 후 연결 정리가 끝나는지 본다. `TestStageEventIndexMigration`에서 쓰기 중인 표의 잠금을 기다리다 중단되면 인덱스와 이력 모두 원래대로다 | NFR-003 |
 | TC-41 | 프로젝트 ACL·권한 철회·immutable revision·원자적 생성 | REQ-002,003 |
 | TC-42 | 동시 멱등 enqueue·body 충돌·상태/event rollback·cursor 순서 | REQ-022; NFR-002,003 |
 | TC-43 | 동시 소유권 경쟁·node/epoch 불일치·만료 fencing·불확실 cleanup·명시적 재시도 | REQ-022,035 |
