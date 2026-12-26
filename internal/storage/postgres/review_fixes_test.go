@@ -47,9 +47,8 @@ func TestDeletionRestartRequiresReferenceViolation(t *testing.T) {
 	}
 }
 
-// TC-40: a migration may spend longer building an index, but must give
-// up on a busy table as quickly as an ordinary service connection.
-func TestMigrationSessionTimeouts(t *testing.T) {
+func testMigrationConnection(t *testing.T) *pgx.Conn {
+	t.Helper()
 	dsn := os.Getenv("CODEYE_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("isolated PostgreSQL URL not configured")
@@ -60,13 +59,35 @@ func TestMigrationSessionTimeouts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close(ctx)
+	t.Cleanup(func() { closeMigrationConnection(conn) })
+	return conn
+}
+
+// TC-40: a migration may spend longer building an index, but must give
+// up on a busy table as quickly as an ordinary service connection.
+func TestMigrationSessionTimeouts(t *testing.T) {
+	conn := testMigrationConnection(t)
 	var statement, lock string
-	if err := conn.QueryRow(ctx, "SELECT current_setting('statement_timeout'), current_setting('lock_timeout')").Scan(&statement, &lock); err != nil {
+	if err := conn.QueryRow(t.Context(), "SELECT current_setting('statement_timeout'), current_setting('lock_timeout')").Scan(&statement, &lock); err != nil {
 		t.Fatal(err)
 	}
 	if statement != "5min" || lock != "5s" {
 		t.Fatalf("migration statement timeout %q, lock timeout %q", statement, lock)
+	}
+}
+
+func TestMigrationCancellationWaitsForCleanup(t *testing.T) {
+	conn := testMigrationConnection(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
+	defer cancel()
+	if _, err := conn.Exec(ctx, "SELECT pg_sleep(30)"); err == nil || ctx.Err() != context.DeadlineExceeded {
+		t.Fatalf("expected a cancelled statement, got %v", err)
+	}
+	closeMigrationConnection(conn)
+	select {
+	case <-conn.PgConn().CleanupDone():
+	default:
+		t.Fatal("migration connection cleanup is still running")
 	}
 }
 

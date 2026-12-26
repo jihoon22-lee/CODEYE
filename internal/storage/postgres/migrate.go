@@ -38,13 +38,22 @@ func Migrate(ctx context.Context, dsn string) error {
 	if err != nil {
 		return err
 	}
-	defer func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		_ = conn.Close(cleanup)
-	}()
+	defer closeMigrationConnection(conn)
 	if err = migrations.Apply(ctx, conn); err != nil {
 		return domain.ErrMigration
 	}
 	return nil
+}
+
+// On cancellation pgx can mark the connection closed before its background
+// cancel request reaches PostgreSQL. Let that cleanup finish before the CLI
+// exits, within the same budget as a normal close.
+func closeMigrationConnection(conn *pgx.Conn) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_ = conn.Close(ctx)
+	select {
+	case <-conn.PgConn().CleanupDone():
+	case <-ctx.Done():
+	}
 }
