@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,29 @@ func TestDeletionRestartRequiresReferenceViolation(t *testing.T) {
 		if restart && got != err || !restart && got != nil {
 			t.Errorf("wrong deletion restart for SQLSTATE %s", code)
 		}
+	}
+}
+
+// TC-40: a migration may spend longer building an index, but must give
+// up on a busy table as quickly as an ordinary service connection.
+func TestMigrationSessionTimeouts(t *testing.T) {
+	dsn := os.Getenv("CODEYE_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("isolated PostgreSQL URL not configured")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	conn, err := connectForMigration(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	var statement, lock string
+	if err := conn.QueryRow(ctx, "SELECT current_setting('statement_timeout'), current_setting('lock_timeout')").Scan(&statement, &lock); err != nil {
+		t.Fatal(err)
+	}
+	if statement != "1min" || lock != "5s" {
+		t.Fatalf("migration statement timeout %q, lock timeout %q", statement, lock)
 	}
 }
 
