@@ -95,27 +95,53 @@ class SoakSession(Session):
 
     http_errors = 0
     _poll_until = None
+    _enqueue_until = None
+
+    def enqueue(self, project_id, *, deadline=None):
+        # Session.enqueue generates the key exactly once. Only its request
+        # may be replayed, and only within the time left for this run.
+        self._enqueue_until = deadline
+        try:
+            return super().enqueue(project_id)
+        finally:
+            self._enqueue_until = None
 
     def finished(self, run_id, timeout=240):
         # Only the status query is covered by the existing wait for this run.
         self._poll_until = time.monotonic() + timeout
         try:
             return super().finished(run_id, timeout)
+        except RuntimeError:
+            # A normal status poll can also expire between two requests.
+            # The generic smoke client includes the run ID in that error.
+            if time.monotonic() >= self._poll_until:
+                raise RuntimeError("시험 실행 상태 조회 시간 초과") from None
+            raise
         finally:
             self._poll_until = None
 
     def request(self, method, path, payload=None, headers=None, raw=False, timeout=10):
         # Repeat the same request, never enqueue again with a fresh key.
-        repeatable = method == "GET" or (method == "POST" and headers and headers.get("Idempotency-Key"))
+        keyed = method == "POST" and bool(headers and headers.get("Idempotency-Key"))
+        repeatable = method == "GET" or keyed
         deadline = self._poll_until if method == "GET" else None
+        if keyed:
+            deadline = self._enqueue_until
+        expired = "시험 실행 등록 확인 시간 초과" if keyed else "시험 실행 상태 조회 시간 초과"
         for attempt in count(1):
             limit = timeout
             if deadline is not None:
                 limit = min(timeout, deadline - time.monotonic())
                 if limit <= 0:
-                    raise RuntimeError("시험 실행 상태 조회 시간 초과")
+                    raise RuntimeError(expired)
             try:
-                return super().request(method, path, payload, headers, raw, limit)
+                result = super().request(method, path, payload, headers, raw, limit)
+                # A socket timeout only limits an individual read.
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise RuntimeError(expired)
+                if keyed and deadline is not None and attempt > 1:
+                    emit(kind="enqueue_recovered", attempt=attempt)
+                return result
             except HTTPError as exc:
                 if exc.code not in (502, 503, 504):
                     raise
@@ -137,7 +163,8 @@ def check_db(probe, number):
     sql = """SELECT count(*),
         count(*) FILTER (WHERE number <> 1 OR epoch <> 1),
         count(*) FILTER (WHERE status <> 'released' OR cleanup_state IS DISTINCT FROM 'confirmed'),
-        (SELECT count(*) FROM capacity_reservations WHERE released_at IS NULL)
+        (SELECT count(*) FROM capacity_reservations WHERE released_at IS NULL),
+        (SELECT count(*) FROM runs)
         FROM attempts"""
     # The startup probe has a very short connect timeout. A slow connection
     # here must not submit another analysis or erase earlier observations.
@@ -146,7 +173,7 @@ def check_db(probe, number):
         try:
             values = subprocess.check_output(["psql", "-XwAt", "-v", "ON_ERROR_STOP=1", "-c", sql],
                                              env=env, text=True, stderr=subprocess.PIPE, timeout=15)
-            fields = ("attempts", "retries", "unconfirmed", "reservations")
+            fields = ("attempts", "retries", "unconfirmed", "reservations", "registered")
             return dict(zip(fields, map(int, values.strip().split("|")), strict=True), probe_retries=attempt - 1)
         except subprocess.CalledProcessError as exc:
             if exc.returncode != 2:
@@ -161,7 +188,12 @@ def check_db(probe, number):
 
 
 def run_once(session, project):
-    view = session.finished(session.enqueue(project), timeout=600)
+    deadline = time.monotonic() + 600
+    run = session.enqueue(project, deadline=deadline)
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise RuntimeError("시험 실행 상태 조회 시간 초과")
+    view = session.finished(run, timeout=remaining)
     if view["status"] not in ("partial", "completed") or not view.get("report"):
         raise RuntimeError("보고서를 만들지 못했습니다. " + view["status"])
     report = session.request("GET", f"runs/{view['id']}/report?include_code=true", timeout=60)
@@ -193,7 +225,18 @@ def measure(session, project, binary, state, probe, opts):
     while time.monotonic() - start < opts.seconds:
         began = time.monotonic()
         prior_errors = session.http_errors
-        status, missing = run_once(session, project)
+        try:
+            status, missing = run_once(session, project)
+        except (RuntimeError, HTTPError, json.JSONDecodeError):
+            # Capture the private database's counts before stopping the
+            # service. An interrupted sample is never counted as complete.
+            number = len(rows) + 1
+            try:
+                observed = check_db(probe, number)
+            except (RuntimeError, OSError, subprocess.SubprocessError, ValueError):
+                observed = None
+            emit(kind="interrupted", number=number, http_errors=session.http_errors - prior_errors, database=observed)
+            raise
         http_errors = session.http_errors - prior_errors
         elapsed = time.monotonic() - began
         time.sleep(3)
@@ -202,7 +245,7 @@ def measure(session, project, binary, state, probe, opts):
         db = check_db(probe, len(rows) + 1)
         if rows and roles != rows[-1]["roles"]:
             restarts += 1
-        ok = (not missing and not http_errors and db["attempts"] == len(rows) + 1 and not any(
+        ok = (not missing and not http_errors and db["registered"] == db["attempts"] == len(rows) + 1 and not any(
             (extra, db["retries"], db["unconfirmed"], db["reservations"], restarts)))
         failures += int(not ok)
         row = dict(kind="sample", number=len(rows) + 1, seconds=round(time.monotonic() - start, 3),
@@ -259,6 +302,7 @@ def main():
                                       capture_output=True, timeout=300).stdout
 
             cli("migrate")
+            summary = None
             try:
                 cli("start", "--config", config)
                 session = SoakSession(state, "http://" + addr)
@@ -268,9 +312,13 @@ def main():
                 summary = measure(session, doc["id"], binary, state, probe, opts)
             finally:
                 stopped = json.loads(cli("stop", "--config", config, "--format", "json"))
-            if stopped["outcome"] != "stopped" or stopped["agent_cleanup"] != "confirmed":
-                raise RuntimeError("정상 종료와 에이전트 정리를 확인하지 못했습니다")
-            summary.update(source_unchanged=saved == contents(project), remaining=len(instances(binary)))
+                clean = stopped["outcome"] == "stopped" and stopped["agent_cleanup"] == "confirmed"
+                cleanup = dict(source_unchanged=saved == contents(project), remaining=len(instances(binary)))
+                if summary is None or not clean:
+                    emit(kind="interrupted_cleanup", confirmed=clean, **cleanup)
+                if not clean:
+                    raise RuntimeError("정상 종료와 에이전트 정리를 확인하지 못했습니다")
+            summary.update(cleanup)
     emit(**summary)
     if summary["failures"] or summary["remaining"] or not summary["source_unchanged"]:
         raise SystemExit("장시간 시험에서 이상을 확인했습니다")

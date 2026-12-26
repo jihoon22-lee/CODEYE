@@ -91,9 +91,9 @@ class TestNativeSoak(unittest.TestCase):
         probe = {"PGCONNECT_TIMEOUT": "1"}
         interrupted = subprocess.CalledProcessError(2, ["psql"])
         with patch("soak_native.subprocess.check_output", side_effect=[
-                interrupted, subprocess.TimeoutExpired("psql", 15), "8|1|0|1\n"]) as query, \
+                interrupted, subprocess.TimeoutExpired("psql", 15), "8|1|0|1|8\n"]) as query, \
                 patch("soak_native.time.sleep"), patch("soak_native.emit") as record:
-            self.assertEqual(check_db(probe, 8), dict(attempts=8, retries=1, unconfirmed=0, reservations=1, probe_retries=2))
+            self.assertEqual(check_db(probe, 8), dict(attempts=8, retries=1, unconfirmed=0, reservations=1, registered=8, probe_retries=2))
             self.assertEqual(record.call_count, 2)
             self.assertEqual(record.call_args_list[0].kwargs, dict(kind="db_probe_error", number=8, attempt=1, reason="connection"))
             self.assertEqual(record.call_args_list[1].kwargs["reason"], "timeout")
@@ -134,6 +134,97 @@ class TestNativeSoak(unittest.TestCase):
             with self.assertRaises(HTTPError):
                 session.enqueue("project")
             send.assert_called_once()
+
+    def test_registration_replays_until_confirmed_within_the_run_budget(self):
+        with patch("soak_native.Session.request", return_value={"csrf_token": "test"}):
+            session = SoakSession(Path("."), "http://localhost", link="#launch=example")
+        clock = Mock()
+        clock.monotonic.return_value = 50
+
+        def advance(seconds):
+            clock.monotonic.return_value += seconds
+
+        clock.sleep.side_effect = advance
+        lost = [TimeoutError, HTTPError("", 503, "unavailable", {}, None), ConnectionResetError]
+        view = {"id": "one", "status": "partial", "report": {"revision": 1}}
+        report = {"tasks": [], "executions": [], "coverage": {"test_status": "not_run"}}
+        with patch("soak_native.Session.request", side_effect=[*lost, {"id": "one"}, view, report]) as send, \
+                patch("soak_native.time", clock), patch("soak_native.emit") as record, \
+                patch.object(session, "finished", wraps=session.finished) as wait:
+            status, missing = run_once(session, "project")
+        self.assertEqual(status, "partial")
+        self.assertIn("test_cases", missing)
+        self.assertEqual(send.call_args_list[:4], [send.call_args_list[0]] * 4)
+        key = send.call_args_list[0].args[3]["Idempotency-Key"]
+        self.assertTrue(key)
+        self.assertEqual(send.call_args_list[4].args[:2], ("GET", "runs/one"))
+        wait.assert_called_once_with("one", timeout=594)
+        self.assertEqual(session.http_errors, 3)
+        self.assertEqual([c.kwargs["kind"] for c in record.call_args_list],
+                         ["http_error"] * 3 + ["enqueue_recovered"])
+        self.assertNotIn(key, str(record.call_args_list))
+        self.assertNotIn("one", str(record.call_args_list))
+
+    def test_registration_timeout_does_not_start_over(self):
+        with patch("soak_native.Session.request", return_value={"csrf_token": "test"}):
+            session = SoakSession(Path("."), "http://localhost", link="#launch=example")
+        clock = Mock()
+        clock.monotonic.return_value = 0
+
+        def advance(seconds):
+            clock.monotonic.return_value += seconds
+
+        clock.sleep.side_effect = advance
+        with patch("soak_native.Session.request", side_effect=TimeoutError) as send, \
+                patch("soak_native.time", clock), patch("soak_native.emit"):
+            with self.assertRaisesRegex(RuntimeError, "등록 확인 시간 초과"):
+                session.enqueue("project", deadline=9)
+            self.assertEqual(clock.monotonic(), 9)
+            self.assertEqual([c.args[-1] for c in send.call_args_list], [9, 8, 6, 3])
+            self.assertEqual(len({c.args[3]["Idempotency-Key"] for c in send.call_args_list}), 1)
+            self.assertEqual(session.http_errors, 4)
+            send.reset_mock()
+            with self.assertRaises(RuntimeError):
+                session.request("POST", "projects")
+            send.assert_called_once()
+
+    def test_late_success_and_expired_poll_do_not_leak_the_run_id(self):
+        with patch("soak_native.Session.request", return_value={"csrf_token": "test"}):
+            session = SoakSession(Path("."), "http://localhost", link="#launch=example")
+        with patch("soak_native.Session.request", return_value={"id": "private-run"}) as send,                 patch("soak_native.time.monotonic", side_effect=[0, 11]):
+            with self.assertRaisesRegex(RuntimeError, "^시험 실행 등록 확인 시간 초과$"):
+                session.enqueue("project", deadline=10)
+            send.assert_called_once()
+        with patch("soak_native.Session.finished", side_effect=RuntimeError("run private-run 종료 시간 초과")),                 patch("soak_native.time.monotonic", side_effect=[0, 11]):
+            with self.assertRaisesRegex(RuntimeError, "^시험 실행 상태 조회 시간 초과$"):
+                session.finished("private-run", timeout=10)
+
+    def test_interruption_preserves_the_last_counts_and_original_failure(self):
+        counts = dict(registered=1, attempts=0, retries=0, unconfirmed=0, reservations=0, probe_retries=0)
+        for probe, expected in ((counts, counts), (RuntimeError("probe failed"), None)):
+            session = Mock(http_errors=0)
+            session.enqueue.side_effect = RuntimeError("no receipt")
+            with patch("soak_native.check_db", side_effect=[probe]) as check, patch("soak_native.emit") as record:
+                with self.assertRaisesRegex(RuntimeError, "no receipt"):
+                    measure(session, "project", None, None, {}, Mock(seconds=60, interval=30))
+            session.enqueue.assert_called_once()
+            check.assert_called_once_with({}, 1)
+            record.assert_called_with(kind="interrupted", number=1, http_errors=0, database=expected)
+
+    def test_extra_registration_fails_even_with_one_clean_attempt(self):
+        clock = Mock()
+        clock.monotonic.return_value = 0
+
+        def advance(seconds):
+            clock.monotonic.return_value += seconds
+
+        clock.sleep.side_effect = advance
+        db = dict(attempts=1, retries=0, unconfirmed=0, reservations=0, registered=2, probe_retries=0)
+        with patch("soak_native.time", clock), patch("soak_native.run_once", return_value=("partial", [])), \
+                patch("soak_native.check_db", return_value=db), patch("soak_native.pressure", return_value={}), \
+                patch("soak_native.sample", return_value=({}, {}, {}, 0, {})), patch("soak_native.emit"):
+            summary = measure(Mock(http_errors=0), "project", None, None, {}, Mock(seconds=10, interval=10))
+        self.assertEqual((summary["samples"], summary["failures"]), (1, 1))
 
     def test_status_wait_recovers_without_restarting_or_extending_other_requests(self):
         with patch("soak_native.Session.request", return_value={"csrf_token": "test"}):
@@ -189,7 +280,7 @@ class TestNativeSoak(unittest.TestCase):
             client.http_errors += 1
             return "partial", []
 
-        db = dict(attempts=1, retries=0, unconfirmed=0, reservations=0, probe_retries=1)
+        db = dict(attempts=1, retries=0, unconfirmed=0, reservations=0, registered=1, probe_retries=1)
         clock = Mock()
         clock.monotonic.return_value = 0
 
