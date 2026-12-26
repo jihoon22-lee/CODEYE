@@ -49,9 +49,10 @@ const stageSelect = `SELECT x.id::text,x.status,x.snapshot_id IS NOT NULL,x.crea
 	cur.leased_at,cur.snapshot_at,cur.running_at,cur.running_seq,cur.finalizing_at,
 	(SELECT max(rp.created_at) FROM reports rp WHERE rp.run_id=x.id AND rp.lease_epoch=x.lease_epoch),
 	(SELECT a.completion_reason FROM attempts a WHERE a.run_id=x.id AND a.epoch=x.lease_epoch),
-	(SELECT f.payload->>'reason' FROM events f WHERE f.run_id=x.id AND f.sequence>COALESCE(bound.seq,0)
-		AND (f.type='run.failed' OR f.type='run.cancel_requested' AND f.payload->>'status'='cancelled')
-		ORDER BY f.sequence DESC LIMIT 1),
+	CASE WHEN x.status IN ('failed','cancelled') THEN
+		(SELECT f.payload->>'reason' FROM events f WHERE f.run_id=x.id AND f.sequence>COALESCE(bound.seq,0)
+			AND (f.type='run.failed' OR f.type='run.cancel_requested' AND f.payload->>'status'='cancelled')
+			ORDER BY f.sequence DESC LIMIT 1) END,
 	(SELECT j.reason FROM report_rejections j JOIN attempts a ON a.id=j.attempt_id WHERE a.run_id=x.id AND a.epoch=x.lease_epoch),
 	COALESCE((SELECT json_agg(json_build_object('id',t.id,'stage',t.stage,'status',t.status,'reason',t.reason,'started_at',t.started_at,'finished_at',t.finished_at,
 			'weight',t.weight,'created_sequence',t.created_sequence,

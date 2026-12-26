@@ -117,6 +117,20 @@ func TestMeasureTrace(t *testing.T) {
 	if c.queries > 7 {
 		t.Fatalf("active run as owner used %d commands", c.queries)
 	}
+	*c = countTrace{}
+	now = time.Now()
+	page, err := e.s.RunEvents(e.ctx, e.user, lease.Lease.RunID, 0, 100)
+	if err != nil || len(page.Events) == 0 || c.queries > 4 {
+		t.Fatalf("events: %v, %d events, %d commands", err, len(page.Events), c.queries)
+	}
+	show("events", now)
+	*c = countTrace{}
+	now = time.Now()
+	idle, err := e.s.RunEvents(e.ctx, e.user, lease.Lease.RunID, page.Head, 100)
+	if err != nil || len(idle.Events) != 0 || idle.Head != page.Head || c.queries > 3 {
+		t.Fatalf("idle: %v, %d events, %d commands", err, len(idle.Events), c.queries)
+	}
+	show("events-idle", now)
 	member := e.newUser()
 	if err := e.s.SetMember(e.ctx, e.user, e.project.ID, member, domain.RoleViewer); err != nil {
 		t.Fatal(err)

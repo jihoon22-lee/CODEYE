@@ -267,6 +267,7 @@
 | [A281](decisions/execution.md#소스와-실행) | CPU와 메모리를 기다리는 시간이 길어지면 새 배정을 줄인다 |
 | [A282](decisions/execution.md#소스와-실행) | Python 모듈 최상위와 tests 디렉터리의 unittest를 따로 확인한다 |
 | [A283](decisions/stages.md#분석-단계) | 이번에 재현한 문제는 인용한 명령의 결과를 확인한다 |
+| [A284](decisions/foundation.md#저장과-api) | 실행 상태·이력·이벤트를 읽고 공유 잠금을 풀 때 쓰기 확정을 기다리지 않는다 |
 
 ## 지운 기능의 결정
 
