@@ -193,7 +193,7 @@ npm --prefix web test        # vitest 단위 시험
 npm --prefix web run build   # tsc 검사와 정적 자산 빌드
 ```
 
-Playwright 종단 시험(`web/e2e/`)은 실제 서버가 필요하므로 단독으로 돌리지 않고 `scripts/test_postgres.py`의 smoke가 실행한다.
+Playwright 종단 시험(`web/e2e/`)은 `scripts/test_postgres.py`의 smoke가 실행한다. 예시 응답만 쓰는 화면 시험은 파일 안에서 시험을 나눠 `screens.spec.ts`는 세 묶음, `staged.spec.ts`는 두 묶음으로 돌린다. 묶음마다 워커는 최대 둘, 전체 제한시간은 90초다. 개별 시험 제한시간은 그대로이며 재시도하지 않는다. 어느 묶음이든 실패하면 전체 시험이 실패한다. 실제 서버와 데이터를 함께 쓰는 시험은 워커 하나로 실행한다.
 
 `--web`이 `screens.spec.ts`와 `staged.spec.ts`(서버 없이 빌드한 앱과 예시 API 응답으로 연다)·`control.spec.ts`·`password.spec.ts`, `--nodes`와 `--web`을 함께 주면 `report.spec.ts`·`finding-actions.spec.ts`·`trend.spec.ts`, `--instance`가 `start.spec.ts`·`up.spec.ts`, `--web-service`가 `service.spec.ts`를 실행한다. 빌드된 `web/dist`와 `npx playwright install chromium`(web 디렉터리에서)이 필요하다.
 

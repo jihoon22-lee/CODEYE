@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import yaml  # noqa: E402
 
+import browser_smoke  # noqa: E402
 import ci_coverage  # noqa: E402
 import test_postgres  # noqa: E402
 
@@ -168,6 +169,25 @@ class WorkflowCoverageTests(unittest.TestCase):
         flow["jobs"]["extra"] = copy.deepcopy(flow["jobs"]["linux-scheduler"])
         flow["jobs"]["extra"]["runs-on"] = "windows-2025"
         self.assertEqual(self.problems(flow), [])
+
+
+class BrowserShardTests(unittest.TestCase):
+    def test_every_stubbed_shard_runs_once_and_earlier_failures_count(self):
+        with mock.patch.object(browser_smoke.subprocess, "run") as run:
+            run.side_effect = [mock.Mock(returncode=code) for code in [1, 0, 0, 2, 0]]
+            with self.assertRaises(RuntimeError) as raised:
+                browser_smoke.stubbed_screens(ROOT, {})
+        self.assertIn("screens.spec.ts 1/3 (exit 1)", str(raised.exception))
+        self.assertIn("staged.spec.ts 1/2 (exit 2)", str(raised.exception))
+        groups = []
+        for call in run.call_args_list:
+            cmd = call.args[0]
+            self.assertIn("--fully-parallel", cmd)  # shard individual tests within one file
+            self.assertIn("--workers=2", cmd)
+            groups.append((cmd[cmd.index("--") + 1], next(arg for arg in cmd if arg.startswith("--shard="))))
+        self.assertCountEqual(groups, [(name, f"--shard={i}/{n}")
+                                       for name, n in [("screens.spec.ts", 3), ("staged.spec.ts", 2)]
+                                       for i in range(1, n + 1)])
 
 
 class GoShardTests(unittest.TestCase):

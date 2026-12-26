@@ -10,16 +10,26 @@ import time
 import urllib.request
 
 
+def stubbed_screens(root: Path, env: dict):
+    # Only these tests have independent pages and made-up API responses.
+    # Split by test within each file. Each batch keeps the normal suite
+    # timeout and at most two browsers, even on a host with many cores.
+    failed = []
+    for spec, count in (("screens.spec.ts", 3), ("staged.spec.ts", 2)):
+        for index in range(1, count + 1):
+            shard = f"{index}/{count}"
+            result = subprocess.run(["npm", "run", "test:e2e", "--", spec, "--fully-parallel",
+                                     "--workers=2", f"--shard={shard}"],
+                                    cwd=root / "web", env=env, timeout=120)
+            if result.returncode:
+                failed.append(f"{spec} {shard} (exit {result.returncode})")
+    if failed:
+        raise RuntimeError("브라우저 시험 실패 " + ", ".join(failed))
+
+
 def run(base: Path, root: Path, env: dict):
     binary = base / "codeye"
-    # The three main screens of the built web app at phone and desktop width, with made-up API
-    # answers: no sideways scrolling and every failure or limit marker in view (TC-1073).
-    subprocess.run(["npm", "run", "test:e2e", "--", "screens.spec.ts"],
-                   cwd=root / "web", env=env, check=True, timeout=120)
-    # The screens of a staged analysis, the same way: its report with problems, without and of the tools
-    # alone, its progress and its choice.
-    subprocess.run(["npm", "run", "test:e2e", "--", "staged.spec.ts"],
-                   cwd=root / "web", env=env, check=True, timeout=120)
+    stubbed_screens(root, env)
     # The saved HTML report opened from disk (TC-1087, TC-1088): the Go test writes the four exports
     # of examples/report.json, the browser checks width, markers and printing. No service is needed.
     exports = base / "exports"
