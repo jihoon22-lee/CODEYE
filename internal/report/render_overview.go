@@ -104,12 +104,12 @@ func (v secView) documentOverview() (assessment, representative int, counts []co
 
 func (v secView) selectDecision(assessment, representative int) projectDecision {
 	l, r := v.L, v.R
-	doc, review := r.Documents, r.CodeReview
+	doc, reviewed := r.Documents, aiFindings(r)
 
 	var action, pending *Finding
 	for i := range r.Findings {
 		f := &r.Findings[i]
-		if !slices.Contains(review.FindingIDs, f.ID) || hiddenDisposition[f.Disposition] || findingHeldBack(*f) || !hasProductFindingEvidence(*f) ||
+		if !reviewed[f.ID] || hiddenDisposition[f.Disposition] || findingHeldBack(*f) || !hasProductFindingEvidence(*f) ||
 			openingText(f.Title, "") == "" {
 			continue
 		}

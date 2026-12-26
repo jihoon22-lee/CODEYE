@@ -42,10 +42,7 @@ func (v secView) analysisSections() []secBlock {
 	if v.R.Analysis == nil {
 		return nil
 	}
-	p := analysisPage{v: v, l: v.L, a: v.R.Analysis, findings: map[string]Finding{}, commands: map[string]AnalysisCommand{}, items: map[string]string{}, promises: map[string]string{}, stages: map[string]string{}, statuses: map[string]string{}}
-	for _, f := range v.R.Findings {
-		p.findings[f.ID] = f
-	}
+	p := analysisPage{v: v, l: v.L, a: v.R.Analysis, findings: v.findings, commands: map[string]AnalysisCommand{}, items: map[string]string{}, promises: map[string]string{}, stages: map[string]string{}, statuses: map[string]string{}}
 	for _, c := range p.a.Commands {
 		p.commands[c.ID] = c
 	}

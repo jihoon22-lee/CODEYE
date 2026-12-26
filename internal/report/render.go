@@ -33,12 +33,16 @@ type view struct {
 	Processed     string
 	Message       map[string]string // observation id -> message or omission label
 	FindingTitle  map[string]string
+	// Read-only indexes for this projection only. Both layouts reuse the
+	// translated titles and the section tables' source records.
+	observations map[string]Observation
+	findings     map[string]Finding
 }
 
 type countRow struct{ Name, Label, Value string }
 
 func newView(r Report, digest string, l Locale) view {
-	v := view{R: r, L: l, Digest: digest, DigestShort: short(digest), ManifestShort: short(r.Inputs.ManifestSHA256), Message: map[string]string{}}
+	v := view{R: r, L: l, Digest: digest, DigestShort: short(digest), ManifestShort: short(r.Inputs.ManifestSHA256), Message: make(map[string]string, len(r.Observations))}
 	switch r.Status {
 	case StatusPartial:
 		v.Banner = l.Label("banner_partial")
@@ -86,8 +90,15 @@ func newView(r Report, digest string, l Locale) view {
 			v.Message[o.ID] = "[" + l.Label("metric_marker") + ": " + m.Name + " " + strconv.Itoa(m.Value) + " >= " + strconv.Itoa(m.Threshold) + " " + m.Unit + "] " + v.Message[o.ID]
 		}
 	}
+	if r.hasSections() {
+		v.observations = observations
+		v.findings = make(map[string]Finding, len(r.Findings))
+	}
 	v.FindingTitle = make(map[string]string, len(r.Findings))
 	for _, f := range r.Findings {
+		if v.findings != nil {
+			v.findings[f.ID] = f
+		}
 		if len(f.ObservationIDs) > 0 {
 			v.FindingTitle[f.ID] = diagnosticFindingTitle(l, f, observations[f.ObservationIDs[0]])
 		} else {

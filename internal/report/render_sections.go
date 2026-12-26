@@ -24,6 +24,7 @@ type secView struct {
 	view
 	taskGaps       map[[2]string]bool
 	testEvidence   map[string][]testLine
+	rechecks       recheckOwners
 	Sections       []secBlock
 	Appendix       []secPart
 	OverviewDetail []secPart
@@ -621,34 +622,38 @@ func listPart(heading string, items []secItem, empty string) secPart {
 	return secPart{Heading: heading, List: items, Empty: empty}
 }
 
+// sectionFindings follows report order, even if a section lists its IDs
+// in another order. Each occurrence in the section needs a separate row.
+func (v view) sectionFindings(ids []string) []Finding {
+	out := make([]Finding, 0, min(len(v.R.Findings), len(ids)))
+	if len(ids) == 0 {
+		return out
+	}
+	counts := make(map[string]int, len(ids))
+	for _, id := range ids {
+		counts[id]++
+	}
+	for i := range v.R.Findings {
+		id := v.R.Findings[i].ID
+		for range counts[id] {
+			f := v.R.Findings[i]
+			f.Title = v.FindingTitle[id]
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 func newSecView(r Report, digest string, l Locale) secView {
 	v := secView{view: newView(r, digest, l), testEvidence: testLines(r.Executions)}
+	v.rechecks = indexRecheckOwners(r)
 	v.taskGaps = map[[2]string]bool{}
 	for _, g := range r.Gaps {
 		if g.Subject != nil {
 			v.taskGaps[[2]string{*g.Subject, optText(g.Detail, "")}] = true
 		}
 	}
-	findings := map[string]Finding{}
-	for _, f := range r.Findings {
-		findings[f.ID] = f
-	}
-	pick := func(ids []string) []Finding {
-		out := []Finding{}
-		for _, f := range r.Findings {
-			for _, id := range ids {
-				if f.ID == id {
-					f.Title = v.FindingTitle[f.ID]
-					out = append(out, f)
-				}
-			}
-		}
-		return out
-	}
-	obs := map[string]Observation{}
-	for _, o := range r.Observations {
-		obs[o.ID] = o
-	}
+	obs, findings := v.observations, v.findings
 	title := func(k string) string { return lab(l, "section", v.labelKey("section.", k)) }
 	states := map[string]string{}
 	for _, s := range r.Overview.Sections {
@@ -889,7 +894,7 @@ func newSecView(r Report, digest string, l Locale) secView {
 		}
 		st.Parts = append(st.Parts, records)
 	}
-	static := pick(StaticFindingIDs(r))
+	static := v.sectionFindings(StaticFindingIDs(r))
 	st.Parts = append(st.Parts, secPart{Heading: l.Label("inspection.all_analyzer_findings"), Findings: static, States: findingStates(l, r, static), Empty: noneText(l, "static.no_findings", StaticCoverage(r))})
 	v.Sections = append(v.Sections, st)
 
@@ -1039,7 +1044,7 @@ func newSecView(r Report, digest string, l Locale) secView {
 	if r.Analysis != nil {
 		cb.Parts, cb.State = nil, ""
 	}
-	reviewed := pick(c.FindingIDs)
+	reviewed := v.sectionFindings(c.FindingIDs)
 	found := secPart{Heading: l.Label("review.findings"), Findings: reviewed, States: findingStates(l, r, reviewed), Notes: problemNotesOf(l, r, reviewed), Empty: aiNoneText(l, "review.no_findings", r.Coverage.AIReview.Status)}
 	if c.MergedFindings > 0 {
 		found.Paras = []string{tf(l, "review.merged_count", c.MergedFindings)}
