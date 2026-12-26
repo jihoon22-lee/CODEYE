@@ -175,9 +175,7 @@ func ensureSchema(ctx context.Context, store *postgres.Store, cfg *instance.Conf
 		}
 		fmt.Fprintf(out, "saved the database before migrating: %s\n", dump)
 	}
-	mctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
-	if err := postgres.Migrate(mctx, url); err != nil {
+	if err := postgres.Migrate(ctx, url); err != nil {
 		return fmt.Errorf("migration failed: %w", err)
 	}
 	if st.Applied == 0 {

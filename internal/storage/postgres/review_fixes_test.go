@@ -65,7 +65,7 @@ func TestMigrationSessionTimeouts(t *testing.T) {
 	if err := conn.QueryRow(ctx, "SELECT current_setting('statement_timeout'), current_setting('lock_timeout')").Scan(&statement, &lock); err != nil {
 		t.Fatal(err)
 	}
-	if statement != "1min" || lock != "5s" {
+	if statement != "5min" || lock != "5s" {
 		t.Fatalf("migration statement timeout %q, lock timeout %q", statement, lock)
 	}
 }

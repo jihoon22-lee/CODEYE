@@ -2,12 +2,17 @@ package postgres
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/migrations"
 )
+
+// Both manual migration and managed startup share one deadline. A shorter
+// caller deadline still takes precedence.
+const migrationTimeout = 5 * time.Minute
 
 // Index creation scans existing rows and may outlast the service's
 // per-statement limit. Use a dedicated connection, keeping the same lock
@@ -17,7 +22,7 @@ func connectForMigration(ctx context.Context, dsn string) (*pgx.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "1min"
+	cfg.ConnConfig.RuntimeParams["statement_timeout"] = strconv.FormatInt(migrationTimeout.Milliseconds(), 10)
 	conn, err := pgx.ConnectConfig(ctx, cfg.ConnConfig)
 	if err != nil {
 		return nil, classify(err)
@@ -27,6 +32,8 @@ func connectForMigration(ctx context.Context, dsn string) (*pgx.Conn, error) {
 
 // Migrate is an explicit operator action; Open and doctor never invoke it.
 func Migrate(ctx context.Context, dsn string) error {
+	ctx, cancel := context.WithTimeout(ctx, migrationTimeout)
+	defer cancel()
 	conn, err := connectForMigration(ctx, dsn)
 	if err != nil {
 		return err

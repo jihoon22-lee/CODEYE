@@ -72,9 +72,7 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "invalid migrate options")
 			return 2
 		}
-		migrationCtx, cancel := context.WithTimeout(ctx, time.Minute)
-		defer cancel()
-		if err := postgres.Migrate(migrationCtx, os.Getenv("CODEYE_DATABASE_URL")); err != nil {
+		if err := postgres.Migrate(ctx, os.Getenv("CODEYE_DATABASE_URL")); err != nil {
 			fmt.Fprintln(stderr, "migration failed:", err)
 			return 1
 		}
