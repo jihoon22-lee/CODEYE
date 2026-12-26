@@ -65,6 +65,8 @@ func TestPressurePacesClaimsButNotRenewals(t *testing.T) {
 		{"busy", oneAttempt, true, false, 0},
 		{"idle", oneAttempt, false, false, 1},
 		{"receipt", oneAttempt, true, true, 1},
+		{"unanswered", oneAttempt, false, true, 1},
+		{"paced unanswered", paceClaims, false, true, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			start := make(chan string, 4)
@@ -171,5 +173,48 @@ func TestPressurePacesClaimsButNotRenewals(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TC-1947: the previous claim crossed the heartbeat. The worker was idle
+// when sampled but owns the only available slot by the time the reply arrives.
+func TestPressureCountsWorkStartedDuringHeartbeat(t *testing.T) {
+	dir := t.TempDir()
+	journal, err := OpenJournal(filepath.Join(dir, "journal.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer journal.Close()
+	worker := &workerProc{id: domain.NewID(), state: nodeproto.WorkerIdle, claimInFlight: true}
+	ag := &Agent{
+		cfg: Config{StateDir: dir, Log: io.Discard}, ctx: t.Context(), journal: journal,
+		workers: map[string]*workerProc{worker.id: worker}, claiming: 1,
+		readPressure: func() admissionPressure { return oneAttempt },
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var hb nodeproto.NodeHeartbeatRequest
+		if err := json.NewDecoder(r.Body).Decode(&hb); err != nil || len(hb.ObservedWorkers) != 1 ||
+			hb.ObservedWorkers[0].State != nodeproto.WorkerIdle || hb.Capacity.CPUCores != 1 {
+			t.Error("expected one idle worker and a one-core budget")
+		}
+		ag.mu.Lock()
+		ag.claiming--
+		worker.claimInFlight = false
+		worker.state = nodeproto.WorkerBusy
+		worker.att = &activeAttempt{lease: nodeproto.Lease{AttemptID: domain.NewID(), WorkerID: worker.id}}
+		ag.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(nodeproto.NodeHeartbeatResponse{})
+	}))
+	defer server.Close()
+	ag.client, err = NewClient(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ag.client.nodeID = domain.NewID()
+	if err := ag.heartbeat(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if ag.freshClaims != 0 {
+		t.Fatalf("new claims allowed after the slot filled: %d", ag.freshClaims)
 	}
 }
