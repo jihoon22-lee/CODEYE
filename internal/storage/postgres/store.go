@@ -153,8 +153,29 @@ func classify(err error) error {
 	}
 	return domain.ErrUnavailable
 }
-func transaction[T any](ctx context.Context, s *Store, fn func(pgx.Tx) (T, error)) (out T, err error) {
-	tx, err := s.pool.Begin(ctx)
+
+func transaction[T any](ctx context.Context, s *Store, fn func(pgx.Tx) (T, error)) (T, error) {
+	return inTransaction(ctx, s, pgx.TxOptions{}, pgx.Tx.Commit, fn)
+}
+
+// lockedProjectRead is only for SELECTs holding the project FOR SHARE.
+// Keep the lock through the last read and get a fresh role after waiting.
+// End with ROLLBACK to release row locks without waiting for a durable
+// commit of the lock record. Never use this for writes, including audit.
+func lockedProjectRead[T any](ctx context.Context, s *Store, fn func(pgx.Tx) (T, error)) (T, error) {
+	return inTransaction(ctx, s, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, finishProjectRead, fn)
+}
+
+func finishProjectRead(tx pgx.Tx, ctx context.Context) error {
+	// Unlike COMMIT, ROLLBACK also succeeds on an aborted transaction.
+	if tx.Conn().PgConn().TxStatus() == 'E' {
+		return domain.ErrUnavailable
+	}
+	return tx.Rollback(ctx)
+}
+
+func inTransaction[T any](ctx context.Context, s *Store, options pgx.TxOptions, finish func(pgx.Tx, context.Context) error, fn func(pgx.Tx) (T, error)) (out T, err error) {
+	tx, err := s.pool.BeginTx(ctx, options)
 	if err != nil {
 		return out, classify(err)
 	}
@@ -167,7 +188,7 @@ func transaction[T any](ctx context.Context, s *Store, fn func(pgx.Tx) (T, error
 	if err != nil {
 		return out, classify(err)
 	}
-	if err = tx.Commit(ctx); err != nil {
+	if err = finish(tx, ctx); err != nil {
 		var zero T
 		return zero, classify(err)
 	}

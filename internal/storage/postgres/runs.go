@@ -60,20 +60,26 @@ func authorizeRun(ctx context.Context, tx pgx.Tx, actor, id string, run bool) (R
 // authorizeRunRead is authorizeRun for pure reads: the project is locked FOR SHARE
 // and the run row is not locked.
 func authorizeRunRead(ctx context.Context, tx pgx.Tx, actor, id string) (Run, error) {
-	if err := authorizeRunProjectRead(ctx, tx, actor, id); err != nil {
+	if _, err := authorizeRunProjectRead(ctx, tx, actor, id); err != nil {
 		return Run{}, err
 	}
 	return readRun(tx.QueryRow(ctx, "SELECT "+runColumns+" FROM runs WHERE id=$1", id))
 }
 
-func authorizeRunProjectRead(ctx context.Context, tx pgx.Tx, actor, id string) error {
+// The event head bounds an SSE page. The role is checked in a separate
+// statement after the project lock, even if the lock had to wait.
+func authorizeRunProjectRead(ctx context.Context, tx pgx.Tx, actor, id string) (int64, error) {
 	var project, owner string
-	err := tx.QueryRow(ctx, `SELECT p.id::text,p.owner_id::text FROM projects p
-		JOIN runs r ON r.project_id=p.id WHERE r.id=$1 AND p.deleted_at IS NULL FOR SHARE OF p`, id).Scan(&project, &owner)
+	var head int64
+	err := tx.QueryRow(ctx, `SELECT p.id::text,p.owner_id::text,r.event_sequence FROM projects p
+		JOIN runs r ON r.project_id=p.id WHERE r.id=$1 AND p.deleted_at IS NULL FOR SHARE OF p`, id).Scan(&project, &owner, &head)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	return checkProjectRole(ctx, tx, actor, project, owner, false, false)
+	if err := checkProjectRole(ctx, tx, actor, project, owner, false, false); err != nil {
+		return 0, err
+	}
+	return head, nil
 }
 
 // runProject is safe to read unlocked because runs.project_id is immutable.
@@ -388,17 +394,23 @@ func (s *Store) RunEvents(ctx context.Context, actor, id string, after int64, li
 	if !validIDs(actor, id) || after < 0 || limit < 1 || limit > 1000 {
 		return EventPage{}, domain.ErrInvalid
 	}
-	return transaction(ctx, s, func(tx pgx.Tx) (EventPage, error) {
-		r, err := authorizeRunRead(ctx, tx, actor, id)
+	return lockedProjectRead(ctx, s, func(tx pgx.Tx) (EventPage, error) {
+		head, err := authorizeRunProjectRead(ctx, tx, actor, id)
 		if err != nil {
 			return EventPage{}, err
 		}
-		rows, err := tx.Query(ctx, "SELECT sequence,entity_version,type,payload,created_at FROM events WHERE run_id=$1 AND sequence>$2 ORDER BY sequence LIMIT $3", id, after, limit)
+		out := EventPage{Head: head, Events: []Event{}}
+		if after >= head {
+			return out, nil
+		}
+		// A writer may append between the two statements. Deliver those
+		// rows on the next poll, never beyond this page's advertised head.
+		rows, err := tx.Query(ctx, `SELECT sequence,entity_version,type,payload,created_at FROM events
+			WHERE run_id=$1 AND sequence>$2 AND sequence<=$3 ORDER BY sequence LIMIT $4`, id, after, head, limit)
 		if err != nil {
 			return EventPage{}, err
 		}
 		defer rows.Close()
-		out := EventPage{Head: r.EventSequence, Events: []Event{}}
 		for rows.Next() {
 			var e Event
 			if err := rows.Scan(&e.Sequence, &e.EntityVersion, &e.Type, &e.Payload, &e.CreatedAt); err != nil {

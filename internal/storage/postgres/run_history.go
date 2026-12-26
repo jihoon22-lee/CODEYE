@@ -93,7 +93,7 @@ func (s *Store) ListProjectRuns(ctx context.Context, actor, project, cursor stri
 		}
 		afterTime, afterID = &c.CreatedAt, &c.ID
 	}
-	return transaction(ctx, s, func(tx pgx.Tx) (RunHistoryPage, error) {
+	return lockedProjectRead(ctx, s, func(tx pgx.Tx) (RunHistoryPage, error) {
 		if err := requireProject(ctx, tx, actor, project, false, false); err != nil {
 			return RunHistoryPage{}, err
 		}

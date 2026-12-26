@@ -389,6 +389,7 @@ codeye doctor [--format text|json] [--work-dir DIR] [--timeout 5s] [--config PAT
 
 ### 설정 파일의 규칙
 
+- PostgreSQL의 `pg_stat_database.xact_rollback`에는 성공한 실행 상태·실행 이력·이벤트 페이지 조회도 들어간다. 세 조회는 [프로젝트 공유 잠금을 해제](decisions/foundation.md#저장과-api)할 때 `ROLLBACK`을 쓴다. 롤백 증가를 조사할 때는 해당 API 요청과 SSE 연결 수, HTTP 오류 수, DB 오류 로그를 함께 본다. DB 전역의 동기 커밋 설정은 그대로 둔다.
 - [DB 연결 풀](decisions/foundation.md#저장과-api)은 풀마다 필요할 때 최대 12개까지 연다. 외부 DB를 여러 서비스가 쓰면 동시에 띄울 프로세스와 운영 명령의 연결 여유를 함께 잡는다.
 - 설정에는 DB URL이나 토큰을 쓰지 않는다. external 모드의 DB 연결은 실행할 때의 환경변수 `CODEYE_DATABASE_URL`만 쓰고, `codeye` 프로세스 환경에 `PG*` 변수가 있으면 DB 열기를 거부한다(fail closed). 관리형 모드의 비밀번호는 상태 디렉터리의 `postgres/password`에만 있다.
 - 설정 파일을 읽거나 해석하지 못한 오류는 파일 경로를 말하고, 문법 오류면 줄·열도 말한다. 기본 경로, `--config`, 복원본 중 어느 파일인지 알아야 하기 때문이다.

@@ -557,15 +557,18 @@ func TestProjectRoleAfterQueuedLockWait(t *testing.T) {
 	if _, err = tx.Exec(e.ctx, "DELETE FROM project_members WHERE project_id=$1 AND user_id=$2", project, actor); err != nil {
 		t.Fatal(err)
 	}
-	results := make(chan error, 2)
+	const waiting = 4
+	results := make(chan error, waiting)
 	go func() {
 		_, err := e.s.Enqueue(e.ctx, actor, project, "after", json.RawMessage(fullRun))
 		results <- err
 	}()
 	go func() { _, err := e.s.GetRunView(e.ctx, actor, r.ID); results <- err }()
-	// Both statements must already be waiting for this specific transaction.
+	go func() { _, err := e.s.RunEvents(e.ctx, actor, r.ID, 0, 10); results <- err }()
+	go func() { _, err := e.s.ListProjectRuns(e.ctx, actor, project, "", 50); results <- err }()
+	// Each statement must already be waiting for this specific transaction.
 	end := time.Now().Add(4 * time.Second)
-	for e.count("SELECT count(*) FROM pg_stat_activity WHERE $1::int=ANY(pg_blocking_pids(pid))", int32(tx.Conn().PgConn().PID())) < 2 {
+	for e.count("SELECT count(*) FROM pg_stat_activity WHERE $1::int=ANY(pg_blocking_pids(pid))", int32(tx.Conn().PgConn().PID())) < waiting {
 		if time.Now().After(end) {
 			t.Fatal("read and enqueue did not wait on membership change")
 		}
@@ -574,7 +577,7 @@ func TestProjectRoleAfterQueuedLockWait(t *testing.T) {
 	if err = tx.Commit(e.ctx); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
+	for range waiting {
 		expect(t, <-results, domain.ErrNotFound)
 	}
 	if _, err := e.s.ReplayRun(e.ctx, actor, project, "before", json.RawMessage(fullRun)); !errors.Is(err, domain.ErrNotFound) {
@@ -583,4 +586,107 @@ func TestProjectRoleAfterQueuedLockWait(t *testing.T) {
 	if e.count("SELECT count(*) FROM runs WHERE project_id=$1", project) != 1 {
 		t.Fatal("removed member enqueued a run")
 	}
+}
+
+// Simulate an unreported SQL error, then an error ending the transaction.
+// In both cases the caller must not receive a successful read.
+func TestLockedReadRequiresSuccessfulEnd(t *testing.T) {
+	s := testStore(t)
+	ctx, owner, _, r := seed(t, s)
+	for _, abort := range []bool{true, false} {
+		readCtx, cancel := context.WithCancel(ctx)
+		got, err := lockedProjectRead(readCtx, s, func(tx pgx.Tx) (int64, error) {
+			head, err := authorizeRunProjectRead(readCtx, tx, owner, r.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if abort {
+				if _, err := tx.Exec(readCtx, "SELECT 1/0"); err == nil {
+					t.Fatal("expected aborted transaction")
+				}
+			} else {
+				cancel()
+			}
+			return head, nil
+		})
+		cancel()
+		want := error(domain.ErrUnavailable)
+		if !abort {
+			want = context.Canceled
+		}
+		if got != 0 || !errors.Is(err, want) {
+			t.Fatalf("aborted=%v: head %d, err %v", abort, got, err)
+		}
+		if page, err := s.RunEvents(ctx, owner, r.ID, 0, 1); err != nil || page.Head != 1 {
+			t.Fatalf("read after cleanup: %+v %v", page, err)
+		}
+	}
+}
+
+type eventReadTrace struct {
+	beforeEvents func()
+	statements   []string
+}
+
+func (c *eventReadTrace) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
+	c.statements = append(c.statements, strings.Fields(d.SQL)[0])
+	if c.beforeEvents != nil && strings.Contains(d.SQL, "FROM events") {
+		c.beforeEvents()
+		c.beforeEvents = nil
+	}
+	return ctx
+}
+
+func (*eventReadTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// Append a real event after authorization but before the page SELECT.
+func TestEventPageStopsAtAuthorizedHead(t *testing.T) {
+	e := newStageEnv(t)
+	n := e.enroll("node", e.root.ID)
+	e.idle(n)
+	e.enqueue("events", fullRun)
+	o, id := e.startRun(n, n.workers[0])
+	ctx, owner := e.ctx, e.user
+	r, err := e.s.GetRun(ctx, owner, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := r.EventSequence
+	trace := &eventReadTrace{beforeEvents: func() {
+		e.plan(n, o, false, taskDecl{"review", string(domain.StageCodeReview)})
+	}}
+	cfg := e.s.pool.Config()
+	cfg.ConnConfig.Tracer = trace
+	p, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	reader := &Store{pool: p}
+	check := func(err error, commands string) {
+		t.Helper()
+		if got := strings.ToLower(strings.Join(trace.statements, " ")); err != nil || got != commands {
+			t.Fatalf("commands %q, err %v, want %q", got, err, commands)
+		}
+		trace.statements = nil
+	}
+	page, err := reader.RunEvents(ctx, owner, id, head-1, 10)
+	check(err, "begin select select rollback")
+	if trace.beforeEvents != nil || page.Head != head || len(page.Events) != 1 || page.Events[0].Sequence != head {
+		t.Fatalf("first page %+v", page)
+	}
+	page, err = reader.RunEvents(ctx, owner, id, head, 10)
+	check(err, "begin select select rollback")
+	if page.Head != head+1 || len(page.Events) != 1 || page.Events[0].Sequence != head+1 {
+		t.Fatalf("next page %+v", page)
+	}
+	page, err = reader.RunEvents(ctx, owner, id, head+1, 10)
+	check(err, "begin select rollback")
+	if page.Head != head+1 || page.Events == nil || len(page.Events) != 0 {
+		t.Fatalf("caught up %+v", page)
+	}
+	_, err = reader.GetRunView(ctx, owner, id)
+	check(err, "begin select select rollback")
+	_, err = reader.ListProjectRuns(ctx, owner, e.project.ID, "", 50)
+	check(err, "begin select select rollback")
 }

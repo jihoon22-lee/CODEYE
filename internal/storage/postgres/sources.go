@@ -705,8 +705,8 @@ func (s *Store) GetRunView(ctx context.Context, actor, id string) (RunView, erro
 	if !validIDs(actor, id) {
 		return RunView{}, domain.ErrInvalid
 	}
-	return transaction(ctx, s, func(tx pgx.Tx) (RunView, error) {
-		if err := authorizeRunProjectRead(ctx, tx, actor, id); err != nil {
+	return lockedProjectRead(ctx, s, func(tx pgx.Tx) (RunView, error) {
+		if _, err := authorizeRunProjectRead(ctx, tx, actor, id); err != nil {
 			return RunView{}, err
 		}
 		return buildRunView(ctx, tx, id)
@@ -732,7 +732,7 @@ var runViewSQL = stageSelect + `,
 	LEFT JOIN LATERAL (SELECT source_credential,source_credential_host FROM attempts
 		WHERE run_id=x.id AND source_credential IS NOT NULL ORDER BY number DESC LIMIT 1) cred ON true
 	LEFT JOIN LATERAL (SELECT payload->>'source_credential' AS kind,payload->>'source_credential_host' AS host FROM events
-		WHERE cred.source_credential IS NULL AND run_id=x.id AND type='run.failed' AND payload ? 'source_credential'
+		WHERE x.status='failed' AND cred.source_credential IS NULL AND run_id=x.id AND type='run.failed' AND payload ? 'source_credential'
 		ORDER BY sequence DESC LIMIT 1) fallback ON true
 	WHERE x.id=$1`
 
