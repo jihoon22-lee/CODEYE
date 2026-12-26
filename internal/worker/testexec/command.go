@@ -86,17 +86,19 @@ func (h *Handler) commandWith(goTool *govet.Handler, job analysis.Job, p testPla
 			}
 		}
 		return executor.Spec{Executable: h.tools.Node, Args: args, Env: env, Redact: []string{h.tools.Npm}}, ""
-	case key == "python":
+	case key == "python" || key == pythonRootSuite:
 		if h.tools.Python == "" {
 			return executor.Spec{}, toolUnavailable
 		}
 		env := nativeEnv(joinPath([]string{filepath.Dir(h.tools.Python)}, toolPath))
 		env["PYTHONNOUSERSITE"], env["PYTHONDONTWRITEBYTECODE"], env["PYTHONIOENCODING"] = "1", "1", "utf-8"
-		if site := python.PreparedSite(job, h.tools.DependencyCacheRoot, p.spec.Key, pythonKey, p.dir); site != "" {
+		if site := python.PreparedSite(job, h.tools.DependencyCacheRoot, p.spec.Key, "test."+key, p.dir); site != "" {
 			env["PYTHONPATH"] = site
 		}
 		var args []string
-		if p.runner == "pytest" {
+		if key == pythonRootSuite {
+			args = append([]string{"-B", "-m", "unittest", "--verbose"}, p.args...)
+		} else if p.runner == "pytest" {
 			args = append([]string{"-B", "-m", "pytest", "-o", "junit_family=xunit1",
 				"--junitxml=" + filepath.Join(scratch, "framework-report")}, p.args...)
 		} else {

@@ -189,7 +189,9 @@ func (v secView) TestRunPart() secPart {
 		if summary := execution.TestCases; summary != nil {
 			counts := summary.Counts
 			details = append(details, tf(l, "tests.case_counts", counts.Passed, counts.Failed, counts.Skipped))
-			suite = summary.Runner
+			if kind != "python-root" {
+				suite = summary.Runner
+			}
 		}
 		var counts *resultdoc.Counts
 		if execution.TestCases != nil && (status != TestNotRun ||

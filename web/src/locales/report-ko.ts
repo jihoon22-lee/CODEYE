@@ -79,7 +79,8 @@ export const reportKo = {
       not_run: '미확인', no_tests: '실행할 항목 없음',
     } as Record<string, string>,
     suites: { go: 'Go 테스트', 'javascript-unit': 'JavaScript 단위 테스트', 'javascript-module': 'JavaScript 모듈 테스트',
-      'javascript-e2e': 'JavaScript 브라우저 테스트', python: 'Python unittest', rust: 'Rust Cargo 테스트', unavailable: '테스트 탐색' } as Record<string, string>,
+      'javascript-e2e': 'JavaScript 브라우저 테스트', python: 'Python unittest', 'python-root': 'unittest · 모듈 최상위',
+      rust: 'Rust Cargo 테스트', unavailable: '테스트 탐색' } as Record<string, string>,
   },
   documentationGaps: {
     heading: '검색한 안내 문서에서 찾지 못한 CLI 기능', note: '코드에 공개 선언된 이름을 아래 문서의 전체 본문에서 검색했습니다.',

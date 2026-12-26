@@ -86,6 +86,11 @@ func (h *Handler) Plan(ctx context.Context, job analysis.Job) ([]analysis.TaskSp
 	return base, nil
 }
 
+func testKind(key string) string {
+	kind, _, _ := strings.Cut(strings.TrimPrefix(key, "test."), ".")
+	return kind
+}
+
 func (h *Handler) Run(ctx context.Context, job analysis.Job, spec analysis.TaskSpec, runner executor.Runner) analysis.TaskResult {
 	if !strings.HasPrefix(spec.Key, "test.") {
 		return h.base.Run(ctx, job, spec, runner)
@@ -102,9 +107,12 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, spec analysis.TaskS
 	}
 	var list []testPlan
 	var err error
-	if spec.Key == goKey || strings.HasPrefix(spec.Key, goKey+".") {
+	switch testKind(spec.Key) {
+	case "go":
 		list, err = goPlans(job, govet.IncludedFiles(job.Snapshot.Manifest), h.tools.GoTestRun == "")
-	} else {
+	case "python", pythonRootSuite:
+		list, err = pythonPlans(job, govet.IncludedFiles(job.Snapshot.Manifest))
+	default:
 		list, err = selectedPlans(job, h.tools.GoTestRun == "")
 	}
 	if err != nil {
@@ -126,7 +134,11 @@ func unsupported(reason string) analysis.TaskResult {
 }
 
 func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner executor.Runner) analysis.TaskResult {
+	key := testKind(p.spec.Key)
 	if p.unsupportedScope {
+		if key == pythonRootSuite {
+			return unsupported("test_argument_limit")
+		}
 		return unsupported("test_scope_unsupported")
 	}
 	scratch := filepath.Join(job.Scratch, "tests", p.spec.Key)
@@ -136,7 +148,6 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner 
 	if err := os.Mkdir(scratch, 0o700); err != nil {
 		return pack.Failed("scratch_unavailable")
 	}
-	key, _, _ := strings.Cut(strings.TrimPrefix(p.spec.Key, "test."), ".")
 	workspace := job.Snapshot.WorkspaceDir
 	dir := filepath.Join(workspace, filepath.FromSlash(p.dir))
 	var before []preparation
@@ -432,7 +443,7 @@ func missingDependencies(key string, res executor.Result) bool {
 		return strings.Contains(combined, "module lookup disabled by GOPROXY=off")
 	case "rust", "rust-nextest":
 		return strings.Contains(combined, "no matching package named") && strings.Contains(combined, "offline")
-	case "python":
+	case "python", pythonRootSuite:
 		return strings.Contains(combined, "ModuleNotFoundError:")
 	case "maven", "gradle":
 		return strings.Contains(combined, "offline mode") && (strings.Contains(combined, "not been downloaded") ||

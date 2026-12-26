@@ -156,7 +156,8 @@ export function TestRunOverview({ results, id }: { results: NonNullable<Analysis
   const reason = results.status === 'not_run' && reasons.size === 1 ? [...reasons][0] : null;
   let total = 0, counted = 0, passed = 0, failed = 0, skipped = 0;
   const rows = results.tasks.flatMap(task => {
-    let suite = task.cases?.runner ?? label(t.tests.suites, task.key.split('.')[1]);
+    const kind = task.key.split('.')[1];
+    let suite = task.cases && kind !== 'python-root' ? task.cases.runner : label(t.tests.suites, kind);
     let directory = task.directory && task.directory !== '.' ? task.directory : null;
     if (task.part) {
       suite += ' · ' + t.tests.part(task.part.number);
