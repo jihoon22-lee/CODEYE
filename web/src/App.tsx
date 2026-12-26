@@ -147,7 +147,16 @@ const linkOnly = (s: { username: string | null; email?: string }) => s.username 
 
 // Menu entries change the address (router.ts); the address bar is what a user shares.
 function NavButton({ current, view, onSelect, children }: { current: View; view: View; onSelect: () => void; children: string }) {
-  return <button type="button" aria-current={current === view ? 'page' : undefined} onClick={onSelect}>{children}</button>;
+  return <button type="button" aria-current={current === view ? 'page' : undefined} onClick={onSelect}
+    onFocus={event => {
+      // At high zoom the browser may expose only part of a focused label.
+      // Keep pointer targets stationary between pointerdown and click.
+      const button = event.currentTarget;
+      const nav = button.parentElement;
+      if (button.matches(':focus-visible') && nav && nav.scrollWidth > nav.clientWidth) {
+        button.scrollIntoView({ block: 'nearest', inline: 'center' });
+      }
+    }}>{children}</button>;
 }
 
 // The account menu: a button that opens a small panel with the password change, the theme choice
