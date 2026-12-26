@@ -1,4 +1,4 @@
-"""임시 Native 설치의 실패 정리와 장시간 시험의 판정 기준."""
+"""임시 Native 설치의 실패 정리, 모델 연결과 장시간 시험의 판정 기준."""
 from contextlib import ExitStack
 import os
 from pathlib import Path
@@ -13,6 +13,35 @@ from urllib.error import HTTPError
 import instance_model_smoke
 from private_install import private_install, stop_child
 from soak_native import SoakSession, check_db, compare, measure, pressure, run_once
+
+
+class TestModelFailure(unittest.TestCase):
+    def test_only_saved_stages_can_be_done_after_auth_failure(self):
+        names = {f.__name__ for f in instance_model_smoke.mock.STAGES}
+        stages = {name: {"id": name, "status": "not_done", "reason": instance_model_smoke.AUTH_FAILED} for name in names}
+        analysis = {"stages": list(stages.values())}
+        report = {"analysis": analysis, "coverage": {"tools": ["tool"]}}
+
+        def check(previous=None):
+            return instance_model_smoke.auth_failure({"status": "partial"}, report, names, previous)
+
+        self.assertEqual(check(), 13)
+        for name, condition in (("documents", "stage_documents_unchanged"), ("checklist", "stage_checklist_unchanged")):
+            stages[name].update(status="done", recorded=True, reason=None, condition=condition, counts={"conversations": 0})
+        with self.assertRaises(AssertionError):
+            check()
+        analysis["earlier"] = {"run_id": "prior"}
+        self.assertEqual(check("prior"), 11)
+        with self.assertRaises(AssertionError):
+            check("unrelated")
+        for name, change in [
+            ("documents", {"condition": "other"}), ("documents", {"counts": {"conversations": 1}}),
+            ("checklist", {"recorded": False}), ("checklist", {"models": [{"model": "unexpected"}]}),
+            ("summary", {"status": "done"}), ("test", {"reason": "other"}),
+        ]:
+            with self.subTest(stage=name, fields=list(change)), patch.dict(stages[name], change):
+                with self.assertRaises(AssertionError):
+                    check("prior")
 
 
 class TestCleanup(unittest.TestCase):

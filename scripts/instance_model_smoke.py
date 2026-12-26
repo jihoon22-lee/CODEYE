@@ -7,7 +7,8 @@ base_url만 바꾼 가짜 upstream(scripts/fake_model_upstream.py)이다. 모델
 1. agent.model 없이 <state>/secrets/model.json만 둔 서비스 설정으로 start → model probe 성공 →
    작은 프로젝트 run → 단계마다 그 모델과 한 대화가 기록되고 보고서가 게시된다.
 2. 같은 키 파일의 base_url을 401을 내는 가짜로 바꾼다(재시작 없음, 호출마다 다시 읽음) →
-   probe는 request 단계 model_auth_failed → run은 도구 분석을 마치고 보고서가 못 한 단계마다 그 사유를 적는다.
+   probe는 request 단계 model_auth_failed → 도구 분석을 마치고 못 한 단계마다 사유를 적는다.
+   같은 소스로 이어서 분석할 때 문서와 점검 목록만 대화 없이 이어받고, 첫 분석이면 모두 못 한다.
 3. --version만 다른 값을 답하는 OpenCode wrapper로 재시작 → 단계는 실행되고 보고서에
    opencode_version_untested가 남는다.
 4. 관리자가 웹 API로 OpenCode JSONC와 auth.json을 지정하고 연결을 확인한 뒤, 같은 서비스에서 다시 분석한다.
@@ -55,6 +56,28 @@ def by_model(report):
     assert len(held) > 5 and all(m["model"] == "openai/gpt-6.2-sol" for models in held.values() for m in models), report["analysis"]["stages"]
     assert report["coverage"]["ai_review"]["status"] in ("performed", "partial"), report["coverage"]["ai_review"]
     return held
+
+
+def auth_failure(view, report, stages, earlier=None):
+    """Only a recorded reuse can be done when the provider refused the run."""
+    current = report["analysis"]
+    rows = {s["id"]: s for s in current["stages"]}
+    assert len(current["stages"]) == 13 and set(rows) == stages, sorted(rows)
+    assert view["status"] == "partial" and report["coverage"]["tools"], view["status"]
+    saved = {}
+    if earlier:
+        assert current["earlier"]["run_id"] == earlier
+        saved = {"documents": "stage_documents_unchanged", "checklist": "stage_checklist_unchanged"}
+    else:
+        assert not current.get("earlier")
+    for name, stage in rows.items():
+        if name in saved:
+            assert stage["recorded"] and stage["status"] == "done" and not stage.get("reason"), name
+            assert stage.get("condition") == saved[name], (name, stage.get("condition"))
+            assert not stage.get("models") and stage["counts"]["conversations"] == 0, name
+        else:
+            assert (stage["status"], stage.get("reason")) == ("not_done", AUTH_FAILED), name
+    return len(rows) - len(saved)
 
 
 def opencode_binary():
@@ -184,10 +207,14 @@ def run_install(base, root, env, probe_env, cleanup):
         probe = cli("model", "probe", "--config", cfg).stdout
         assert "provider openai, model openai/gpt-6.2-sol" in probe and "OK" in probe, probe
         session = Session(state, origin)
-        project = session.request("POST", "projects", {
-            "name": "notes", "local_path": str(source / "notes"),
-            "analysis": {"send_source_to_model": True, "fetch_dependencies": False, "run_build_scripts": False},
-        })
+
+        def register(name):
+            return session.request("POST", "projects", {
+                "name": name, "local_path": str(source / name),
+                "analysis": {"send_source_to_model": True, "fetch_dependencies": False, "run_build_scripts": False},
+            })
+
+        project = register("notes")
 
         # 1. 모델이 하는 단계.
         view, report = analyze(session, project["id"])
@@ -202,18 +229,21 @@ def run_install(base, root, env, probe_env, cleanup):
             return
 
         # 2. 키 거부: 재시작 없이 다음 호출부터 401. 도구 분석은 계속, 보고서가 사유를 적는다.
+        first_run = view["id"]
+        stages = {s["id"] for s in report["analysis"]["stages"]}
+        assert len(stages) == 13
         write_secret(bad_port)
         failed_probe = cli("model", "probe", "--config", cfg, expect=1).stdout
         assert "FAILED at request: model_auth_failed" in failed_probe, failed_probe
         view, report = analyze(session, project["id"])
-        # The list the first run saved serves the same source without the model; every other stage says why it was not done.
-        went = {x["id"]: (x["status"], x.get("reason")) for x in report["analysis"]["stages"]}
-        undone = {k: v for k, v in went.items() if k != "checklist"}
-        assert view["status"] == "partial" and set(undone.values()) == {("not_done", AUTH_FAILED)}, went
-        assert report["coverage"]["tools"], "정적 분석 결과 없음"
+        undone = auth_failure(view, report, stages, earlier=first_run)
         markdown, _ = session.request("GET", f"runs/{view['id']}/report?revision={view['report']['revision']}&format=markdown&include_code=true", raw=True)
         assert AUTH_FAILED in markdown.decode().replace("\\", ""), "Markdown 보고서가 못 한 단계의 사유를 적지 않음"
-        print(f"  키 거부: run {view['status']}, 못 한 단계 {len(undone)}개, {AUTH_FAILED!r}")
+        # A separate project with the same files has no results to reuse.
+        mock.write_project(source / "fresh")
+        fresh, initial = analyze(session, register("fresh")["id"])
+        blocked = auth_failure(fresh, initial, stages)
+        print(f"  401 응답으로 수행하지 못한 단계는 이어서 분석할 때 {undone}개, 첫 분석에서 {blocked}개")
 
         # 3. 시험하지 않은 OpenCode 버전: wrapper로 재시작.
         write_secret(good_port)
