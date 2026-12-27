@@ -114,9 +114,20 @@ func (w *worker) request(a *attempt, m any, timeout time.Duration, result any) e
 	return err
 }
 
-func (w *worker) intent(a *attempt, kind, task string, ordinal int, result string) error {
+func (w *worker) startIntent(a *attempt, kind, task string, ordinal int) error {
 	id, epoch := a.ref()
-	return w.request(a, &workerproto.Intent{AttemptID: id, Epoch: epoch, Kind: kind, TaskKey: task, Ordinal: ordinal, Result: result}, w.cfg.ReplyTimeout, nil)
+	return w.request(a, &workerproto.Intent{AttemptID: id, Epoch: epoch, Kind: kind, TaskKey: task, Ordinal: ordinal}, w.cfg.ReplyTimeout, nil)
+}
+
+// A paused agent can resume after lease expiry and still confirm cleanup.
+// Allow one lease in addition to the normal reply window for this final
+// record only. It never starts a process, renews a lease or accepts a result.
+// A missing or refused acknowledgement still blocks confirmed cleanup.
+func (w *worker) finishJournal(a *attempt, record any) {
+	wait := w.cfg.ReplyTimeout + nodeproto.LeaseSeconds*time.Second
+	if err := w.request(a, record, wait, nil); err != nil {
+		a.uncertain.Store(true)
+	}
 }
 
 // event posts one node event through the agent. Events are not sent after a
@@ -770,8 +781,14 @@ func (r *journalRunner) Run(ctx context.Context, spec executor.Spec) executor.Re
 	if a.ctx.Err() != nil || a.stopNew.Load() {
 		return refused("attempt_stopping")
 	}
-	if err := w.intent(a, workerproto.IntentTaskExecStarted, r.task, ordinal, ""); err != nil {
-		return refused("journal_unavailable")
+	if err := w.startIntent(a, workerproto.IntentTaskExecStarted, r.task, ordinal); err != nil {
+		res := refused("journal_unavailable")
+		if errors.Is(err, context.DeadlineExceeded) {
+			// The agent may have written the intent. Only this worker
+			// knows that it never called the executor for this ordinal.
+			r.finishProcess(ordinal, res)
+		}
+		return res
 	}
 	spec.ProtectedRoots = append(spec.ProtectedRoots, a.snapshot.SnapshotDir)
 	if a.job.Source.Kind == "local" && a.job.Source.ApprovedRoot != "" {
@@ -815,15 +832,17 @@ func (r *journalRunner) Run(ctx context.Context, spec executor.Spec) executor.Re
 		a.anyProc.Store(true)
 	}
 	r.record(res)
+	r.finishProcess(ordinal, res)
+	return res
+}
+
+func (r *journalRunner) finishProcess(ordinal int, res executor.Result) {
+	id, epoch := r.a.ref()
 	end := &workerproto.ProcessEnded{AttemptID: id, Epoch: epoch, TaskKey: r.task, Ordinal: ordinal, PID: res.Process.PID, StartTime: res.Process.StartTime, Cleanup: string(res.Cleanup), LeftoverKilled: res.LeftoverKilled}
 	if res.Cleanup == executor.CleanupUncertain {
 		end.CleanupNotes = res.CleanupNotes()
 	}
-	if err := w.request(a, end, w.cfg.ReplyTimeout, nil); err != nil {
-		// The intent stays open in the agent journal: report uncertain.
-		a.uncertain.Store(true)
-	}
-	return res
+	r.w.finishJournal(r.a, end)
 }
 
 func (r *journalRunner) record(res executor.Result) {

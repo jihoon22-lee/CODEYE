@@ -28,7 +28,11 @@ func (w *worker) limits() source.Limits {
 // not individually journaled). It returns a reason code on failure.
 func (w *worker) acquire(a *attempt) string {
 	job := a.job
-	if err := w.intent(a, workerproto.IntentSourceAcquireStarted, "", 0, ""); err != nil {
+	if err := w.startIntent(a, workerproto.IntentSourceAcquireStarted, "", 0); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			// The opening record may exist even though acquisition never ran.
+			w.finishAcquisition(a, nodeproto.ReasonSourceUnavailable)
+		}
 		return nodeproto.ReasonSourceUnavailable
 	}
 	var (
@@ -123,9 +127,7 @@ func (w *worker) acquire(a *attempt) string {
 			result = "recovery_required"
 		}
 	}
-	if ierr := w.intent(a, workerproto.IntentSourceAcquireDone, "", 0, result); ierr != nil {
-		a.uncertain.Store(true)
-	}
+	w.finishAcquisition(a, result)
 	if err != nil {
 		return reason
 	}
@@ -134,6 +136,11 @@ func (w *worker) acquire(a *attempt) string {
 		a.workspace = s.WorkspaceDir
 	}
 	return ""
+}
+
+func (w *worker) finishAcquisition(a *attempt, result string) {
+	id, epoch := a.ref()
+	w.finishJournal(a, &workerproto.Intent{AttemptID: id, Epoch: epoch, Kind: workerproto.IntentSourceAcquireDone, Result: result})
 }
 
 // baseScanner is the secrets analyzer the acquisition scans a pull

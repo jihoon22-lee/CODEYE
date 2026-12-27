@@ -46,7 +46,8 @@ type Config struct {
 	Runner executor.Runner
 	// HelloTimeout bounds the wait for hello (default 30s).
 	HelloTimeout time.Duration
-	// ReplyTimeout bounds journal replies (intent/process_started). An agent
+	// ReplyTimeout bounds start replies (intent/process_started). Closing
+	// records also allow a paused agent one lease to resume. An agent
 	// that ends closes the connection, so the default (60s) only has to be
 	// longer than a machine under load may take to write the journal.
 	ReplyTimeout time.Duration

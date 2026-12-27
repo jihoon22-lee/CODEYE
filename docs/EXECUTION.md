@@ -840,6 +840,8 @@ codeye worker      # agent가 실행한다. 옵션 없음.
 - reply 오류 코드: `stale_attempt`, `conflict`, `unavailable`, `integrity_mismatch`, `invalid`.
 - intent 종류: `source_acquire_started`, `source_acquire_done`, `task_exec_started`. 취소 사유: `run_cancel_requested`, `lease_lost`, `agent_shutdown`.
 - journal 성격의 메시지(`intent`, `process_started`, `process_ended`)는 읽기 goroutine에서 fsync한 뒤 바로 답한다. HTTP가 필요한 `event`, `artifact`, `complete`는 워커별 순서 큐에서 처리한다. 그래서 실행기 `OnStarted`(60초 제한)가 업로드 뒤에서 기다리지 않는다.
+- 소스 확보나 명령 실행 전의 시작 기록은 60초 안에 답을 받아야 한다. 답이 늦으면 시작하지 않는다. 에이전트에 시작 기록만 남을 수 있으므로 소스는 `source_acquire_done`에 확보 실패를, 명령은 같은 순번의 `process_ended`에 프로세스 식별자가 없는 `not_started`를 남긴다. 이미 프로세스를 만든 뒤라면 실행기가 확인한 정리 결과를 쓴다.
+- 소스 확보와 명령 실행을 마친 기록의 응답은 일시 정지된 에이전트가 돌아올 시간을 더해 기본 240초까지 기다린다. 기본 응답 한도 60초에 실행 권한의 유효 기간 180초를 더한 값이다. 이 대기는 실행 권한을 연장하지 않는다. 늦은 완료는 거절하며 정리는 별도로 보고한다. 종료 기록에 답이 없거나 거절됐을 때, 자손 종료를 확인하지 못했을 때는 `uncertain`을 유지한다.
 - 에이전트는 `event`, `artifact`, `complete`를 답을 받을 때까지 lease 길이만큼 되풀이해 보낸다. lease를 잃은 뒤에는 처음 여섯 번만 보낸다. 요청은 모두 멱등이다([A270](decisions/operations.md#여러-노드와-운영-수용)).
 - snapshot 위치는 IPC 전용 필드로 agent 비공개 cache(`snapshots.jsonl`)에만 기록하고 서버에는 보내지 않는다.
 

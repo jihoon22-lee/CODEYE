@@ -464,7 +464,8 @@ type ProcessStarted struct {
 	Containment string `json:"containment"`
 }
 
-// ProcessEnded is sent after executor.Run returned.
+// ProcessEnded closes a task intent after executor.Run returns, or with
+// not_started and no process identity if the intent acknowledgement timed out.
 type ProcessEnded struct {
 	Header
 	AttemptID      string `json:"attempt_id"`
