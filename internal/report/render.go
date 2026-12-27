@@ -809,7 +809,7 @@ var htmlFuncs = template.FuncMap{
 	"reportIcon":      reportIcon,
 	"sectionIcon":     sectionIcon,
 	"displayLocation": displayLocation,
-	"pathSegments":    func(value string) []string { return strings.SplitAfter(value, "/") },
+	"pathText":        pathTextHTML,
 	"groupIcon":       groupIcon,
 	"findingCitation": findingCitation,
 	"splitGuide":      splitGuide,

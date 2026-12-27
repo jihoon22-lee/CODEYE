@@ -690,7 +690,7 @@ codeye run report RUN_ID [--format markdown|html|json|sarif] [--output FILE] [--
 codeye report verify [--config PATH] [--project PROJECT_ID] [--after REPORT_ID] [--limit N] [--failures 20] [--timeout 2h] [--revision-timeout 5m] [--strict-policy] [--format text|json]
 ```
 
-- 리비전마다 JSON·Markdown·HTML(두 상세 수준)·SARIF를 코드 포함·미포함으로 모두 렌더링한다. Markdown과 HTML은 내보내기와 같은 경로로 쓰되 출력은 바로 버린다. 코드 포함 여부와 상세 수준이 같은 Markdown과 HTML을 한 쌍씩 확인한다. 각 쌍에서 번역한 문단과 표를 한 번만 구성하고 HTML을 쓴 뒤에는 보관하지 않는다.
+- 리비전마다 JSON·Markdown·HTML(두 상세 수준)·SARIF를 코드 포함·미포함으로 모두 렌더링한다. Markdown과 HTML은 내보내기와 같은 경로로 쓰되 출력은 바로 버린다. 코드 포함 여부와 상세 수준이 같은 Markdown과 HTML을 한 쌍씩 확인한다. 각 쌍에서 번역한 문단과 표를 한 번만 구성한다. 이전 형식의 탐색 메뉴도 요약과 같은 집계 행과 테스트 결과 표를 쓴다. HTML을 쓴 뒤에는 보관하지 않는다.
   - 경로는 `codeye run report`·`GET /runs/{id}/report`의 `httpapi.RenderReport`가 쓰는 `PrepareReport`와 `Render`다. 저장 바이트의 SHA-256 대조, 엄격한 해석, [저장 리비전 검증](REPORT.md#생성할-때와-읽을-때의-검증), projection을 거친다.
   - 저장 본문을 읽는 다른 곳도 같은 `report.OpenStored`로 SHA-256을 먼저 대조한 뒤 읽는다. 비교, 추세, 발견 판정 기록, 이슈 만들기와 그 선점 확인, PR 댓글과 미리보기다.
   - 몇 필드만 읽는 건너뛰기 기준과 언어 목록도 대조를 먼저 한다.

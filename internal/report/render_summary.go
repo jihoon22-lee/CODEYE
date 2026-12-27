@@ -53,16 +53,24 @@ type TextLayout struct {
 // PrepareText builds the shared model once. The caller owns the report
 // and locale and must leave them unchanged while using the layout.
 func PrepareText(r Report, digest string, l Locale, detail string) *TextLayout {
-	switch {
-	case !r.hasSections():
+	if !r.hasSections() {
 		return &TextLayout{v: secView{view: newView(r, digest, l)}}
-	case detail == DetailFull:
-		v := withInsights(newSecView(r, digest, l))
-		v.buildProjectOpening()
-		return &TextLayout{v: v}
-	default:
-		return &TextLayout{v: newSummaryView(r, digest, l)}
 	}
+	var v secView
+	if detail == DetailFull {
+		v = withInsights(newSecView(r, digest, l))
+		v.buildProjectOpening()
+	} else {
+		v = newSummaryView(r, digest, l)
+	}
+	// The overview uses the test summary. Build its table first so a
+	// navigation count never reconstructs the cases of a large suite.
+	if v.ReadsTests() {
+		tests := v.TestRunPart()
+		v.testPart = &tests
+	}
+	v.overviewRows = v.ReadingOverview()
+	return &TextLayout{v: v}
 }
 
 // WriteMarkdownAt writes one Markdown export directly to w.

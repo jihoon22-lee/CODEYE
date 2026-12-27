@@ -140,6 +140,9 @@ func goTestTargets(argv []string) string {
 }
 
 func (v secView) TestRunPart() secPart {
+	if v.testPart != nil {
+		return *v.testPart
+	}
 	r := v.R
 	if !v.ReadsTests() {
 		return secPart{}
