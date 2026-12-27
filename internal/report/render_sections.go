@@ -22,6 +22,10 @@ import (
 // secView is the translated section model shared by Markdown and HTML.
 type secView struct {
 	view
+	// Prepared together before either writer runs. Older navigation
+	// counts use the same outcome rows as the Markdown and HTML tables.
+	testPart       *secPart
+	overviewRows   []overviewReadingRow
 	taskGaps       map[[2]string]bool
 	testEvidence   map[string][]testLine
 	rechecks       recheckOwners
@@ -143,6 +147,12 @@ const maxCompactHTML = 32 << 10
 // Never use this for attributes, links or raw markup.
 func escapeTextNode(s string) string {
 	return strings.ReplaceAll(template.HTMLEscapeString(s), "+", "&#43;")
+}
+
+// pathTextHTML is used only for text inside code elements. Escape the
+// complete text first and insert the same break after every slash.
+func pathTextHTML(text string) template.HTML {
+	return template.HTML(strings.ReplaceAll(escapeTextNode(text), "/", "/<wbr>"))
 }
 
 func cellBytes(row []secCell) int {
@@ -1627,7 +1637,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{if and .R.Project .R.Project.Name}}<h1 class="report-name">{{.R.Project.Name}}</h1>{{else}}<h1 class="report-name">{{.L.Label "title"}}</h1>{{end}}
 {{if .Behaviors.Description}}<details class="report-purpose"><summary>{{.L.Label "behavior.project_intro"}}</summary><p>{{.Behaviors.Description}} {{with .Behaviors.Source}}
 {{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer"><code>{{.Location}}</code></a>{{else}}<code>{{.Location}}</code>{{end}}{{end}}</p></details>{{end}}
-{{with .HeaderSource}}<p class="export-target"><strong>{{$.L.Label "report.target"}}</strong><code title="{{.}}">{{range $i, $segment := pathSegments .}}{{if $i}}<wbr>{{end}}{{$segment}}{{end}}</code></p>{{end}}
+{{with .HeaderSource}}<p class="export-target"><strong>{{$.L.Label "report.target"}}</strong><code title="{{.}}">{{pathText .}}</code></p>{{end}}
 <div class="report-verdict" data-status="{{.R.Status}}">
 <span class="badge">{{if .HasStatusBanner}}{{reportIcon "clock"}}{{else}}{{reportIcon "circle-check"}}{{end}} {{.ReportStatus}}</span>
 </div>
@@ -1864,7 +1874,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{with $rows.Compact}}{{.}}{{else}}{{$plain := $rows.Plain -}}
 {{range $i, $row := $t.Rows}}<tr{{if $t.ObservationIDs}}{{with index $t.ObservationIDs $i}} id="{{.}}" data-observation="{{.}}"{{end}}{{end}}{{if $t.RowIDs}}{{with index $t.RowIDs $i}} id="{{.}}"{{end}}{{end}}>{{if $plain -}}
 {{template "text-cells" (plainCells $row)}}{{else -}}
-{{range $column, $cell := $row}}<td{{if $t.TestResults}} data-label="{{index $t.Head $column}}"{{end}}>{{if $t.TestResults}}<div class="report-cell-value">{{end}}{{if .Anchor}}<a href="#{{.Anchor}}">{{else if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{end}}{{if .Code}}<code>{{if $t.TestResults}}{{range $i, $segment := pathSegments .Text}}{{if $i}}<wbr>{{end}}{{$segment}}{{end}}{{with .Suffix}}<span class="report-test-line">{{.}}</span>{{end}}{{else}}{{.Text}}{{end}}</code>{{else}}{{.Text}}{{end}}{{if or .Anchor .URL}}</a>{{end}}{{if .Note}}{{if $t.NoteBelow}}<br>{{end}}<small class="report-test-detail">{{.Note}}</small>{{end}}{{if $t.TestResults}}</div>{{end}}</td>{{end}}{{end -}}
+{{range $column, $cell := $row}}<td{{if $t.TestResults}} data-label="{{index $t.Head $column}}"{{end}}>{{if $t.TestResults}}<div class="report-cell-value">{{end}}{{if .Anchor}}<a href="#{{.Anchor}}">{{else if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{end}}{{if .Code}}<code>{{if $t.TestResults}}{{pathText .Text}}{{with .Suffix}}<span class="report-test-line">{{.}}</span>{{end}}{{else}}{{.Text}}{{end}}</code>{{else}}{{.Text}}{{end}}{{if or .Anchor .URL}}</a>{{end}}{{if .Note}}{{if $t.NoteBelow}}<br>{{end}}<small class="report-test-detail">{{.Note}}</small>{{end}}{{if $t.TestResults}}</div>{{end}}</td>{{end}}{{end -}}
 {{if $t.Details}}<td><details class="report-row-toggle" name="{{$t.DetailGroup}}"><summary aria-controls="{{(index $t.Details $i).ID}}" aria-label="{{(index $t.Details $i).Label}}">{{$l.Label "inspection.open_detail"}}</summary></details></td>{{end}}</tr>
 {{if $t.Details}}{{with index $t.Details $i}}<tr class="report-row-detail" id="{{.ID}}"><td colspan="{{$t.DetailColumns}}">
 {{template "inspection_detail" (inspectionPair $l .)}}</td></tr>{{end}}{{end}}
@@ -1900,7 +1910,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 <div class="export-workbench-body">
 <button class="report-plain-action export-workbench-close" type="button" data-report-inspector-close>← {{$l.Label "reading.result_list"}}</button>
 <h6 class="report-finding-heading" tabindex="-1">{{.Title}}</h6>
-<div class="report-workbench-meta"><span class="report-status-badge" data-tone="{{.Tone}}">{{.State}}</span> <span class="report-detail-severity">{{.Severity}}</span>{{if not .Preview}}<code class="report-index-path report-path-text">{{range $i, $segment := pathSegments (displayLocation .Location)}}{{if $i}}<wbr>{{end}}{{$segment}}{{end}}</code>{{end}}</div>
+<div class="report-workbench-meta"><span class="report-status-badge" data-tone="{{.Tone}}">{{.State}}</span> <span class="report-detail-severity">{{.Severity}}</span>{{if not .Preview}}<code class="report-index-path report-path-text">{{pathText (displayLocation .Location)}}</code>{{end}}</div>
 {{template "source_preview" .Preview}}
 {{if .Lines}}<ul class="export-card-points">{{with plainItems .Lines}}{{.}}{{else}}{{range .Lines}}<li>{{template "item" .}}</li>{{end}}{{end}}</ul>{{end}}
 {{if .Context}}<details class="report-finding-context"><summary>{{$l.Label "opening.finding_basis"}}</summary><ul class="export-card-points">{{with plainItems .Context}}{{.}}{{else}}{{range .Context}}<li>{{template "item" .}}</li>{{end}}{{end}}</ul></details>{{end}}
@@ -1929,7 +1939,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 {{if .Omitted}}<small class="report-source-omitted">{{.Omitted}}</small>{{end}}
 </div>{{end}}
 {{define "source_preview"}}{{with .}}<div class="report-selected-source">
-<p class="report-excerpt-label"><code class="report-path-text">{{range $i, $segment := pathSegments .File}}{{if $i}}<wbr>{{end}}{{$segment}}{{end}}</code></p>
+<p class="report-excerpt-label"><code class="report-path-text">{{pathText .File}}</code></p>
 <div class="report-source-toolbar">
 {{if .FullLines}}<button type="button" data-report-source-mode="short" aria-pressed="true">{{.PreviewLabel}} {{.PreviewRange}}</button><button type="button" data-report-source-mode="full" aria-pressed="false">{{.FullLabel}} {{.FullRange}}</button>{{else}}<span>{{.PreviewLabel}} {{.PreviewRange}}</span>{{end}}
 {{if and .Citation (ne .FullLabel .CitationLabel)}}<span>{{.CitationLabel}} <code>{{displayLocation .Citation}}</code></span>{{end}}
@@ -1941,7 +1951,7 @@ var htmlSectionsTemplate = template.Must(template.New("sections").Funcs(htmlFunc
 </div>{{end}}{{end}}
 {{define "preview_line"}}<span class="source-line"{{if .Focus}} data-focus="true"{{end}}><span class="source-line-number" aria-hidden="true">{{.Number}}</span><span class="source-line-code">{{.Text}}</span></span>{{end}}
 {{define "citation_action"}}<span class="export-evidence-label">{{.ActionLabel}}</span>{{template "citation_file" .}}{{end}}
-{{define "citation_file"}}<span class="report-file" title="{{.Location}}">{{reportIcon "file-description"}}<code class="report-file-name report-path-text">{{range $i, $segment := pathSegments .File}}{{if $i}}<wbr>{{end}}{{$segment}}{{end}}</code><code class="report-file-lines">{{displayLocation (printf ":%s" .Range)}}</code></span>{{end}}`))
+{{define "citation_file"}}<span class="report-file" title="{{.Location}}">{{reportIcon "file-description"}}<code class="report-file-name report-path-text">{{pathText .File}}</code><code class="report-file-lines">{{displayLocation (printf ":%s" .Range)}}</code></span>{{end}}`))
 
 type inspectionDetailArgs struct {
 	L Locale

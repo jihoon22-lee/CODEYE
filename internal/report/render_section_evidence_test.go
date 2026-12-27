@@ -389,3 +389,18 @@ func TestCompactTableNoteMarkup(t *testing.T) {
 		}
 	}
 }
+
+// Text in a path is escaped like any other text node. Only slash
+// boundaries introduce markup, including a leading or trailing slash.
+func TestPathTextMatchesTemplate(t *testing.T) {
+	standard := template.Must(template.New("old").Parse(`{{range $i, $part := .}}{{if $i}}<wbr>{{end}}{{$part}}{{end}}`))
+	for _, s := range []string{"", "file.txt", "/root//", "a/b/한글:29", "a/+/&/'/\"/</>/\x00/𝄞", "a/&amp;///b", strings.Repeat("folder+/", 4096)} {
+		var want strings.Builder
+		if err := standard.Execute(&want, strings.SplitAfter(s, "/")); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(pathTextHTML(s)); got != want.String() {
+			t.Errorf("path %q: got %q, want %q", s, got, want.String())
+		}
+	}
+}

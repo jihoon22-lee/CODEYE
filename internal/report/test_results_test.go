@@ -150,3 +150,52 @@ func TestSeparateRootUnittestFailureInReport(t *testing.T) {
 		t.Fatalf("incomplete root group: %s", got)
 	}
 }
+
+// The two detail levels must each have a consistent overview and case
+// table, even for older reports whose navigation derives counts from rows.
+func TestPreparedOverviewSharesItsTestResults(t *testing.T) {
+	r := exampleReport(t)
+	r.Inputs.Profile = domain.ProfileWithTests
+	r.Summary.Areas = nil
+	r.Coverage.TestStatus = TestFailed
+	const key = "test.python.m01"
+	const failed = "suite/one+two/테스트"
+	r.Tasks = append(r.Tasks, Task{Key: key, Status: "failed", Reason: new("test_command_failed")})
+	r.Executions = append(r.Executions, Execution{
+		TaskKey: key, Name: "test.run", Status: "exited", Cleanup: "confirmed", ExitCode: new(1), Cwd: ".",
+		TestCases: &TestCaseResults{Runner: "unittest", Counts: resultdoc.Counts{Failed: 1},
+			Cases: []resultdoc.Case{{Name: failed, Status: "failed", Path: "app/tests.py", Line: 7}}},
+	})
+	for _, detail := range []string{DetailSummary, DetailFull} {
+		layout := PrepareText(r, "digest", Korean, detail)
+		v := layout.v
+		table := v.TestRunPart().Table
+		rows := v.ReadingOverview()
+		if table == nil || len(rows) == 0 || table != v.TestRunPart().Table || &rows[0] != &v.ReadingOverview()[0] {
+			t.Fatal("prepared layout rebuilt the test table or overview")
+		}
+		for _, row := range rows {
+			if row.Count != "" && row.Section != SectionCodeReview && v.NavCount(row.Section) != row.Count {
+				t.Fatalf("section %s: navigation %q, overview %q", row.Section, v.NavCount(row.Section), row.Count)
+			}
+		}
+		var md, html strings.Builder
+		if err := layout.WriteMarkdown(&md); err != nil {
+			t.Fatal(err)
+		}
+		if err := layout.WriteHTML(&html); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(md.String(), failed) || !strings.Contains(html.String(), "suite/<wbr>one&#43;two/<wbr>테스트") {
+			t.Fatal("failed test name or path breaks missing")
+		}
+		without := PrepareText(Project(r, false), "projection", Korean, detail)
+		html.Reset()
+		if err := without.WriteHTML(&html); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(html.String(), "one&#43;two") || without.v.TestRunPart().Table == table {
+			t.Fatal("case data crossed projections")
+		}
+	}
+}

@@ -556,7 +556,10 @@ func groupedCount(value int) string {
 }
 
 func (v secView) ReadingOverview() []overviewReadingRow {
-	var rows []overviewReadingRow
+	if v.overviewRows != nil {
+		return v.overviewRows
+	}
+	rows := []overviewReadingRow{}
 	states := make(map[string]string, len(v.R.Overview.Sections))
 	for _, state := range v.R.Overview.Sections {
 		if state.State != nil {
