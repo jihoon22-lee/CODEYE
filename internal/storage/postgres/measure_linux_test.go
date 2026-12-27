@@ -176,17 +176,9 @@ func TestMeasureStageView(t *testing.T) {
 	// 5,000 other runs x 154 events. Batch the fixtures so the normal
 	// statement timeout stays in effect during setup as well as reads.
 	for batch := range 20 {
-		exec(`WITH older AS (
-			INSERT INTO runs(id,project_id,actor_id,idempotency_key,request_digest,project_revision,status,request,event_sequence)
-			SELECT gen_random_uuid(),project_id,actor_id,'older'||i,request_digest,project_revision,'completed',request,154
-			FROM runs CROSS JOIN generate_series(1+$2::int*250,250+$2::int*250) i WHERE id=$1 RETURNING id)
-			INSERT INTO events(run_id,sequence,entity_version,type,payload)
-			SELECT id,k,1,CASE WHEN k=1 THEN 'run.queued' WHEN k=2 THEN 'attempt.leased'
-				 WHEN k=3 THEN 'run.status' WHEN k<=80 THEN 'artifact.finalized'
-				 WHEN k<=103 THEN 'task.created' ELSE 'task.status' END,
-				 jsonb_build_object('detail',repeat('x',145)) ||
-				 CASE WHEN k BETWEEN 104 AND 116 THEN '{"record_status":"done"}'::jsonb ELSE '{}'::jsonb END
-			FROM older CROSS JOIN generate_series(1,154) k`, id, batch)
+		if err := SeedEventHistoryBatch(e.ctx, e.s.pool, id, batch); err != nil {
+			t.Fatal(err)
+		}
 		renew()
 	}
 	count := 0

@@ -28,10 +28,16 @@ def main():
     parser.add_argument("--pool", choices=[4, 8, 12], type=int, default=4)
     parser.add_argument("--writers", type=int, choices=[8, 16], default=8, help="contention 동시 요청 수")
     parser.add_argument("--reverse", action="store_true")
-    parser.add_argument("--gib", type=int, choices=[1, 10], default=1, help="백업용 산출물의 크기(GiB)")
+    parser.add_argument("--gib", type=int, choices=[1, 10], default=1, help="백업용 산출물 또는 이벤트의 목표 크기(GiB)")
+    parser.add_argument("--events", action="store_true", help="backup에서 산출물 대신 과거 실행의 이벤트로 용량을 채움")
+    parser.add_argument("--wal-zstd", action="store_true", help="backup --events에서 새 복원 대상 DB의 WAL에만 zstd 압축 사용")
     parser.add_argument("--size", type=int, choices=[4, 20], default=20)
     parser.add_argument("--cancel-count", type=int, choices=[30, 1000], default=30)
     args = parser.parse_args()
+    if args.events and args.case != "backup":
+        parser.error("--events는 backup에서만 사용할 수 있습니다")
+    if args.wal_zstd and not args.events:
+        parser.error("--wal-zstd는 backup --events에서만 사용할 수 있습니다")
     package, test = CASES[args.case]
     if sys.platform != "linux":
         parser.error("Linux에서만 실행할 수 있습니다")
@@ -41,6 +47,7 @@ def main():
             env.update(CODEYE_TEST_DATABASE_URL=url, GOMAXPROCS=os.getenv("GOMAXPROCS", "2"),
                        CODEYE_TEST_POOL_SIZE=str(args.pool), CODEYE_TEST_WRITERS=str(args.writers),
                        CODEYE_TEST_REVERSE=str(int(args.reverse)), CODEYE_TEST_BACKUP_GIB=str(args.gib),
+                       CODEYE_TEST_BACKUP_EVENTS=str(int(args.events)), CODEYE_TEST_RESTORE_ZSTD=str(int(args.wal_zstd)),
                        CODEYE_TEST_REVISION_MIB=str(args.size), CODEYE_TEST_CANCEL_COUNT=str(args.cancel_count))
             wrapper = []
             if args.case == "disk-full":
