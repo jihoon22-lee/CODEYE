@@ -14,6 +14,8 @@ import (
 	"time"
 )
 
+var errJournalClosed = errors.New("journal closed")
+
 // Journal record kinds (contract §7).
 const (
 	RecWorkerStarted   = "worker_started"
@@ -105,7 +107,9 @@ type JAttempt struct {
 	CleanupState        string
 	// SourceOpen: source_acquire_started without source_acquire_done.
 	SourceOpen bool
-	// Procs by ordinal: task_exec_started opens one; process_ended closes it.
+	// Procs by ordinal: task_exec_started opens one, process_ended closes
+	// it. A writable journal drops these after confirmed cleanup. ReadJournal
+	// keeps every process still present on disk for inspection.
 	Procs map[int]*JProc
 	// Uncertain is set when a process ended with uncertain cleanup or the
 	// source acquisition ended so (then SourceUncertain is set too).
@@ -136,6 +140,22 @@ func (a *JAttempt) KeepsWorkspace() bool {
 		return false
 	}
 	return !a.Done || a.Uncertain || a.CleanupState != "confirmed"
+}
+
+// A terminal record alone is insufficient. Keep all process identities if
+// even one end is missing or the agent might need to explain an uncertain
+// cleanup. Dropping the map leaves the attempt itself available to claim
+// replay, retention, operator recovery and pending cleanup reports.
+func (a *JAttempt) releaseConfirmedProcesses() {
+	if a.CleanupState != "confirmed" || a.Uncertain || a.SourceOpen || a.TornSeen {
+		return
+	}
+	for _, p := range a.Procs {
+		if !p.Ended || p.Cleanup != "confirmed" {
+			return
+		}
+	}
+	a.Procs = nil
 }
 
 // OperatorConfirmed reports whether an operator closed the attempt.
@@ -171,6 +191,9 @@ type Journal struct {
 	// closed whose acknowledgement never reached the controller (the agent
 	// sets it to its retention age).
 	ClosedKeep time.Duration
+	// recoveryOnly distinguishes the writable index from ReadJournal,
+	// including during replay before the file is ready for append.
+	recoveryOnly bool
 	// beforeAppend lets a test make a write fail.
 	beforeAppend func(Record) error
 }
@@ -178,9 +201,10 @@ type Journal struct {
 // DefaultClosedKeep is ClosedKeep unless the agent sets another.
 const DefaultClosedKeep = 30 * 24 * time.Hour
 
-// OpenJournal opens (creating 0600) and replays path.
+// OpenJournal opens (creating 0600) and replays path for recovery and
+// appends. For a complete view of journaled processes use ReadJournal.
 func OpenJournal(path string) (*Journal, error) {
-	j := &Journal{path: path, ClosedKeep: DefaultClosedKeep}
+	j := &Journal{path: path, ClosedKeep: DefaultClosedKeep, recoveryOnly: true}
 	j.reset()
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0600)
 	if err != nil {
@@ -247,8 +271,12 @@ func (j *Journal) replay(f *os.File) (int64, error) {
 func (j *Journal) attempt(id string) *JAttempt {
 	a := j.Attempts[id]
 	if a == nil {
-		a = &JAttempt{ID: id, Procs: map[int]*JProc{}}
+		a = &JAttempt{ID: id}
 		j.Attempts[id] = a
+	}
+	// A late process record must be recordable even after a confirmed end.
+	if a.Procs == nil {
+		a.Procs = map[int]*JProc{}
 	}
 	return a
 }
@@ -267,6 +295,9 @@ func (j *Journal) apply(r Record) {
 	case RecAttemptDone:
 		a := j.attempt(r.AttemptID)
 		a.Done, a.Outcome, a.CleanupState = true, r.Outcome, r.CleanupState
+		if j.recoveryOnly && !j.Torn {
+			a.releaseConfirmedProcesses()
+		}
 	case RecIntent:
 		a := j.attempt(r.AttemptID)
 		switch r.Intent {
@@ -341,7 +372,7 @@ func (j *Journal) Append(r Record) error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.f == nil {
-		return errors.New("journal closed")
+		return errJournalClosed
 	}
 	if j.beforeAppend != nil {
 		if err := j.beforeAppend(r); err != nil {
@@ -383,6 +414,9 @@ func (j *Journal) Close() error {
 func (j *Journal) Compact() error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	if j.f == nil {
+		return errJournalClosed
+	}
 	var recs []Record
 	now := time.Now().UTC()
 	// Keep running workers and every worker an unfinished attempt refers to
@@ -485,6 +519,12 @@ func (j *Journal) Compact() error {
 	if err != nil {
 		return err
 	}
+	// A previous interruption may have left a temporary file. Its mode
+	// must allow the agent to read the new journal on the next startup.
+	if err := f.Chmod(0600); err != nil {
+		f.Close()
+		return err
+	}
 	w := bufio.NewWriter(f)
 	for _, r := range recs {
 		b, _ := json.Marshal(r)
@@ -498,21 +538,33 @@ func (j *Journal) Compact() error {
 		f.Close()
 		return err
 	}
-	f.Close()
-	if err := os.Rename(tmp, j.path); err != nil {
+	if err := f.Close(); err != nil {
 		return err
 	}
-	syncDir(filepath.Dir(j.path))
-	nf, err := os.OpenFile(j.path, os.O_RDWR|os.O_APPEND, 0600)
-	if err != nil {
-		return fmt.Errorf("reopen journal: %w", err)
+	return j.replaceFile(tmp)
+}
+
+// replaceFile runs with j.mu held. Close both files before replacing the
+// journal so the operation works with Windows file sharing too. Reopen
+// the current path even on failure: a descriptor for a replaced file could
+// still accept and sync writes which a restart would never see.
+func (j *Journal) replaceFile(tmp string) error {
+	err := j.f.Close()
+	j.f = nil
+	if err == nil {
+		err = os.Rename(tmp, j.path)
+		if err == nil {
+			syncDir(filepath.Dir(j.path))
+			// Reconciliation accounted for the torn tail before compaction.
+			j.Torn = false
+		}
 	}
-	j.f.Close()
+	nf, openErr := os.OpenFile(j.path, os.O_RDWR|os.O_APPEND, 0600)
+	if openErr != nil {
+		return errors.Join(err, errJournalClosed, fmt.Errorf("reopen journal: %w", openErr))
+	}
 	j.f = nf
-	// Torn data was dropped by the rewrite, but the uncertainty it implied was
-	// already turned into reports by reconciliation.
-	j.Torn = false
-	return nil
+	return err
 }
 
 // appendSourceRecords re-emits the source acquisition state of a: still open,
