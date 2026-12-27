@@ -594,6 +594,9 @@ func (ag *Agent) Run(ctx context.Context) error {
 	// cleanup reports; they are never re-run.
 	ag.reconcileStartup()
 	if err := j.Compact(); err != nil {
+		if errors.Is(err, errJournalClosed) {
+			return &ExitError{ExitRuntime, "cannot reopen journal after compaction"}
+		}
 		ag.log("warn", "journal_compact_failed")
 	}
 	ag.spawner = newSpawner()
