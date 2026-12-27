@@ -124,6 +124,8 @@ python3 scripts/measure_performance.py verify --size 20
 python3 scripts/measure_performance.py verify --size 4
 python3 scripts/measure_performance.py backup --gib 1
 python3 scripts/measure_performance.py backup --gib 10
+python3 scripts/measure_performance.py backup --events --gib 1
+python3 scripts/measure_performance.py backup --events --gib 10
 python3 scripts/measure_performance.py api --pool 4
 python3 scripts/measure_performance.py api --pool 12
 python3 scripts/measure_performance.py contention --pool 4
@@ -145,7 +147,22 @@ npm --prefix web run test:e2e -- measure.spec.ts
 - 배정(TC-21, TC-73)은 노드가 읽을 수 없는 작업만 둔 대기열에서 후보 조회 횟수·행 수를 잰다. `miss`는 사용할 수 있는 소스 자체가 없는 노드, `mismatch`는 Git 호스트만 읽을 수 있는데 로컬 작업만 있는 경우다. 0·200·1,000·2,000개에서 한 번 예열하고 각각 11회 잰다. 후보가 하나라도 전송되거나 페이지를 두 번 이상 읽으면 실패다. 취소(TC-63)는 세 프로세스가 시작된 뒤 취소부터 실행기 반환까지 재고 모두 종료됐는지 확인한다.
 - 웹은 빌드한 앱과 Chromium이 필요하다. 예시 응답으로 프로젝트 목록 첫 화면에서 가져온 모든 JS 파일을 더한다. 원본 650 KiB, gzip을 받는 브라우저의 전송량 180 KiB가 상한이다. 압축본이 없는 작은 파일은 두 합계에 모두 원본 크기를 쓴다. 점검 목록에서 입력부터 레이아웃 계산까지 5·200개, 200개와 접힌 삭제 항목 400개를 순서와 역순으로 각각 25번씩 잰다. 200개에서 p95 16 ms, 삭제 항목까지 있는 조건에서 25 ms 이내가 목표다. 출력에서 `MEASURE `로 시작하는 줄이 표본이다.
 - 백업·복원(TC-32)은 임시 DB 두 개와 산출물 저장소를 쓴다. 먼저 작은 용량으로 확인한다. `--gib 10`은 16 MiB씩 내용 주소가 다른 파일 640개와 기존 보고서 등의 산출물 4개를 준비한다. 원본·백업·복원본과 DB를 위해 임시 디렉터리의 파일 시스템에 31 GiB 이상 여유를 둔다. 준비 시간은 빼고 백업(`backupMs`) 5분, 사전 검증을 포함한 복원(`restoreMs`) 10분 이내가 첫 목표다. `verifyMs`는 복원 시간에 포함된다. 복원된 산출물 수와 보고서 본문이 같고 이전 노드와 세션을 철회하고 실행 중인 시도를 차단해야 표본을 남긴다.
+- 이벤트가 많은 DB(TC-32)는 `backup --events`로 따로 잰다. `stage-view`와 같은 합성 이력을 쓴다. `--gib 1`은 과거 실행 22,500건과 이벤트 3,465,000건, `--gib 10`은 그 열 배를 더한다. 진행 중인 실행과 게시된 보고서를 함께 백업한다. 1 GiB 시험은 임시 공간 6 GiB, 10 GiB 시험은 31 GiB 이상이 필요하다. 저장장치 부하가 크므로 운영 서비스와 떨어진 머신에서 한 조건씩 잰다. 이력 준비는 임시 DB의 기본 설정으로 전용 연결에서 실행한다. 이 연결을 닫은 뒤 [백업·복원](OPERATIONS.md#백업과-복원)의 실제 제한시간으로 잰다. 전체 시험 제한은 준비를 포함해 3시간이다.
+  - `seedMs`는 이력 준비 시간, `slowestBatchMs`는 가장 오래 걸린 묶음의 입력 시간이다. `runs`와 `events`는 원래 있던 행을 포함한다. 원본 이벤트 표와 인덱스 크기는 `eventBytes`, 덤프는 `dumpBytes`, 산출물은 `bytes`다. 복원 뒤 마지막 묶음의 단계 상태와 행 수, 보고서 본문, 이전 실행의 차단을 검사한다.
+  - `walCompression`은 새 복원 대상 DB의 쓰기 로그(WAL) 압축 설정이다. `clusterWalBytes`는 복원 전후 시험 클러스터의 WAL 기록 위치 차이다. 원본 DB의 백그라운드 작업도 포함될 수 있다.
+  - 비교하려면 `backup --events`에 `--wal-zstd`를 붙여 새 복원 대상 DB에만 `wal_compression=zstd`를 설정한다. PostgreSQL에서 지원하지 않거나 적용되지 않으면 시험이 실패한다. [운영 환경에서 비교할 항목](OPERATIONS.md#복원-시간을-잴-때)을 함께 확인한다.
 - 같은 머신에서 같은 도구 버전·CPU 한도(Go 기본 두 개)로 변경 전후를 잰다. 동시 작업과 메모리 압박이 다른 측정은 구분한다. p95는 오름차순 표본 수의 95%를 올림한 순위다. 정확도는 [평가](EVALUATION.md)에서 별도로 잰다.
+
+**일반 부하에서 비교할 목표**다. 시간은 머신과 부하의 영향을 받으므로 시험 명령의 성공 여부와 나누어 기록한다.
+
+| 조건 | 목표 |
+|---|---|
+| 저장 보고서 합계 500 MiB, 25개와 125개 | 각각 60초 이내, CPU 45초 이하, 누적 할당 10 GiB 이하, 최대 RSS는 각각 300 MiB와 120 MiB 이하. 확인 실패 0건 |
+| 동시 요청 8개 | 등록 p95 150 ms 이하, 상태·이력은 각각 100 ms 이하. 활성 상태 조회는 DB 명령 7개 이하 |
+| 같은 프로젝트에 동시 등록 8개 | 초당 60건 이상, p95 250 ms 이하 |
+| 배정 불가 2,000건 | 중앙값 50 ms 이하, p95 100 ms 이하, 후보 전송 0건 |
+| 취소 1,000회 | p95 200 ms 이하, 프로세스 잔존 0건 |
+| 정상 연결에서 SSE | 작업 생성 응답부터 상태 수신까지 최대 2초. 브라우저에 표시되기까지는 이벤트를 기록한 시각부터 따로 잰다 |
 
 ### 장시간 실행과 저장 공간 부족
 
