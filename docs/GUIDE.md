@@ -23,18 +23,18 @@ Linux에서 CODEYE를 시작하고 첫 프로젝트를 등록하는 방법이다
 
 ## 첫 시작
 
-| Linux CPU | CODEYE v0.3.1 | 검증 파일 |
+| Linux CPU | CODEYE v0.3.2 | 검증 파일 |
 |---|---|---|
-| x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.1/codeye-v0.3.1-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.1/codeye-v0.3.1-linux-amd64.tar.gz.sha256) |
-| ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.1/codeye-v0.3.1-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.1/codeye-v0.3.1-linux-arm64.tar.gz.sha256) |
+| x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.2/codeye-v0.3.2-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.2/codeye-v0.3.2-linux-amd64.tar.gz.sha256) |
+| ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.2/codeye-v0.3.2-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.2/codeye-v0.3.2-linux-arm64.tar.gz.sha256) |
 
 1. 위 표에서 CPU에 맞는 배포 파일과 SHA-256 검증 파일을 같은 폴더에 받는다.
 2. 그 폴더에서 검증하고, 풀고, 시작한다. ARM64는 명령의 `amd64`를 `arm64`로 바꾼다.
 
    ```sh
-   sha256sum -c codeye-v0.3.1-linux-amd64.tar.gz.sha256 &&
-     tar --keep-old-files -xzf codeye-v0.3.1-linux-amd64.tar.gz &&
-     cd codeye-v0.3.1-linux-amd64 &&
+   sha256sum -c codeye-v0.3.2-linux-amd64.tar.gz.sha256 &&
+     tar --keep-old-files -xzf codeye-v0.3.2-linux-amd64.tar.gz &&
+     cd codeye-v0.3.2-linux-amd64 &&
      sha256sum -c SHA256SUMS &&
      ./codeye up
    ```
@@ -973,6 +973,8 @@ Linux의 systemd 사용자 서비스로 실행한다. `codeye service install`�
 PostgreSQL 프로그램은 배포 파일의 `postgres/`에 들어 있다. 분석 도구와 모델 실행기는 대상과 같은 OS/arch용으로 따로 준비한다. [폐쇄망 배포팩](OPERATIONS.md#폐쇄망-배포팩)
 
 ## 업그레이드
+
+**v0.3.2는 DB에 실행 단계 조회용 인덱스를 추가한다.** 분석이 끝난 뒤 백업과 서비스 중단 시간을 확보한다. 이벤트가 많이 쌓였거나 외부 PostgreSQL을 쓰는 경우 [v0.3.1에서 올릴 때](OPERATIONS.md#v031에서-올릴-때)를 먼저 확인한다.
 
 이전 버전에서 쓰던 계정, 프로젝트와 보고서를 이어서 쓰려면 새 배포판을 이전 배포판과 다른 폴더에 풀고 그 폴더에서 실행한다.
 
