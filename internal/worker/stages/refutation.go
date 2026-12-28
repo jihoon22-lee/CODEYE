@@ -263,9 +263,17 @@ func (r *refutation) finish(book *guide.Book, result talked) {
 		case guide.VerdictUnconfirmed:
 			r.doubt = v.Str("reason")
 		default:
-			r.doubt = "두 번의 판정이 일치하지 않는다"
+			// Both reviews finished. Keep their explanations distinct without
+			// adopting either verdict or its disputed evidence as fact.
+			r.doubt = "두 검토의 판단이 달라 문제를 제외하지 않았다.\n첫 검토 의견 — " +
+				reviewReason(r.proposed) + "\n재검토 의견 — " + reviewReason(v)
 		}
 	}
+}
+
+// Limit each explanation separately so that one cannot crowd out the other.
+func reviewReason(v guide.Entry) string {
+	return shorter(strings.Join(strings.Fields(v.Str("reason")), " "), maxWhy)
 }
 
 func (r *refutation) verdict(previous *carried) guide.Entry {

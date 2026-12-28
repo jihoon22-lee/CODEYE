@@ -181,8 +181,40 @@ func TestRefutationIncompleteOrContradicted(t *testing.T) {
 				if v["verdict"] != "unconfirmed" || v["occurs"] == "none" {
 					t.Fatalf("%+v", v)
 				}
+				if v["problem_id"] == "p-safe" {
+					if v["reason"] != "근거가 모자란다" {
+						t.Fatalf("another problem's review: %+v", v)
+					}
+					continue
+				}
+				reason, _ := v["reason"].(string)
+				if why == "contradicted" {
+					if !strings.Contains(reason, "첫 검토 의견 — 거절한다\n재검토 의견 — 재고를 더한다") {
+						t.Fatalf("lost the reasons for disagreement: %+v", v)
+					}
+				} else if strings.Contains(reason, "거절한다") {
+					t.Fatalf("published a provisional reason without a finished review: %+v", v)
+				}
+				for _, key := range []string{"locations", "evidence", "user_harm", "broken_promise"} {
+					if _, ok := v[key]; ok {
+						t.Fatalf("promoted disputed evidence: %+v", v)
+					}
+				}
 			}
 		})
+	}
+}
+
+func TestReviewReasonKeepsEachOpinionOnOneLine(t *testing.T) {
+	long := strings.Repeat("가", maxWhy)
+	for _, tc := range []struct{ reason, want string }{
+		{"  주문을\n 거절한다.\r\n  수량을 확인한다. ", "주문을 거절한다. 수량을 확인한다."},
+		{long, long},
+		{long + "나", long + "..."},
+	} {
+		if got := reviewReason(guide.Entry{"reason": tc.reason}); got != tc.want {
+			t.Fatalf("got %q, want %q", got, tc.want)
+		}
 	}
 }
 
