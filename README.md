@@ -11,22 +11,22 @@ CODEYE는 프로젝트를 정해진 열세 단계로 분석하는 자체 호스�
 
 Linux(WSL2 포함)의 일반 계정에서 실행합니다. 배포 파일에 CODEYE 실행 파일, 웹 화면, PostgreSQL 서버 프로그램이 들어 있어 따로 설치할 것이 없습니다. 이미 설치된 PostgreSQL도 쓸 수 있습니다. [준비물과 지원 범위](docs/GUIDE.md#준비물)
 
-| Linux CPU | CODEYE v0.3.1 | 검증 파일 |
+| Linux CPU | CODEYE v0.3.2 | 검증 파일 |
 |---|---|---|
-| x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.1/codeye-v0.3.1-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.1/codeye-v0.3.1-linux-amd64.tar.gz.sha256) |
-| ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.1/codeye-v0.3.1-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.1/codeye-v0.3.1-linux-arm64.tar.gz.sha256) |
+| x86-64 (`amd64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.2/codeye-v0.3.2-linux-amd64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.2/codeye-v0.3.2-linux-amd64.tar.gz.sha256) |
+| ARM64 (`arm64`) | [다운로드](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.2/codeye-v0.3.2-linux-arm64.tar.gz) | [SHA-256](https://github.com/jihoon22-lee/CODEYE/releases/download/v0.3.2/codeye-v0.3.2-linux-arm64.tar.gz.sha256) |
 
 배포 파일과 검증 파일을 같은 폴더에 받고 아래를 실행합니다. ARM64는 `amd64`를 `arm64`로 바꿉니다.
 
 ```sh
-sha256sum -c codeye-v0.3.1-linux-amd64.tar.gz.sha256 &&
-  tar --keep-old-files -xzf codeye-v0.3.1-linux-amd64.tar.gz &&
-  cd codeye-v0.3.1-linux-amd64 &&
+sha256sum -c codeye-v0.3.2-linux-amd64.tar.gz.sha256 &&
+  tar --keep-old-files -xzf codeye-v0.3.2-linux-amd64.tar.gz &&
+  cd codeye-v0.3.2-linux-amd64 &&
   sha256sum -c SHA256SUMS &&
   ./codeye up
 ```
 
-- **이전 배포판을 쓰고 있다면** 새 배포판을 다른 폴더에 풀고 그 폴더에서 `./codeye upgrade`를 실행합니다. 계정·프로젝트·보고서는 그대로 이어집니다. 확인, 이전 실행 파일 백업, 정지, 새 배포판 시작, 결과 확인을 차례로 합니다. [배포판 업그레이드](docs/OPERATIONS.md#배포판-업그레이드)
+- **이전 배포판을 쓰고 있다면** 진행 중인 분석이 끝난 뒤 새 배포판을 다른 폴더에 풀고 그곳에서 `./codeye upgrade --dry-run`으로 확인합니다. 관리형 PostgreSQL을 쓰면 `./codeye upgrade`가 백업 후 서비스를 멈추고 DB를 갱신한 뒤 새 판을 시작합니다. 외부 PostgreSQL을 쓰면 [수동 절차](docs/OPERATIONS.md#배포판-업그레이드)를 따릅니다. [v0.3.1에서 올릴 때](docs/OPERATIONS.md#v031에서-올릴-때)
 - **인터넷이 없는 머신**에는 배포 파일과 검증 파일을 함께 옮기고 압축을 푼 폴더의 `INSTALL.md`를 따릅니다. [폐쇄망 배포팩](docs/OPERATIONS.md#폐쇄망-배포팩)
 
 ## 첫 분석
