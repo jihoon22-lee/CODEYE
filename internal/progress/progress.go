@@ -151,6 +151,7 @@ type Stage struct {
 type View struct {
 	Detail Detail
 	Stages []Stage
+	Phases []Phase
 	Plan   Plan
 }
 
@@ -211,7 +212,8 @@ func Compute(r Run) View {
 	}
 	stages := []Stage{source(r)}
 	if r.Staged {
-		return View{Detail: Recorded, Stages: append(stages, stagedStages(r, byStage, fixed)...), Plan: plan}
+		records := stagedStages(r, byStage, fixed)
+		return View{Detail: Recorded, Stages: append(stages, records...), Phases: phases(r, byStage, fixed, records), Plan: plan}
 	}
 	if r.Status == domain.RunSkipped {
 		// The source was acquired and found unchanged: no stage after it ran

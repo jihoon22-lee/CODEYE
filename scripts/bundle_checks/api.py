@@ -110,6 +110,27 @@ def check_stages(detail, stages: list, order: list[str]) -> None:
         ensure(talk is None or (staged and s["state"] == "running" and talk["number"] <= talk["total"]), "A conversation of a stage that is not running")
 
 
+def check_phases(view: dict, order: list[str]) -> None:
+    """Recount the projection, including partial results of successful tasks."""
+    if "phases" not in view:
+        return
+    phases = view["phases"]
+    records = {s["key"]: s for s in view["stages"] if s["key"] != "source"}
+    ensure(list(records) == order, "Phase projection requires complete stage references")
+    expected = ["understanding", "preparation", "structure", "analysis", "qa", "report"]
+    ensure([p["key"] for p in phases] == expected, "Unexpected analysis phase order")
+    ensure(sorted(k for p in phases for k in p["stages"]) == sorted(order), "Duplicate or missing phase reference")
+    for phase in phases:
+        members = [records[k] for k in phase["stages"]]
+        for name in ("planned", "finished", "succeeded"):
+            values = [s[name] for s in members]
+            ensure(phase[name] == (None if None in values else sum(values)), "Incorrect phase task count")
+        states = {s["record_status"] for s in members} - {"not_applicable"}
+        expected_result = (None if None in states else "not_applicable" if not states else
+                           "partial" if len(states) > 1 else next(iter(states)))
+        ensure(phase["record_status"] == expected_result, "Phase result disagrees with records")
+
+
 def check_activity(doc: dict, order: list[str]) -> None:
     """Cross-field rules of a project activity (docs/API.md)."""
     ensure((doc["run"] is None) == (doc["detail"] is None), "Activity detail must be null exactly without a run")
@@ -118,6 +139,7 @@ def check_activity(doc: dict, order: list[str]) -> None:
         return
     ensure(doc["waiting_reason"] is None or doc["run"]["status"] == "queued", "Waiting reason for a run that is not queued")
     check_stages(doc["detail"], doc["stages"], order)
+    check_phases(doc, order)
 
 
 def api_validator(name: str) -> Draft202012Validator:
@@ -205,6 +227,7 @@ def check_schedule_contracts() -> None:
             ensure(doc["duration_seconds"] == int((instant(doc["finished_at"]) - instant(doc["started_at"])).total_seconds()), "duration_seconds is not finished_at - started_at")
         p = doc["progress"]
         check_stages(p["detail"], p["stages"], order)
+        check_phases(p, order)
         derived = (p["estimated_percent"], p["planned_weight"], p["finished_weight"], p["weight_basis"])
         if p["plan_revision"] is None:
             ensure(derived == (None, None, None, None) and p["plan_changes"] == [], "Plan fields before the plan is fixed")
@@ -303,6 +326,15 @@ def check_schedule_contracts() -> None:
     bad = copy.deepcopy(run)
     bad["progress"]["plan_changes"][0]["reason"] = "heartbeat"
     reject("plan change from a heartbeat", check_progress, bad)
+    bad = copy.deepcopy(staged_run)
+    bad["progress"]["phases"][4]["stages"][1] = "build"
+    reject("counting a stage twice across phases", check_progress, bad)
+    bad = copy.deepcopy(staged_run)
+    bad["progress"]["phases"][1]["record_status"] = "done"
+    reject("succeeded tasks hide a partial record", check_progress, bad)
+    bad = copy.deepcopy(staged_run)
+    bad["progress"]["phases"][2]["planned"] += 1
+    reject("phase totals differ from technical records", check_progress, bad)
     bad = copy.deepcopy(staged_run)
     bad["progress"]["stages"][8]["record_status"] = "done"
     reject("record status of a running stage", check_progress, bad)

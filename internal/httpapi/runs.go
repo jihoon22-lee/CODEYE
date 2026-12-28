@@ -8,6 +8,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
+	"github.com/jihoon22-lee/CODEYE/internal/progress"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
 
@@ -103,6 +104,7 @@ type progressView struct {
 	WaitingReason    *string          `json:"waiting_reason"`
 	Detail           string           `json:"detail"`
 	Stages           []stageView      `json:"stages"`
+	Phases           []progress.Phase `json:"phases,omitempty"`
 	LastEventAt      *time.Time       `json:"last_event_at"`
 	CheckedAt        time.Time        `json:"checked_at"`
 }
@@ -303,6 +305,7 @@ func runViewOf(v postgres.RunView, admin bool) runView {
 	}
 	detail, stages := stagesOf(&v.Stages.View)
 	out.Progress.Detail, out.Progress.Stages = *detail, stages
+	out.Progress.Phases = v.Stages.Phases
 	plan := v.Stages.View.Plan
 	out.Progress.PlanRevision, out.Progress.EstimatedPercent, out.Progress.PlannedWeight = plan.Revision, plan.EstimatedPercent, plan.PlannedWeight
 	out.Progress.PlanChanges = []planChangeView{}

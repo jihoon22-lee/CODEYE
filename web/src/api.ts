@@ -1,3 +1,4 @@
+import { phaseKeys, phaseRecords, type PhaseKey } from './analysisPhases';
 import { analysisFileURL, reportURL } from './reportLinks';
 import { providerErrors } from './providerErrors';
 import { comparisonURL, parseComparison, parseFindingReview, type FindingReviewBody } from './comparison';
@@ -173,7 +174,12 @@ export type StageView = {
   record_status: string | null;
   conversation: { number: number; total: number } | null;
 };
+export type PhaseView = Pick<StageView, 'state' | 'planned' | 'finished' | 'succeeded' | 'record_status'> & {
+  key: PhaseKey;
+  stages: string[];
+};
 export type StageSummary = {
+  phases?: PhaseView[];
   detail: string; // recorded | not_recorded (open string)
   stages: StageView[];
   last_event_at: string | null;
@@ -936,13 +942,37 @@ function parseStage(v: unknown): StageView {
     conversation: o.conversation == null ? null : { number: int(rec(o.conversation).number, 1), total: int(rec(o.conversation).total, 1) },
   };
 }
+// A phase is an optional projection. When a newer server has a different
+// mapping, the complete stage list remains available.
+function parsePhases(v: unknown, stages: StageView[]): PhaseView[] | undefined {
+  if (!Array.isArray(v) || v.length !== phaseKeys.length) return undefined;
+  const byKey = new Map(stages.map(s => [s.key, s]));
+  const phases: PhaseView[] = [];
+  for (const key of phaseKeys) {
+    const o = rec(v[phases.length]);
+    const ids = list(str)(o.stages);
+    const expected = phaseRecords[key];
+    if (o.key !== key || ids.length !== expected.length || ids.some((id, i) => id !== expected[i] || !byKey.has(id))) return undefined;
+    const planned = nullableInt(o.planned), finished = int(o.finished), succeeded = int(o.succeeded);
+    const members = ids.map(id => byKey.get(id)!);
+    const total = (field: 'planned' | 'finished' | 'succeeded') => members.reduce((n, s) => n + (s[field] ?? 0), 0);
+    if (planned !== (members.some(s => s.planned === null) ? null : total('planned')) ||
+        finished !== total('finished') || succeeded !== total('succeeded') || succeeded > finished ||
+        (planned !== null && finished > planned)) throw new TypeError('phase counts');
+    phases.push({ key, stages: ids, state: str(o.state), planned, finished, succeeded, record_status: nullableStr(o.record_status) });
+  }
+  return phases;
+}
 // Shared by project activity and run progress: detail, stages, last_event_at, checked_at.
 function parseStageSummary(o: Record<string, unknown>): StageSummary {
   return { detail: str(o.detail), ...parseStageFacts(o) };
 }
 function parseStageFacts(o: Record<string, unknown>): Omit<StageSummary, 'detail'> {
+  const stages = list(parseStage)(o.stages ?? []);
+  const phases = parsePhases(o.phases, stages);
   return {
-    stages: list(parseStage)(o.stages ?? []),
+    stages,
+    ...(phases && { phases }),
     last_event_at: nullableDate(o.last_event_at),
     checked_at: nullableDate(o.checked_at),
   };

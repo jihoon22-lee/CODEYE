@@ -70,6 +70,7 @@ type activityView struct {
 	OtherActiveRuns int64            `json:"other_active_runs"`
 	Detail          *string          `json:"detail"`
 	Stages          []stageView      `json:"stages"`
+	Phases          []progress.Phase `json:"phases,omitempty"`
 	WaitingReason   *string          `json:"waiting_reason"`
 	LastReport      *reportRefView   `json:"last_report"`
 	LastEventAt     *time.Time       `json:"last_event_at"`
@@ -79,6 +80,9 @@ type activityView struct {
 func activityOf(a postgres.Activity) activityView {
 	v := activityView{OtherActiveRuns: a.OtherActiveRuns, WaitingReason: a.WaitingReason, LastEventAt: a.LastEventAt, CheckedAt: a.CheckedAt}
 	v.Detail, v.Stages = stagesOf(a.Stages)
+	if a.Stages != nil {
+		v.Phases = a.Stages.Phases
+	}
 	if a.Run != nil {
 		v.Run = &activityRunView{ID: a.Run.ID, Status: string(a.Run.Status), RequestedAt: a.Run.RequestedAt}
 	}

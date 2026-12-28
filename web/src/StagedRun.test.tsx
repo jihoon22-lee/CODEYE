@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { StageList } from './StageView';
+import progressExample from '../../examples/run-stages.json';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import example from '../../examples/report-stages.json';
 import { RUN_BODY, parseRun } from './api';
 import { stagedReport } from './analysis/testReports';
@@ -36,6 +38,18 @@ const open = async (project: Record<string, unknown>, over: Record<string, (call
   return app;
 };
 const openRun = (run: unknown, over: Record<string, (call: Call) => Response | undefined> = {}) => open({}, { 'GET /api/v1/runs/run1': () => json(200, run), ...over }, '#/projects/p1/runs/run1');
+it('groups the activity by phase, keeps a partial result and opens its actual records', () => {
+  const summary = parseRun(progressExample).progress.stages!;
+  render(<StageList summary={summary} runStatus="running" />);
+  const phases = screen.getByRole('list', { name: analysisStagesKo.phaseList });
+  expect([...phases.children]).toHaveLength(6);
+  const prepare = within(phases).getByText(analysisStagesKo.phases.preparation).closest('summary')!;
+  expect(prepare.textContent).toContain(analysisStagesKo.recordStatus.partial);
+  fireEvent.click(prepare);
+  expect(prepare.closest('details')!.open).toBe(true);
+  expect(within(prepare.closest('details')!).getAllByRole('button')).toHaveLength(2);
+});
+
 const rows = () => [...document.querySelectorAll<HTMLElement>('ol.stages > li')];
 const rowOf = (name: string) => rows().find(r => r.querySelector('strong')!.textContent === name)!;
 const ON = { send_source_to_model: true, run_build_scripts: true, fetch_dependencies: true };

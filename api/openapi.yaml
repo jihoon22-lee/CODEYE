@@ -3517,6 +3517,29 @@ components:
         단계의 기록이 적은 결과(schemas/analysis-result.schema.json의 stages[].status와 같다). done(모두 했음), partial(일부만 함),
         not_done(하지 못함), not_applicable(이 프로젝트에 해당하지 않음).
       enum: [done, partial, not_done, not_applicable]
+    AnalysisPhases:
+      description: >-
+        단계별 분석의 읽기 순서. task의 진행 상태와 분석 결과를 따로 센다. 원래 단계 기록이 없는 실행에는 보내지 않는다.
+        원본 test는 기존 시험과 추가 시험의 구분이 없으면 한 묶음으로만 연결한다.
+      type: array
+      minItems: 6
+      maxItems: 6
+      items:
+        type: object
+        additionalProperties: false
+        required: [key, stages, state, planned, finished, succeeded, record_status]
+        properties:
+          key: {enum: [understanding, preparation, structure, analysis, qa, report]}
+          stages: {type: array, minItems: 1, uniqueItems: true, items: {$ref: '#/components/schemas/TaskStage'}}
+          state:
+            description: 실제 처리 중인 task가 없고 남은 task가 대기 중이면 waiting. 보고서 게시는 report에 포함한다.
+            allOf: [{$ref: '#/components/schemas/StageState'}]
+          planned: {type: [integer, 'null'], minimum: 0}
+          finished: {type: integer, minimum: 0}
+          succeeded: {type: integer, minimum: 0}
+          record_status:
+            description: 기록이 하나라도 없으면 null. 해당 없음은 분모에서 빼고, 모두 해당 없으면 not_applicable.
+            oneOf: [{$ref: '#/components/schemas/StageRecordStatus'}, {type: 'null'}]
     StageView:
       type: object
       additionalProperties: false
@@ -3592,6 +3615,7 @@ components:
           oneOf:
             - type: 'null'
             - {$ref: '#/components/schemas/StageDetail'}
+        phases: {$ref: '#/components/schemas/AnalysisPhases'}
         stages: {type: array, items: {$ref: '#/components/schemas/StageView'}, description: run이 없거나 not_recorded이면 빈 배열}
         waiting_reason:
           type: [string, 'null']
@@ -4651,6 +4675,7 @@ components:
           properties:
             stage: {type: string, description: run 상태와 같다(기존 의미 유지). 세부 단계는 stages.}
             detail: {$ref: '#/components/schemas/StageDetail'}
+            phases: {$ref: '#/components/schemas/AnalysisPhases'}
             stages: {type: array, items: {$ref: '#/components/schemas/StageView'}, description: 프로젝트 activity.stages와 같은 집계. not_recorded이면 빈 배열.}
             last_event_at: {type: [string, 'null'], format: date-time}
             checked_at: {type: string, format: date-time}

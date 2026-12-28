@@ -534,7 +534,7 @@ Go 모듈·Rust crate·JS/TS 패키지·Python wheel·Java(Maven) JAR 의존성 
 
 ### 표시 단계와 task 단계
 
-- 화면은 `source` 뒤에 [열세 단계](REQUIREMENTS.md#분석-단계)를 그 순서로 모두 표시한다. 보고서 게시 상태는 마지막 단계 `summary`가 이어받는다. `summary`의 task가 모두 끝나고 보고서가 게시되면 그 단계가 끝난다.
+- 화면은 `source` 뒤에 [여섯 단계](API.md#실행-조회와-진행)를 표시한다. [기존 열세 기록](REQUIREMENTS.md#분석-단계)을 각 단계 안에서 열 수 있다. 이전 서버는 원래 순서대로 열세 기록을 표시한다. 보고서 게시 상태는 마지막 단계 `summary`가 이어받는다. `summary`의 task가 모두 끝나고 보고서가 게시되면 그 단계가 끝난다.
 - 이전 방식으로 분석한 실행은 `source`, `environment`, `documents`, (`build`, `test`), `static_analysis`, `code_review`, `report` 순서로 표시한다. `build`·`test`는 그 task가 있을 때만 표시한다.
 - `source`와 `report`는 서버 기록에서 계산한다. 나머지는 task의 단계 키(`tasks.stage`)에서 계산한다.
 - task 단계 enum: `environment`, `documents`, `build`, `static_analysis`, `structure`, `checklist`, `test`, `code_review`, `conformance`, `app`, `load`, `recheck`, `summary`.

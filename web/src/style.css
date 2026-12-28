@@ -822,6 +822,13 @@ li.stage.st-partial, li.stage.st-failed { background: var(--surface); }
 .staged-note > .notice { padding: var(--s2) var(--s3); font-size: var(--fs-sm); }
 
 /* the stages of a staged analysis: one numbered column, read from top to bottom */
+.phase-list { border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.phase-list > li + li { border-top: 1px solid var(--border); }
+.phase-list summary { cursor: pointer; padding: var(--s2) var(--s3); }
+.phase-list summary span { margin-inline: var(--s3); font-size: var(--fs-sm); }
+.phase-list summary small { color: var(--text-muted); display: inline-block; }
+.phase-list .stages { padding: 0 var(--s3) var(--s3); }
+.phase-list .stage { margin-block: var(--s1); }
 ol.stages-numbered { counter-reset: stage; grid-template-columns: minmax(0, 1fr); gap: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
 .stages-numbered li.stage { counter-increment: stage; border: 0; border-bottom: 1px solid var(--border); border-left: 4px solid var(--neutral-line); border-radius: 0; padding: var(--s1) var(--s3); }
 .stages-numbered li.stage:last-child { border-bottom: 0; }

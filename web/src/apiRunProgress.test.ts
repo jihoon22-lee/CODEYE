@@ -30,6 +30,17 @@ describe('run progress contract parsing', () => {
     expect(() => parseRun(bad)).toThrow();
   });
 
+  it('keeps exact phase task counts and falls back to the original records for unknown mappings', () => {
+    expect(parseRun(stagedRun).progress.stages!.phases).toEqual(stagedRun.progress.phases);
+    const bad = structuredClone(stagedRun);
+    bad.progress.phases[1]!.finished++;
+    expect(() => parseRun(bad)).toThrow();
+    const newer = structuredClone(stagedRun);
+    newer.progress.phases[2]!.key = 'renamed';
+    expect(parseRun(newer).progress.stages!.phases).toBeUndefined();
+    expect(parseRun(newer).progress.stages!.stages).toHaveLength(14);
+  });
+
   it('keeps run views without progress fields valid (fields absent, not invented)', () => {
     const v = parseRun(runView());
     expect(v.event_sequence).toBeUndefined();
