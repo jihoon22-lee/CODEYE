@@ -171,6 +171,8 @@ JSON·Markdown·자체 포함 HTML·SARIF는 같은 리비전의 같은 projecti
 
 ## 분석 결과
 
+웹은 [여섯 단계](API.md#실행-조회와-진행)를 먼저 보여 주고 원래의 분석 기록을 함께 둔다. 한 단계에 속한 기록에 일부만 확인한 항목이 있으면 부분 확인으로 읽는다. 이 표시를 위해 저장된 본문을 갱신하거나 과거 모델의 소견을 새로 만들지 않는다.
+
 보고서는 `analysis`로 시작한다. 플랫폼이 [열세 단계의 기록](EXECUTION.md#분석-단계-실행)을 모아 만든다. 모양은 [`report.schema.json`](../schemas/report.schema.json)의 `analysis`, 채운 예시는 [`report-stages.json`](../examples/report-stages.json)이다.
 
 | 필드 | 담는 것 |

@@ -537,6 +537,19 @@
 
 ## 실행 조회와 진행
 
+[실행 예시](../examples/run-stages.json)의 `progress.phases`와 프로젝트 `activity.phases`는 같은 여섯 단계를 준다. 단계별 분석 이외의 실행, 단계 정보가 없는 실행과 이전 서버에는 필드가 없다. 각 원본 키는 기존 `stages`에서 그대로 찾는다.
+
+| key | 화면 | 단계 기록 |
+|---|---|---|
+| understanding | 프로젝트 이해 | environment, documents |
+| preparation | 빌드·기본 검사 | build, static_analysis |
+| structure | 구조 분석 | structure |
+| analysis | AI 코드 분석 | checklist, code_review, conformance, recheck |
+| qa | 실행 QA | test, app, load |
+| report | 보고서 작성 | summary와 게시 상태 |
+
+`planned`, `finished`, `succeeded`는 해당 기록의 task 수다. 계획 전 분모는 null이다. 실행 중인 작업이 없고 미완료 작업이 대기 중이면 `state`는 waiting이다. `record_status`는 하나라도 미기록이면 null이다. 해당 없음은 빼고 모두 했으면 done, 전혀 못 했으면 not_done, 일부만 했으면 partial이다. 모두 해당 없으면 not_applicable이다. 이전 test에 섞인 시험은 분리해 세지 않는다.
+
 `GET /runs/{id}`의 문서는 SSE `run.view` 이벤트와 같다. 주요 필드의 의미는 다음과 같다. 형식은 OpenAPI의 `RunView`와 [`examples/run-progress.json`](../examples/run-progress.json)을 따른다. 입력이 같아 생략된 run은 [`examples/run-skipped.json`](../examples/run-skipped.json), 진행 중인 단계별 분석은 [`examples/run-stages.json`](../examples/run-stages.json)이다.
 
 | 필드 | 규칙 |

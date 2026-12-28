@@ -2,6 +2,12 @@
 // thirteen stages, and what the run screen says while one of them runs. The report and the run
 // screen name a stage the same way.
 export const analysisStagesKo = {
+  phases: {
+    understanding: '프로젝트 이해', preparation: '빌드·기본 검사', structure: '구조 분석',
+    analysis: 'AI 코드 분석', qa: '실행 QA', report: '보고서 작성',
+  },
+  phaseList: '분석 단계',
+  resultUnknown: '결과 미기록',
   choice: {
     label: '분석 방식',
     // Every profile a stored run can have, by its API value.

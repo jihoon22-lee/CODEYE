@@ -15,6 +15,8 @@ import { ReasonLines } from './NotDone';
 import { Occurs, Place, Verdict } from './Problems';
 import { ProblemLinks } from './Promises';
 import { RecordTable } from './Records';
+import { phaseKeys, recordedPhase } from '../analysisPhases';
+import { analysisStagesKo } from '../locales/analysis-stages-ko';
 import { toolSections } from './toolSections';
 
 const s = t.stage;
@@ -32,7 +34,16 @@ function whyOf(x: AnalysisStage): { reason?: string; unblock?: string } | null {
 // about it. A stage opens its record. A reason the stage before already gave is not repeated.
 export function StageIndex() {
   const { analysis, openStage } = useAnalysis();
-  return <ol className="an-stage-index">{analysis.stages.map((x, i) => {
+  const statuses = new Map<string, string>(analysis.stages.filter(x => x.recorded).map(x => [x.id, x.status]));
+  return <>
+    <ol className="plain phase-index" aria-label={analysisStagesKo.phaseList}>
+      {phaseKeys.map(key => {
+        const status = recordedPhase(id => statuses.get(id), key);
+        return <li key={key}><span>{analysisStagesKo.phases[key]}</span>
+          {status ? <StageState status={status} /> : analysisStagesKo.resultUnknown}</li>;
+      })}
+    </ol>
+    <ol className="an-stage-index">{analysis.stages.map((x, i) => {
     const before = analysis.stages[i - 1], why = whyOf(x), last = before && whyOf(before);
     const same = why && last && before.status === x.status && last.reason === why.reason && last.unblock === why.unblock;
     return <li key={x.id} data-stage={x.id} data-stage-status={x.status}>
@@ -41,7 +52,7 @@ export function StageIndex() {
       </button>
       {why && (same ? <p className="an-same-reason">{t.first.sameReason}</p> : <ReasonLines {...why} />)}
     </li>;
-  })}</ol>;
+  })}</ol></>;
 }
 
 export function StageRecords({ open, toggle, history, reveal }: { open: ReadonlySet<StageID>; toggle: (id: StageID) => void; history?: ReportHistory; reveal?: { id: string } }) {

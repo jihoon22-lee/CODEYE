@@ -1,5 +1,5 @@
 import { Fragment, useId, useState, type ReactNode } from 'react';
-import type { Project, StageSummary, StageView } from './api';
+import type { PhaseView, Project, StageSummary, StageView } from './api';
 import { Time } from './CopyText';
 import { formatClock, formatInstant, isStagedProgress, isTerminalRun, runStatusText, shorten, shownStages, stageName, stageStateText, stagesAtWork, partlyByTools, undoneStages } from './format';
 import { analysisStagesKo } from './locales/analysis-stages-ko';
@@ -33,6 +33,22 @@ export function StageList({ summary, runStatus, confirmedAt, showTimes = true }:
     if (stages.length === 0) return <p>{s.noStages}</p>;
     const staged = isStagedProgress(stages);
     const now = stagesAtWork(stages);
+    if (staged && summary.phases) {
+      const source = stages.find(s => s.key === 'source');
+      const byKey = new Map(stages.map(st => [st.key, st]));
+      return <>
+        {source && <ul className="plain stages"><StageItem stage={source} runStatus={runStatus} staged now={now.includes(source)} /></ul>}
+        <ol className="plain phase-list" aria-label={analysisStagesKo.phaseList}>{summary.phases.map(p =>
+          <li key={p.key}><details>
+            <summary><strong>{analysisStagesKo.phases[p.key]}</strong>
+              <span>{phaseState(p, runStatus)}</span>
+              {p.planned !== null && p.planned > 0 && <small>{analysisStagesKo.finishedOf(p.finished, p.planned)}</small>}
+            </summary>
+            <ul className="plain stages">{p.stages.map(key =>
+              <StageItem key={key} stage={byKey.get(key)!} runStatus={runStatus} staged now={byKey.get(key)!.state === 'running'} />)}</ul>
+          </details></li>)}</ol>
+      </>;
+    }
     return <ol className={staged ? 'plain stages stages-numbered' : 'plain stages'}>{stages.map(st => <StageItem key={st.key} stage={st} runStatus={runStatus} staged={staged} now={now.includes(st)} />)}</ol>;
   })();
   // Relative times read faster; the exact time stays in the title and the datetime attribute.
@@ -46,6 +62,18 @@ export function StageList({ summary, runStatus, confirmedAt, showTimes = true }:
     {body}
     {times.length > 0 && <p className="small">{times.map((x, i) => <Fragment key={i}>{i > 0 && ' · '}{x}</Fragment>)}</p>}
   </div>;
+}
+
+function phaseState(phase: PhaseView, status: string) {
+  if (phase.state === 'running') {
+    if (status === 'recovery_required') return rp.recovery.unconfirmedStage;
+    if (status === 'cancel_requested' || status === 'cancelling') return rp.recovery.stoppingStage;
+  }
+  if (phase.state === 'succeeded' && !phase.record_status) return analysisStagesKo.resultUnknown;
+  if (phase.record_status && ['succeeded', 'partial'].includes(phase.state) && Object.hasOwn(analysisStagesKo.recordStatus, phase.record_status)) {
+    return analysisStagesKo.recordStatus[phase.record_status];
+  }
+  return stageStateText(phase.state);
 }
 
 // What the record of an ended stage says, as the look of its row.

@@ -284,6 +284,19 @@ func TestStageRecordsOverHTTP(t *testing.T) {
 		t.Fatalf("a waiting stage %v", got)
 	}
 
+	// Project and run use a single projection. A record that has not
+	// been provided yet cannot be inferred from a successful task.
+	progress := e.do("GET", "/api/v1/runs/"+runID, nil, u.o()).want(t, 200, "").body["progress"].(map[string]any)
+	activity := e.do("GET", "/api/v1/projects/"+f.projectID, nil, u.o()).want(t, 200, "").body["activity"].(map[string]any)
+	phases := progress["phases"].([]any)
+	if len(phases) != 6 || !reflect.DeepEqual(activity["phases"], phases) {
+		t.Fatalf("run and project phases %v, %v", phases, activity["phases"])
+	}
+	analysis := phases[3].(map[string]any)
+	if analysis["key"] != "analysis" || analysis["record_status"] != nil || analysis["finished"] != float64(1) || analysis["succeeded"] != float64(1) || phases[4].(map[string]any)["state"] != "waiting" {
+		t.Fatalf("phases %v", phases)
+	}
+
 	s := e.openStream("", u, runID, "?cursor=0", "")
 	var talk, status map[string]any
 	for _, m := range s.until(func(m sseMessage) bool { return m.data["type"] == "task.status" && m.data["record_status"] != nil }) {

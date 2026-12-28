@@ -71,6 +71,10 @@ describe('the first page of a staged report', () => {
     expect(card('implementation').textContent).toContain('됨 2');
     expect([...document.querySelectorAll<HTMLElement>('[data-open-finding]')].map(b => b.dataset.openFinding)).toEqual(a.priorities.map(p => p.finding_id));
     expect([...document.querySelectorAll<HTMLElement>('.an-stage-index > li')].map(l => l.dataset.stage)).toEqual(a.stages.map(s => s.id));
+    const phases = document.querySelectorAll('.phase-index > li');
+    expect(phases).toHaveLength(6);
+    expect(phases[2]!.textContent).toContain(t.stageStatus.not_done);
+    expect(phases[4]!.textContent).toContain(t.stageStatus.partial);
     // A stage that was not done says why and what would let it be done, without a click.
     const structure = a.stages.find(s => s.id === 'structure')!;
     expect(stageRow('structure').textContent).toContain(t.stageStatus.not_done);
