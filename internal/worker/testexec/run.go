@@ -136,8 +136,16 @@ func unsupported(reason string) analysis.TaskResult {
 func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner executor.Runner) analysis.TaskResult {
 	key := testKind(p.spec.Key)
 	if p.unsupportedScope {
-		if key == pythonRootSuite {
+		switch key {
+		case pythonRootSuite:
 			return unsupported("test_argument_limit")
+		case "python":
+			// Too many roots leaves the module without a selection.
+			// An overlapping root has its own plan, independent of siblings.
+			if len(p.args) == 0 {
+				return unsupported("test_discovery_limit")
+			}
+			return unsupported("test_discovery_overlap")
 		}
 		return unsupported("test_scope_unsupported")
 	}

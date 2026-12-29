@@ -130,6 +130,35 @@ func TestSplitTestTotalsKeepPartialAndFailureDistinct(t *testing.T) {
 	}
 }
 
+func TestUnittestDirectoryInReport(t *testing.T) {
+	for _, tc := range []struct {
+		start, want string
+	}{
+		{"scripts", "app/scripts"},
+		{"checks/more", "app/checks/more"},
+		{"./-checks", "app/-checks"},
+		{"tests", "app"},
+		{".", "app"},
+		{"../other", "app"},
+		{"[REDACTED]", "app"},
+	} {
+		r := Report{}
+		r.Inputs.Profile = domain.ProfileWithTests
+		const key = "test.python.m01.dir01"
+		r.Tasks = []Task{{Key: key, Status: "succeeded"}}
+		r.Executions = []Execution{{
+			TaskKey: key, Name: "test.run", Status: "exited", Cleanup: "confirmed", ExitCode: new(0), Cwd: "app",
+			Argv:      []string{"launcher", "python", "-B", "-m", "unittest", "discover", "--verbose", "-s", tc.start, "-t", "."},
+			TestCases: &TestCaseResults{Runner: "unittest", Counts: resultdoc.Counts{Passed: 3}},
+		}}
+		r.Coverage.TestStatus = overallTestStatus(r.Tasks, testExecutions(r.Executions))
+		rows := secView{view: view{L: Korean, R: r}}.TestRunPart().Table.Rows
+		if len(rows) != 1 || rows[0][0].Note != tc.want || !strings.Contains(rows[0][2].Note, "통과 3") {
+			t.Errorf("start %q: %+v", tc.start, rows)
+		}
+	}
+}
+
 func TestSeparateRootUnittestFailureInReport(t *testing.T) {
 	r := Report{}
 	r.Inputs.Profile = domain.ProfileWithTests

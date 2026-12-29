@@ -1,6 +1,8 @@
 package testexec
 
 import (
+	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -25,11 +27,74 @@ var rootTestName = regexp.MustCompile(`^test[\pL\pN_]*\.py$`)
 
 type pythonSuite struct {
 	start        string
+	starts       map[string]bool // true for a package importable from the module root
 	root         []string
 	rootBytes    int
 	sourceLayout bool
 	pytest       bool
 	candidates   []string
+}
+
+// unittest only descends through directories with __init__.py. Start at
+// the closest ordinary directory, keeping the package chain below it.
+func (s *pythonSuite) addStart(dir, rel string, files map[string]source.Entry) {
+	if s.starts == nil {
+		s.starts = map[string]bool{}
+	}
+	base := path.Dir(rel)
+	for base != "." && base != "tests" {
+		if _, ok := files[path.Join(dir, base, "__init__.py")]; !ok {
+			break
+		}
+		base = path.Dir(base)
+	}
+	if top, _, nested := strings.Cut(rel, "/"); base == "." && nested {
+		s.starts[top] = true
+	} else {
+		s.starts[base] = false
+	}
+}
+
+func (s *pythonSuite) discoveryRoots() []string {
+	if len(s.starts) == 0 {
+		return []string{s.start}
+	}
+	_, tests := s.starts["tests"]
+	roots := make(map[string]bool)
+	for start, pkg := range s.starts {
+		if tests && (start == "tests" || start == ".") {
+			// The tests/ suite and the existing, explicit top-level file
+			// selection must not be rediscovered through ".".
+			continue
+		}
+		if pkg && !tests {
+			start = "."
+		}
+		roots[start] = true
+	}
+	sorted := slices.Sorted(maps.Keys(roots))
+	if tests {
+		return append([]string{"tests"}, sorted...)
+	}
+	return sorted
+}
+
+// A child Python module is a separate job, even when its root looks like
+// an importable package. unittest has no equivalent of pytest --ignore.
+func entersPythonModule(start string, modules []string, files map[string]source.Entry) bool {
+next:
+	for _, child := range modules {
+		if child == start || !pack.UnderDir(child, start) {
+			continue
+		}
+		for dir := child; dir != start; dir = path.Dir(dir) {
+			if _, ok := files[path.Join(dir, "__init__.py")]; !ok {
+				continue next
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // Manifest paths are slash-separated and already clean. Walk their
@@ -92,6 +157,9 @@ func pythonSuites(dirs []string, files map[string]source.Entry, peer bool) map[s
 		if conftest {
 			continue
 		}
+		if peer && rootTestName.MatchString(name) {
+			s.addStart(dir, rel, files)
+		}
 		if strings.HasPrefix(rel, "tests/") {
 			s.start = "tests"
 		} else if s.start == "" {
@@ -127,6 +195,7 @@ func pythonPlans(job analysis.Job, files map[string]source.Entry) ([]testPlan, e
 	dirs = append(dirs, omitted...)
 	suites := pythonSuites(dirs, files, job.Revision != nil)
 	var out []testPlan
+	extra := pack.MaxModules
 	for _, mod := range modules {
 		s := suites[mod.Dir]
 		if s == nil || s.start == "" || !pack.PathInScope(mod.Dir, job.Scope) {
@@ -147,11 +216,35 @@ func pythonPlans(job analysis.Job, files map[string]source.Entry) ([]testPlan, e
 			continue
 		}
 		p.runner = "unittest"
-		p.args = []string{s.start}
-		out = append(out, p)
+		starts := s.discoveryRoots()
+		if len(starts)-1 > extra {
+			// Never present a truncated set of roots as the whole module.
+			p.unsupportedScope = true
+			out = append(out, p)
+			continue
+		}
+		extra -= len(starts) - 1
+		for i, start := range starts {
+			run := p
+			if i > 0 {
+				run.spec.Key += fmt.Sprintf(".dir%02d", i)
+			}
+			if job.Revision != nil && entersPythonModule(path.Join(mod.Dir, start), dirs, files) {
+				run.unsupportedScope = true
+			}
+			pkg := s.starts[start]
+			if strings.HasPrefix(start, "-") {
+				start = "./" + start
+			}
+			run.args = []string{start}
+			if pkg {
+				run.args = append(run.args, "-t", ".")
+			}
+			out = append(out, run)
+		}
 		// Discovery from "." skips a plain tests/ but can revisit tests/
 		// with __init__.py. Name just the top-level files in a second task.
-		if s.start == "tests" && s.rootBytes > 0 {
+		if starts[0] == "tests" && s.rootBytes > 0 {
 			root := task("test."+pythonRootSuite+mod.Suffix, mod.Dir, "Python 모듈 최상위 테스트")
 			root.runner = "unittest"
 			root.pythonSource = p.pythonSource

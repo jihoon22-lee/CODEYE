@@ -140,6 +140,12 @@ def main() -> None:
     test_results = json_file(ROOT / "examples/test-results.json")
     validate_test_results = validators["test-results.schema.json"].validate
     validate_test_results(test_results)
+    directory = json_file(ROOT / "examples/test-results-python.json")
+    validate_test_results(directory)
+    validate_test_results(directory | {"task_key": "test.python.dir64"})
+    for key in ("test.python.dir00", "test.python.m01.dir65", "test.python.dir01.m01", "test.go.dir01"):
+        expect_invalid("invalid unittest start " + key, validate_test_results, directory | {"task_key": key})
+    expect_invalid("non-unittest directory result", validate_test_results, directory | {"runner": "pytest"})
     part = json_file(ROOT / "examples/test-results-go.json")
     validate_test_results(part)
     for key in ("test.go.p00", "test.go.p09", "test.go.p01.m02", "test.python.p01"):

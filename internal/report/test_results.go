@@ -145,6 +145,29 @@ func goTestTargets(argv []string) string {
 	return strings.Join(argv[i:], " ")
 }
 
+// Show only the discovery root, never the launcher or the Python path.
+// Standard "." and tests/ invocations retain their existing module label.
+func unittestDirectory(module string, argv []string) string {
+	if n := len(argv); n >= 2 && argv[n-2] == "-t" && argv[n-1] == "." {
+		argv = argv[:n-2]
+	}
+	n := len(argv)
+	if n < 6 || !slices.Equal(argv[n-6:n-1], []string{"-m", "unittest", "discover", "--verbose", "-s"}) {
+		return module
+	}
+	start := strings.TrimPrefix(argv[n-1], "./")
+	if start == "tests" || strings.Contains(start, "[REDACTED]") || domain.ValidateEvidencePath(start) != nil {
+		return module
+	}
+	if module != "" {
+		start = module + "/" + start
+	}
+	if domain.ValidateEvidencePath(start) != nil {
+		return module
+	}
+	return start
+}
+
 func (v secView) TestRunPart() secPart {
 	if v.testPart != nil {
 		return *v.testPart
@@ -187,6 +210,9 @@ func (v secView) TestRunPart() secPart {
 		directory := execution.Cwd
 		if directory == "." || directory == "[REDACTED]" || domain.ValidateEvidencePath(directory) != nil {
 			directory = ""
+		}
+		if kind == "python" && (directory != "" || execution.Cwd == ".") {
+			directory = unittestDirectory(directory, execution.Argv)
 		}
 		details := []string{}
 		if execution.ExitCode != nil {
