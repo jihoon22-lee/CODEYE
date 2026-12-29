@@ -52,6 +52,7 @@ type facts struct {
 	Order    []string
 	// Entries are records that need no model: which tools ran.
 	Entries map[string][]guide.Entry
+	checks  *basicChecks
 }
 
 // known are a stage's lists with what the platform records by itself in the
@@ -194,6 +195,9 @@ func (w *toolWork) of(stage string) facts {
 	case domain.StageBuild:
 		w.build(&f)
 	case domain.StageStaticAnalysis:
+		if w.job.Revision != nil {
+			f.checks = &basicChecks{}
+		}
 		w.static(&f)
 		if w.job.Revision != nil {
 			w.tests(&f)
@@ -330,7 +334,7 @@ func toolName(key string) string { name, _, _ := strings.Cut(key, "."); return n
 
 // tools are the analyzers that were planned, each with how it went: records
 // the platform can make by itself.
-func (w *toolWork) tools() []guide.Entry {
+func (w *toolWork) tools(checks *basicChecks) []guide.Entry {
 	type tally struct {
 		ran, all, files  int
 		parsed, findings int
@@ -375,6 +379,9 @@ func (w *toolWork) tools() []guide.Entry {
 	var out []guide.Entry
 	for _, name := range names {
 		c := by[name]
+		if checks != nil {
+			checks.analyzer(name, c.all, c.ran, c.parsed)
+		}
 		e := guide.Entry{"name": name, "result": "ran", "note": "플랫폼이 돌렸다"}
 		switch {
 		case c.ran == 0 && c.missing:
@@ -414,7 +421,7 @@ func (w *toolWork) lookup() func(string) (string, bool) {
 // static lists what the report shows first of the static analysis, each
 // under an id a judgement names; the rest is told by counts.
 func (w *toolWork) static(f *facts) {
-	tools := w.tools()
+	tools := w.tools(f.checks)
 	f.Entries["tools"] = tools
 	var lines []string
 	for _, e := range tools {
@@ -692,6 +699,9 @@ func (w *toolWork) tests(f *facts) {
 		if hasCases && (t.result.Status == domain.TaskSucceeded || t.result.Status == domain.TaskFailed ||
 			report.SkippedGoTests(t.result.Status, t.result.Reason, d.Counts)) {
 			counts = &d.Counts
+		}
+		if f.checks != nil {
+			f.Entries["tools"] = append(f.Entries["tools"], f.checks.suite(t, counts, d.Runner))
 		}
 		part := parts.Add(t.spec.Key, counts)
 		if part > 0 {

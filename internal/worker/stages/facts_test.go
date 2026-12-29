@@ -60,7 +60,7 @@ func TestEmptyResultsNeedACompleteParse(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := &toolWork{job: analysis.Job{Revision: &rev}, results: map[string]analysis.TaskResult{}}
 			putTask(t, w, "ruff", domain.StageStaticAnalysis, domain.TaskSucceeded, "", analysis.MediaObservations, result)
-			note := w.tools()[0].Str("note")
+			note := w.tools(nil)[0].Str("note")
 			if strings.Contains(note, "진단 0건") != (name == "clean") || strings.Contains(note, "진단 수 미확인") != (name != "clean") {
 				t.Fatal(note)
 			}
