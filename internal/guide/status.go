@@ -188,6 +188,9 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 		var left []string
 		for _, i := range items {
 			for _, focus := range enumOf(p.form.lists[stage.ID][listChecks].Properties.parts["focus"]) {
+				if p.combined && focus != "errors" {
+					continue
+				}
 				if n := name(i.Str("id"), focus); !seen[n] {
 					left = append(left, n)
 				}

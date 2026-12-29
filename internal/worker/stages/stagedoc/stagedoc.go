@@ -81,6 +81,7 @@ type Document struct {
 	StartedAt time.Time `json:"started_at"`
 	EndedAt   time.Time `json:"ended_at"`
 
+	Reviews       []Review       `json:"independent_reviews,omitempty"`
 	Conversations []Conversation `json:"conversations"`
 	Commands      []Command      `json:"commands"`
 	Connections   []Connection   `json:"connections"`
@@ -225,6 +226,18 @@ type Project struct {
 	Scope    []string `json:"scope"`
 }
 
+// Review preserves a reader's observation, including a dissent or an
+// incomplete inspection. Only the final decision may set the verdict.
+type Review struct {
+	Subject   string   `json:"subject"`
+	Role      string   `json:"role"`
+	Result    string   `json:"result"`
+	Note      string   `json:"note"`
+	Problems  []string `json:"problem_ids,omitempty"`
+	Files     []string `json:"files,omitempty"`
+	Locations []string `json:"locations,omitempty"`
+}
+
 // RequirementSource connects an accepted claim to the exact passage
 // inspected by one reader without copying source text into the report.
 type RequirementSource struct {
@@ -236,9 +249,10 @@ type RequirementSource struct {
 
 // Conversation is one session with the model.
 type Conversation struct {
-	Role    string `json:"role,omitempty"`
-	WorkKey string `json:"work_key,omitempty"`
-	Number  int    `json:"number"`
+	Causes  []Cause `json:"causes,omitempty"`
+	Role    string  `json:"role,omitempty"`
+	WorkKey string  `json:"work_key,omitempty"`
+	Number  int     `json:"number"`
 	// Share are the ids it was responsible for; empty for a stage of one
 	// conversation.
 	Share     []string  `json:"share"`
@@ -448,11 +462,39 @@ func (d Document) check() error {
 		} else if c.Role != "" || c.WorkKey != "" {
 			return errors.New("unversioned assignment")
 		}
+		for _, cause := range c.Causes {
+			if d.Revision == nil || d.Stage != "recheck" || c.Role != "verdict" || !slices.Contains(c.Share, cause.ProblemID) || !digestPattern.MatchString(cause.Signature) || !cause.Within([]string{cause.Location}) {
+				return errors.New("unbound judgment evidence")
+			}
+		}
 		if c.Programs != nil && !c.Programs.Valid() {
 			return errors.New("invalid space programs")
 		}
 		if c.Number != i+1 {
 			return errors.New("the conversations are not numbered in order")
+		}
+	}
+	if len(d.Reviews) > 0 {
+		if d.Revision == nil || d.Stage != "code_review" && d.Stage != "conformance" {
+			return errors.New("unexpected peer review")
+		}
+		field := "checklist_id"
+		results := []string{"problem", "clear", "not_tried"}
+		if d.Stage == "conformance" {
+			field = "promise_id"
+			results = []string{"met", "different", "partial", "missing", "not_tried"}
+		}
+		known := map[string]bool{}
+		for _, e := range part.Lists["checks"] {
+			known[guide.Entry(e).Str(field)] = true
+		}
+		seen := map[[2]string]bool{}
+		for _, review := range d.Reviews {
+			key := [2]string{review.Role, review.Subject}
+			if !known[review.Subject] || !roles[review.Role] || seen[key] || !slices.Contains(results, review.Result) || strings.TrimSpace(review.Note) == "" {
+				return errors.New("unbound peer observation")
+			}
+			seen[key] = true
 		}
 	}
 	if len(d.Requirements) > 0 {

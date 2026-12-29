@@ -283,7 +283,7 @@ def relation_faults(result, plan, commands=None, left=None):
     errors += location_faults(result, "result")
     if commands is not None:
         errors += [f"{at}: 명령 기록에 없는 번호 {c}" for c, at in commands_used(stages, "stages") if c not in commands]
-    return errors + status_faults(stages, items, problems, verdicts, left)
+    return errors + status_faults(stages, items, problems, verdicts, left, result["schema_version"])
 
 
 def stand(problem, verdict):
@@ -325,7 +325,7 @@ def candidates(problems, verdicts, left):
     return sorted((name for name, at in places.items() if group(at) == first), key=lambda name: (*reading_order(places[name]), name))
 
 
-def status_faults(stages, items, problems, verdicts, left):
+def status_faults(stages, items, problems, verdicts, left, version=1):
     """남은 기록보다 높게 적힌 상태를 찾는다."""
     errors = []
     applies = {e["stage"]: e["applies"] for e in stages["environment"]["applicability"]}
@@ -359,7 +359,8 @@ def status_faults(stages, items, problems, verdicts, left):
     lacks("test", "결과가 없는 점검 항목", [i for i in items if i not in {e["checklist_id"] for e in stages["test"]["checks"]}])
     lacks("test", "돌리지 못한 테스트", not_run(stages["test"]["suites"]))
     reviewed = {(e["checklist_id"], e["focus"]) for e in stages["code_review"]["checks"] if e["result"] != "not_tried"}
-    lacks("code_review", "보지 않은 것", [f"{i}({f})" for i in items for f in ("errors", "security") if (i, f) not in reviewed])
+    focuses = ("errors",) if version == 2 else ("errors", "security")
+    lacks("code_review", "보지 않은 것", [f"{i}({f})" for i in items for f in focuses if (i, f) not in reviewed])
     compared = {e["promise_id"] for e in stages["conformance"]["checks"] if e["result"] != "not_tried"}
     lacks("conformance", "대조하지 않은 약속", [p["id"] for p in stages["documents"]["promises"] if p["id"] not in compared])
     tried = {e["checklist_id"] for e in stages["app"]["checks"]}

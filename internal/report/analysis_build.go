@@ -132,6 +132,18 @@ func (s *stageRecord) check(lookup func(string) (string, bool)) error {
 		}
 		return nil
 	}
+	for _, opinion := range s.doc.Reviews {
+		for _, file := range opinion.Files {
+			if _, ok := lookup(file); !ok {
+				return errors.New("peer observation outside snapshot")
+			}
+		}
+		for _, at := range opinion.Locations {
+			if err := place(at); err != nil {
+				return err
+			}
+		}
+	}
 	for _, src := range s.doc.Requirements {
 		if err := place(src.Location); err != nil {
 			return err

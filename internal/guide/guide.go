@@ -82,7 +82,42 @@ type Pack struct {
 func (p *Pack) Combined() *Pack {
 	peer := *p
 	peer.combined = true
+	peer.Stages = slices.Clone(p.Stages)
+	for i := range peer.Stages {
+		st := &peer.Stages[i]
+		switch st.ID {
+		case "structure":
+			st.Receives = slices.Concat(st.Receives, []string{"build.problems", "static_analysis.problems"})
+		case "code_review", "conformance":
+			// Both reviewers work from primary evidence. Neither sees
+			// earlier hypotheses or their sibling's findings.
+			st.Receives = slices.DeleteFunc(slices.Clone(st.Receives), func(s string) bool {
+				return strings.HasSuffix(s, ".problems") || strings.HasPrefix(s, "test.") || s == "structure.risks"
+			})
+		case "test":
+			st.Receives = slices.Concat(st.Receives, []string{"code_review.problems", "conformance.problems"})
+		}
+	}
 	return &peer
+}
+
+// Sequence is the order of execution. The on-disk fields retain the same
+// order for comparisons of previously saved results.
+func (p *Pack) Sequence() []Stage {
+	if !p.combined {
+		return p.Stages
+	}
+	out := make([]Stage, 0, len(p.Stages))
+	for _, stage := range p.Stages {
+		if stage.ID == "test" {
+			continue
+		}
+		if stage.ID == "app" {
+			out = append(out, *p.Stage("test"))
+		}
+		out = append(out, stage)
+	}
+	return out
 }
 
 // Default is the guide this executable carries.
@@ -256,6 +291,17 @@ func (p *Pack) Form(stage string) json.RawMessage {
 				one["maxItems"] = p.form.mostOf(stage, name)
 				one["description"] = "문서가 사용자에게 한 약속"
 				raw, _ = marshal(one)
+			}
+			if p.combined && stage == "code_review" && name == "checks" {
+				var shape struct {
+					Items struct {
+						Properties map[string]json.RawMessage `json:"properties"`
+					} `json:"items"`
+				}
+				if err := json.Unmarshal(raw, &shape); err != nil {
+					panic(err)
+				}
+				raw = bytes.Replace(raw, shape.Items.Properties["focus"], []byte(`{"type":"string","enum":["errors"],"description":"기능 정확성과 상태 처리"}`), 1)
 			}
 			lists[name] = raw
 			need(raw)

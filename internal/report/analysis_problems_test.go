@@ -5,6 +5,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
 const (
@@ -73,6 +76,47 @@ func TestSharedProblemEvidence(t *testing.T) {
 	}
 	if err := ValidateStored(Project(r, false)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestReviewGroupingRequiresTheSameObservedCause(t *testing.T) {
+	for _, variant := range []string{"same", "trigger", "line", "severity", "unconfirmed", "unread"} {
+		t.Run(variant, func(t *testing.T) {
+			s := newStagesRun(t)
+			s.peer = true
+			e, v := repeatProblem(t, s, "app")
+			e["title"] = "최대 대여 수량을 넘는다"
+			first := s.entry(t, "recheck", "verdicts", "problem_id", limitProblem)
+			first["locations"] = []any{"app/loans.py:39"}
+			v["locations"] = []any{"app/loans.py:37-44"}
+			topic := domain.Digest([]byte("same trigger and effect"))
+			s.causes = []stagedoc.Cause{{ProblemID: limitProblem, Location: "app/loans.py:39", Signature: topic}, {ProblemID: repeatedLimit, Location: "app/loans.py:39", Signature: topic}}
+			switch variant {
+			case "trigger":
+				s.causes[1].Signature = domain.Digest([]byte("other trigger"))
+			case "line":
+				s.causes[1].Location = "app/loans.py:43"
+			case "severity":
+				e["severity"] = "high"
+			case "unconfirmed":
+				v["verdict"] = "unconfirmed"
+			case "unread":
+				v["locations"] = []any{"app/loans.py:41"}
+			}
+			r := s.build(t)
+			ids := r.Analysis.Results.Error.FindingIDs
+			if !slices.Contains(ids, "problem_"+limitProblem) || slices.Contains(ids, "problem_"+repeatedLimit) != (variant != "same") {
+				t.Fatalf("unexpected ids %v", ids)
+			}
+			if variant == "same" {
+				f := r.finding(t, "problem_"+limitProblem)
+				for _, id := range []string{"C8", "C11", "C50"} {
+					if !slices.Contains(f.Problem.Commands, id) {
+						t.Errorf("lost %s", id)
+					}
+				}
+			}
+		})
 	}
 }
 

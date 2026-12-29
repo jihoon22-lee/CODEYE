@@ -401,7 +401,7 @@ func (b *Book) problem(id string) Entry {
 			return k.entry
 		}
 	}
-	for _, s := range b.pack.Stages {
+	for _, s := range b.pack.Sequence() {
 		if s.ID == b.stage.ID {
 			break
 		}
@@ -418,7 +418,7 @@ func (b *Book) problem(id string) Entry {
 }
 
 func (b *Book) earlierProblem(id string) string {
-	for _, s := range b.pack.Stages {
+	for _, s := range b.pack.Sequence() {
 		if s.ID == b.stage.ID {
 			break
 		}

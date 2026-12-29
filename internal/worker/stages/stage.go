@@ -58,6 +58,9 @@ type attempt struct {
 	work      *agentHistory
 	role      string
 	citations *documentReader
+	partition int
+	prior     string
+	disputes  map[string][]string
 	h         *Handler
 	guide     *guide.Pack
 	limits    Limits
@@ -224,6 +227,7 @@ type outcome struct {
 	lists        map[string][]guide.Entry
 	turns        []guide.Turn
 	requirements []stagedoc.RequirementSource
+	reviews      []stagedoc.Review
 	// condition is the code of a stage no conversation was held for.
 	condition   string
 	status      domain.TaskStatus
@@ -317,6 +321,14 @@ func (a *attempt) decide(ctx context.Context, st *guide.Stage, f facts, runner e
 		switch domain.Stage(st.ID) {
 		case domain.StageDocuments:
 			return a.documents(ctx, st, f, runner)
+		case domain.StageStructure:
+			return a.structureReview(ctx, st, f, runner)
+		case domain.StageChecklist:
+			return a.discover(ctx, st, f, runner)
+		case domain.StageCodeReview, domain.StageConformance:
+			return a.inspect(ctx, st, f, runner)
+		case domain.StageRecheck:
+			return a.judge(ctx, st, f, runner, shares, over)
 		case domain.StageEnvironment, domain.StageBuild, domain.StageStaticAnalysis:
 			role := st.ID
 			if role == "static_analysis" {
@@ -481,6 +493,9 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 	out := outcome{first: len(a.evidence.commands())}
 	before := a.change.before(st.ID, a.before)
 	dir := filepath.Join(a.dir(), st.ID, a.role)
+	if a.partition > 0 && st.ID != "documents" {
+		dir = filepath.Join(dir, fmt.Sprint(a.partition))
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return a.without(st, f, conditionOf(ReasonWorkspace), guide.StatusNotDone)
 	}
@@ -570,7 +585,17 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		if queueErr != nil {
 			// A missing grant or an unaccepted result cannot support a
 			// verdict. No provisional decision from this turn is published.
-			return a.queueFailure(st, f, r, queueErr)
+			if a.partition == 0 || len(turns) == 0 || r.uncertain || r.broken != nil {
+				return a.queueFailure(st, f, r, queueErr)
+			}
+			// Only the unacknowledged conversation was rolled back. Keep
+			// accepted siblings and leave their remaining scope explicit.
+			out.begun = out.begun[:len(out.begun)-1]
+			out.stopped = append(out.stopped, r.stopped...)
+			c := conditionOf(ReasonWorkQueue)
+			turns = append(turns, guide.Turn{Share: share, Cut: c.Reason, Unblock: c.Unblock})
+			limit(ReasonWorkQueue)
+			continue
 		}
 		if commands && a.restore(ctx, &out) != nil {
 			limit(LimNotRestored)
@@ -635,9 +660,11 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		if review != nil {
 			review.finish(book, r)
 		} else if st.Per == guide.PerProblem {
-			if check := proposedExclusion(share[st.Each[0]][0], book, r, within); check != nil {
-				reviews = append(reviews, check)
-				shares = append(shares, share)
+			for _, problem := range share[st.Each[0]] {
+				if check := proposedExclusion(problem, book, r, within); check != nil {
+					reviews = append(reviews, check)
+					shares = append(shares, guide.Share{st.Each[0]: {problem}})
+				}
 			}
 		}
 		turns = append(turns, r.turn)
@@ -854,7 +881,7 @@ func (a *attempt) write(st *guide.Stage, order int, spec analysis.TaskSpec, f fa
 	if a.job.Revision != nil {
 		digest = a.job.Revision.GuideSHA256
 	}
-	d := stagedoc.Document{Revision: a.job.Revision, Requirements: out.requirements, RunID: a.job.RunID, AttemptID: a.job.AttemptID, Snapshot: a.job.Snapshot.Digest, TaskKey: spec.Key, Stage: st.ID, Title: st.Title, Order: order + 1,
+	d := stagedoc.Document{Reviews: out.reviews, Revision: a.job.Revision, Requirements: out.requirements, RunID: a.job.RunID, AttemptID: a.job.AttemptID, Snapshot: a.job.Snapshot.Digest, TaskKey: spec.Key, Stage: st.ID, Title: st.Title, Order: order + 1,
 		GuideSHA256: digest, Project: stagedoc.Project(a.before.Project), Result: part, Why: out.Why, Condition: out.condition, Changes: out.Changes,
 		StartedAt: started, EndedAt: time.Now().UTC(), Conversations: out.talks, Commands: commands, ChangedFiles: slices.Clone(out.changed), Findings: f.Findings, Limitations: out.limitations, Saved: a.kept.record(st.ID),
 		Earlier: a.earlier.record(st.ID), Change: a.change.record(st.ID, a.before.Stages[st.ID])}

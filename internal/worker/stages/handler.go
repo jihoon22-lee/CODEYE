@@ -177,7 +177,7 @@ func (h *Handler) Plan(ctx context.Context, job analysis.Job) ([]analysis.TaskSp
 		}
 		by[t.Stage] = append(by[t.Stage], t)
 	}
-	for _, s := range h.cfg.Guide.Stages {
+	for _, s := range h.attempt(job).guide.Sequence() {
 		id := domain.Stage(s.ID)
 		out = append(out, by[id]...)
 		delete(by, id)
@@ -186,7 +186,6 @@ func (h *Handler) Plan(ctx context.Context, job analysis.Job) ([]analysis.TaskSp
 	if len(by) > 0 {
 		return nil, errors.New("stages: a base task belongs to no stage")
 	}
-	h.attempt(job)
 	return out, nil
 }
 

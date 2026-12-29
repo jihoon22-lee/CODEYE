@@ -19,8 +19,23 @@ func (a *attempt) assignment(st *guide.Stage, role string) (*guide.Stage, bool) 
 	}
 	copy := *st
 	switch role {
-	case "checks":
+	case "checks", "architecture", "flow", "recovery":
 		copy.Text = text
+	case "contract_scan", "behavior_scan", "state_scan", "boundary_scan":
+		copy.Text = strings.Join([]string{text, a.guide.Roles["discovery"]}, "\n\n")
+		copy.Receives = slices.DeleteFunc(slices.Clone(st.Receives), func(s string) bool {
+			return strings.HasSuffix(s, ".problems") || s == "structure.risks" || role == "behavior_scan" && s == "documents.promises"
+		})
+	case "trace", "counterexample":
+		subject := "detail"
+		if st.ID == "conformance" {
+			subject = "contract"
+		}
+		copy.Text = strings.Join([]string{text, a.guide.Roles[subject]}, "\n\n")
+	case "verdict":
+		copy.Text = text
+	case "referee":
+		copy.Text = text + "\n\n" + a.guide.Roles["verdict"]
 	case "clauses", "journey":
 		copy.Text = strings.Join([]string{st.Text, text, a.guide.Roles["requirements"]}, "\n\n")
 	default:
@@ -33,11 +48,14 @@ func (a *attempt) assignment(st *guide.Stage, role string) (*guide.Stage, bool) 
 // a different session, record book and directory. Only the coordinator
 // may start a command, update earlier stages or publish the combined result.
 type reader struct {
-	role   string
-	shares []guide.Share
+	role         string
+	shares       []guide.Share
+	scope        *guide.Result
+	instructions []string
 }
 type submission struct {
-	role string
+	role   string
+	halted string
 	outcome
 	citations *documentReader
 }
@@ -52,6 +70,10 @@ func (a *attempt) readers(ctx context.Context, st *guide.Stage, f facts, runner 
 			r.role = job.role
 			child := *a
 			child.role, child.tell = job.role, nil
+			child.partition = i + 1
+			if job.scope != nil {
+				child.before = job.scope
+			}
 			defer func() {
 				if recover() != nil {
 					r.outcome = child.without(st, f, conditionOf(ReasonWorkQueue), guide.StatusNotDone)
@@ -69,12 +91,14 @@ func (a *attempt) readers(ctx context.Context, st *guide.Stage, f facts, runner 
 			}
 			data := f
 			data.Sections = slices.Clone(f.Sections)
+			data.add("이 역할이 맡은 범위", job.instructions...)
 			shares := job.shares
 			if len(shares) == 0 {
 				shares = []guide.Share{nil}
 			}
 			stage.Commands = guide.CommandsNone
 			r.outcome = child.hold(ctx, stage, data, runner, slices.Clone(shares), nil, false, "")
+			r.halted = child.halted
 		})
 	}
 	group.Wait()
@@ -118,13 +142,24 @@ func (a *attempt) joinReaders(st *guide.Stage, f facts, results []submission, li
 			}
 		}
 	}
+	if len(results) == 0 {
+		return a.nothing(st, f)
+	}
+	// An unavailable provider should not be retried indefinitely on every
+	// new assignment. One healthy lane still gets to continue.
+	if a.halted == "" && !slices.ContainsFunc(results, func(r submission) bool { return r.halted == "" }) {
+		a.halted = results[0].halted
+	}
 	if len(out.turns) == 0 {
 		for _, r := range results {
 			if r.reason == nodeRecovery {
 				return r.outcome
 			}
 		}
-		return results[0].outcome
+		// Keep the starting records even if none of the sessions opened.
+		closed := results[0].outcome
+		closed.lists = lists
+		return closed
 	}
 	if failures == len(results) || out.reason == nodeRecovery {
 		out.status = domain.TaskFailed
@@ -134,7 +169,7 @@ func (a *attempt) joinReaders(st *guide.Stage, f facts, results []submission, li
 	record := guide.Records{Lists: lists, Turns: out.turns, Findings: f.Order, Narrowed: a.change != nil}
 	out.Settled = a.guide.Settle(st, a.change.before(st.ID, a.before), record)
 	if omitted > 0 {
-		incomplete = append(incomplete, fmt.Sprintf("양식에 담지 못한 기록 %d건", omitted))
+		incomplete = append(incomplete, fmt.Sprintf("확인하지 못했거나 양식에 담지 못한 기록 %d건", omitted))
 	}
 	if len(incomplete) > 0 && out.Status != guide.StatusNotDone {
 		out.Status, out.Why = guide.StatusPartial, guide.WhyIncomplete
