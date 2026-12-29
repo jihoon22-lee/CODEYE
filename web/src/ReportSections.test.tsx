@@ -124,6 +124,28 @@ describe('existing test results', () => {
     expect(within(table).queryByText('test.go')).toBeNull();
   });
 
+  it('labels separate unittest roots with their relative discovery paths', () => {
+    const doc = testReport();
+    doc.builder.version = '19';
+    const key = 'test.python.m01.dir01';
+    doc.tasks.push({ key, status: 'succeeded', reason: null });
+    const command = { name: 'test.run', task_key: key, status: 'exited', exit_code: 0, cleanup: 'confirmed',
+      stdout_truncated: false, stderr_truncated: false, cwd: 'app',
+      argv: ['launcher', 'python', '-B', '-m', 'unittest', 'discover', '--verbose', '-s', 'scripts', '-t', '.'],
+      test_cases: { runner: 'unittest', counts: { passed: 3, failed: 0, skipped: 0 } } };
+    doc.executions.push(command);
+    const { container } = render(<ReportDocument report={parseAnalysisReport(doc, doc.run_id)} />);
+    const table = container.querySelector<HTMLElement>('.report-test-results table')!;
+    const row = within(table).getByText('unittest').closest('tr')!;
+    expect(row.textContent).toContain('app/scripts');
+    expect(row.textContent).toContain('통과 3');
+    for (const path of ['../other', '[REDACTED]', 'tests', '.']) {
+      command.argv[7] = path;
+      const result = parseAnalysisReport(doc, doc.run_id).testResults;
+      expect(result?.tasks.find(t => t.key === key)?.directory).toBe('app');
+    }
+  });
+
   it('shows a failing module-root unittest separately from tests directory results', () => {
     const doc = testReport();
     doc.builder.version = '19';

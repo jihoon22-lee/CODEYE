@@ -802,6 +802,8 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 
 [나눠 실행한 Go 테스트](EXECUTION.md#기존-테스트-실행)는 `test.go`나 `test.go.m01` 같은 모듈 작업 키 뒤에 `.p01`부터 `.p08`까지 묶음 번호를 붙인다. `executions`에서 묶음별 `test.run`을 구분한다. [결과 예시](../examples/test-results-go.json)처럼 실행마다 별도로 기록하므로 전체 건수는 `test_cases`가 있는 실행끼리만 더한다. 집계가 없는 묶음은 작업의 상태와 사유를 참조한다.
 
+[unittest 탐색](EXECUTION.md#기존-테스트-실행)에서는 첫 시작점의 키가 `test.python` 또는 `test.python.m01` 등이다. 같은 모듈의 추가 시작점에는 `.dir01`부터 `.dir64`까지 붙인다. [별도 폴더의 결과](../examples/test-results-python.json)도 각자 실행한 `test.run`과 연결한다. 최상위 파일 전용 키 `test.python-root`와 pytest에는 폴더 번호가 없다.
+
 **테스트 케이스.** 생성기 19부터 `executions[].test_cases`는 이번 `test.run`에 연결된 `runner`, `counts.{passed,failed,skipped}`를 제공한다. 코드 포함 응답의 선택 필드 `cases`는 최대 128개이며 검증한 위치만 경로·줄을 갖는다. 전체 개수는 표본 길이와 다를 수 있다. 코드 미포함 응답에서는 `cases`를 생략한다. [보고서 스키마](../schemas/report.schema.json)
 
 **발췌와 내보내기.** 발췌는 고정 스냅샷에 저장한 원문이다.

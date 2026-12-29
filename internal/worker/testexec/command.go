@@ -97,7 +97,9 @@ func (h *Handler) commandWith(goTool *govet.Handler, job analysis.Job, p testPla
 		}
 		env := nativeEnv(joinPath([]string{filepath.Dir(h.tools.Python)}, toolPath))
 		env["PYTHONNOUSERSITE"], env["PYTHONDONTWRITEBYTECODE"], env["PYTHONIOENCODING"] = "1", "1", "utf-8"
-		site := python.PreparedSite(job, h.tools.DependencyCacheRoot, p.spec.Key, "test."+key, p.dir)
+		// Additional discovery roots share the owning module's dependency tree.
+		moduleTask, _, _ := strings.Cut(p.spec.Key, ".dir")
+		site := python.PreparedSite(job, h.tools.DependencyCacheRoot, moduleTask, "test."+key, p.dir)
 		if imports := pythonImports(dir, p.pythonSource, site); imports != "" {
 			env["PYTHONPATH"] = imports
 		}
@@ -108,7 +110,7 @@ func (h *Handler) commandWith(goTool *govet.Handler, job analysis.Job, p testPla
 			args = append([]string{"-B", "-m", "pytest", "-o", "junit_family=xunit1",
 				"--junitxml=" + filepath.Join(scratch, "framework-report")}, p.args...)
 		} else {
-			args = []string{"-B", "-m", "unittest", "discover", "--verbose", "-s", p.args[0]}
+			args = append([]string{"-B", "-m", "unittest", "discover", "--verbose", "-s"}, p.args...)
 		}
 		return executor.Spec{Executable: h.tools.Python, Args: args, Env: env}, ""
 	case key == "rust" || key == "rust-nextest":

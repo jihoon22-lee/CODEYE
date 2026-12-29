@@ -26,7 +26,7 @@ const (
 var (
 	invalid = errors.New("invalid test result evidence")
 	digest  = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	taskKey = regexp.MustCompile(`^test\.(?:[a-z0-9-]+(?:\.m[0-9]{2,})?|go(?:\.m[0-9]{2,})?\.p0[1-8])$`)
+	taskKey = regexp.MustCompile(`^test\.(?:[a-z0-9-]+(?:\.m[0-9]{2,})?|go(?:\.m[0-9]{2,})?\.p0[1-8]|python(?:\.m[0-9]{2,})?\.dir(?:0[1-9]|[1-5][0-9]|6[0-4]))$`)
 )
 
 type Counts struct {
@@ -88,7 +88,8 @@ func Decode(body []byte, want Expect) (Document, error) {
 
 func (doc Document) validate(want Expect) error {
 	if doc.SchemaVersion != Version || !domain.ValidID(doc.RunID) || !domain.ValidID(doc.AttemptID) || !digest.MatchString(doc.Snapshot) ||
-		!taskKey.MatchString(doc.TaskKey) || !digest.MatchString(doc.StdoutSHA256) || !digest.MatchString(doc.StderrSHA256) ||
+		!taskKey.MatchString(doc.TaskKey) || strings.HasPrefix(doc.TaskKey, "test.python.") && strings.Contains(doc.TaskKey, ".dir") && doc.Runner != "unittest" ||
+		!digest.MatchString(doc.StdoutSHA256) || !digest.MatchString(doc.StderrSHA256) ||
 		doc.RunID != want.RunID || doc.AttemptID != want.AttemptID || doc.Snapshot != want.Snapshot || doc.TaskKey != want.TaskKey ||
 		doc.StdoutSHA256 != want.StdoutSHA256 || doc.StderrSHA256 != want.StderrSHA256 {
 		return invalid

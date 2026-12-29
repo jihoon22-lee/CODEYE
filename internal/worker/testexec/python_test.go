@@ -271,3 +271,142 @@ func BenchmarkPythonModuleTestPlanning(b *testing.B) {
 		})
 	}
 }
+func TestUnittestDiscoversOrdinaryDirectoriesOnce(t *testing.T) {
+	python := availableTool(t, "python3")
+	const check = "import unittest\nclass Cart(unittest.TestCase):\n def test_count(self): self.assertEqual(1, 1)\n"
+	files := map[string]string{
+		"pyproject.toml":                              "[project]\nname='cart'\n",
+		"src/cart.py":                                 "COUNT = 1\n",
+		"scripts/test_total.py":                       "import unittest\nfrom cart import COUNT\nfrom prices import TOTAL\nclass Price(unittest.TestCase):\n def test_actual(self): self.assertEqual(COUNT,TOTAL)\n",
+		"scripts/prices.py":                           "TOTAL = 1\n",
+		"scripts/regression/__init__.py":              "",
+		"scripts/regression/test_tax.py":              check,
+		"scripts/regression/testdata/test_ignored.py": check,
+		"tests/test_total.py":                         check,
+		"tests/boundaries/test_total.py":              check,
+		"test_total.py":                               check,
+		"labels/__init__.py":                          "COUNT = 1\n",
+		"labels/test_total.py":                        "import unittest\nfrom . import COUNT\nclass Name(unittest.TestCase):\n def test_count(self): self.assertEqual(COUNT, 1)\n",
+		"testdata/test_extra.py":                      check,
+		"other/pyproject.toml":                        "[project]\nname='independent'\n",
+		"other/checks/test_total.py":                  check,
+	}
+	job := packtest.NewFixture(t, "", files, domain.Scope{}).Job
+	rev := domain.NewAnalysisRevision(strings.Repeat("a", 64))
+	job.Revision, job.AllowRepositoryCode = &rev, true
+	job.RunID, job.AttemptID = domain.NewID(), domain.NewID()
+	list, err := plans(job)
+	want := []struct {
+		key, module, start string
+		count              int
+	}{
+		{"test.python", ".", "tests", 1},
+		{"test.python.dir01", ".", "labels", 1},
+		{"test.python.dir02", ".", "scripts", 2},
+		{"test.python.dir03", ".", "tests/boundaries", 1},
+		{"test.python-root", ".", "test_total.py", 1},
+		{"test.python.m01", "other", "checks", 1},
+	}
+	if err != nil || len(list) != len(want) {
+		t.Fatalf("plans: %+v %v", list, err)
+	}
+	for i, w := range want {
+		p := list[i]
+		if p.spec.Key != w.key || p.dir != w.module || p.runner != "unittest" || len(p.args) == 0 || p.args[0] != w.start || !p.spec.Required {
+			t.Fatalf("plan %d: %+v, want %+v", i, p, w)
+		}
+		runFrameworkJob(t, Config{Python: python}, job, p.spec.Key, func(doc resultdoc.Document, r analysis.TaskResult) {
+			if r.Status != domain.TaskSucceeded || doc.Counts != (resultdoc.Counts{Passed: w.count}) {
+				t.Errorf("%s: %+v %v %s", w.key, doc.Counts, r.Status, r.Reason)
+			}
+		})
+	}
+}
+
+func TestUnittestRootsRespectExistingCollectionAndScope(t *testing.T) {
+	rev := domain.NewAnalysisRevision(strings.Repeat("a", 64))
+	for _, tc := range []struct {
+		name string
+		more map[string]string
+		want []string
+	}{
+		{"only plain folder", nil, []string{"scripts"}},
+		{"ordinary packages", map[string]string{"scripts/__init__.py": "", "scripts/deep/__init__.py": "", "scripts/deep/test_value.py": ""}, []string{"."}},
+		{"module and directory", map[string]string{"test_top.py": ""}, []string{".", "scripts"}},
+		{"nested folder", map[string]string{"scripts/more/test_more.py": ""}, []string{"scripts", "scripts/more"}},
+		{"option like directory", map[string]string{"-v/test_more.py": ""}, []string{"./-v", "scripts"}},
+		{"pytest owns discovery", map[string]string{"pytest.ini": "[pytest]\n"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{"pyproject.toml": "[project]\nname='cart'\n", "scripts/test_unit.py": "import unittest\n"}
+			for k, v := range tc.more {
+				files[k] = v
+			}
+			job := packtest.NewFixture(t, "", files, domain.Scope{}).Job
+			if prev, err := plans(job); err != nil || len(prev) != 1 || (tc.want != nil && !slices.Equal(prev[0].args, []string{"."})) {
+				t.Fatalf("legacy %v %v", prev, err)
+			}
+			job.Revision = &rev
+			got, err := plans(job)
+			if err != nil || len(got) != max(1, len(tc.want)) {
+				t.Fatalf("%v %v", got, err)
+			}
+			if tc.want == nil {
+				if got[0].runner != "pytest" || len(got[0].args) != 0 {
+					t.Errorf("unexpected pytest filters: %+v", got)
+				}
+			}
+			for i, w := range tc.want {
+				if !slices.Equal(got[i].args, []string{w}) {
+					t.Errorf("root %d: %v, want %q", i, got[i].args, w)
+				}
+			}
+			job.Scope = domain.Scope{Kind: "paths", Paths: []string{"scripts/test_unit.py"}}
+			if scoped, err := plans(job); err != nil || len(scoped) != 1 || scoped[0].spec.Key != noEntries {
+				t.Errorf("broadened file scope: %+v %v", scoped, err)
+			}
+		})
+	}
+}
+
+func TestUnittestRootsAreBoundedBeforeExecution(t *testing.T) {
+	files := map[string]string{"pyproject.toml": "[project]\nname='cart'\n"}
+	for i := range 66 {
+		files[fmt.Sprintf("suite%d/test_a.py", i)] = "import unittest\n"
+	}
+	job := packtest.NewFixture(t, "", files, domain.Scope{}).Job
+	rev := domain.NewAnalysisRevision(strings.Repeat("b", 64))
+	job.Revision, job.AllowRepositoryCode = &rev, true
+	list, err := plans(job)
+	if err != nil || len(list) != 1 || !list[0].unsupportedScope {
+		t.Fatalf("unbounded or truncated roots: %v %v", list, err)
+	}
+	r := New(nil, Config{}).Run(t.Context(), job, list[0].spec, &executor.Executor{})
+	if r.Status != domain.TaskUnsupported || r.Reason != "test_discovery_limit" || len(r.Executions) > 0 {
+		t.Fatalf("unexpected execution: %v", r)
+	}
+}
+
+func TestUnittestDoesNotRunAnImportableChildModuleTwice(t *testing.T) {
+	files := map[string]string{
+		"pyproject.toml":               "[project]\nname='cart'\n",
+		"scripts/test_value.py":        "import unittest\n",
+		"scripts/child/pyproject.toml": "[project]\nname='child'\n",
+		"scripts/child/__init__.py":    "",
+		"scripts/child/test_value.py":  "import unittest\n",
+		"tools/test_value.py":          "import unittest\n",
+	}
+	job := packtest.NewFixture(t, "", files, domain.Scope{}).Job
+	rev := domain.NewAnalysisRevision(strings.Repeat("c", 64))
+	job.Revision = &rev
+	list, err := plans(job)
+	if err != nil || len(list) != 3 || !list[0].unsupportedScope || list[1].unsupportedScope || list[2].unsupportedScope ||
+		list[0].args[0] != "scripts" || list[1].args[0] != "tools" || list[2].dir != "scripts/child" {
+		t.Fatalf("crossed module boundary or skipped unrelated work: %+v %v", list, err)
+	}
+	job.AllowRepositoryCode = true
+	r := New(nil, Config{}).Run(t.Context(), job, list[0].spec, &executor.Executor{})
+	if r.Status != domain.TaskUnsupported || r.Reason != "test_discovery_overlap" || len(r.Executions) != 0 {
+		t.Fatalf("mixed parent and child modules: %+v", r)
+	}
+}

@@ -609,6 +609,20 @@ function testPart(key: string, argv: unknown): TestResult['part'] {
   return { number: Number(number), targets: targets.reverse() };
 }
 
+function testDirectory(key: string, cwd: string, argv: unknown): string | null {
+  if (cwd !== '.' && (cwd === '[REDACTED]' || !snapshotPath(cwd))) return null;
+  if (key.split('.')[1] !== 'python' || !Array.isArray(argv)) return cwd;
+  const end = argv.at(-2) === '-t' && argv.at(-1) === '.' ? argv.length - 2 : argv.length;
+  const command = ['-m', 'unittest', 'discover', '--verbose', '-s'];
+  if (end < 6 || !command.every((arg, i) => argv[end - 6 + i] === arg)) return cwd;
+  const last = argv[end - 1];
+  if (typeof last !== 'string') return cwd;
+  const start = last.replace(/^\.\//, '');
+  if (start === 'tests' || start.includes('[REDACTED]') || !snapshotPath(start)) return cwd;
+  const path = cwd === '.' ? start : cwd + '/' + start;
+  return snapshotPath(path) ? path : cwd;
+}
+
 export function parseAnalysisReport(
   value: unknown,
   expectedID: string,
@@ -820,8 +834,7 @@ export function parseAnalysisReport(
         const result = confirmed && task.status === 'succeeded' && exit === 0 ? 'passed' :
           confirmed && task.status === 'failed' && (exit !== 0 || (caseResults.get(task.key)?.failed ?? 0) > 0) && task.reason !== 'no_tests_executed' ? 'failed' : 'unverified';
         const cwd = typeof e?.cwd === 'string' ? e.cwd : '';
-        const directory = cwd === '.' || cwd && cwd !== '[REDACTED]' && !/[:\\\u0000-\u001f\u007f]/.test(cwd) &&
-          cwd.split('/').every(segment => segment && segment !== '.' && segment !== '..') ? cwd : null;
+        const directory = testDirectory(task.key, cwd, e?.argv);
         return { ...task, part: testPart(task.key, e?.argv), attempted: e !== undefined, directory, exit, result, failures: failedTests.get(task.key) ?? [], cases: caseResults.get(task.key) };
       }),
     };
