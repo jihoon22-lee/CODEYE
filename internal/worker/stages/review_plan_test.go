@@ -115,7 +115,7 @@ func TestIndependentReviewsRetainLoneEvidenceAndDisagreement(t *testing.T) {
 			c.use("read_file", object{"path": "app/main.py", "start_line": 1, "end_line": 4})
 			v := object{"problem_id": "single", "verdict": "confirmed_by_code", "occurs": "usual", "locations": []string{"app/main.py:4"}, "reason": "음수 처리에서 증가한다", "broken_promise": "수량이 늘어나면 안 된다", "user_harm": "잘못된 수량"}
 			if usage {
-				v["locations"] = []string{"app/main.py:1", "app/main.py:4"}
+				v["locations"] = []string{"app/main.py:1", "app/main.py:2", "app/main.py:4"}
 				c.use("record", supportedUse(v))
 			} else {
 				c.record("verdicts", v)
@@ -125,6 +125,7 @@ func TestIndependentReviewsRetainLoneEvidenceAndDisagreement(t *testing.T) {
 		}
 		return c.finish("done", "", "")
 	})
+	orderProject(r)
 	tasks := r.peer()
 	for _, id := range []string{"environment", "structure", "checklist", "code_review", "recheck"} {
 		r.run(stageTask(id))
