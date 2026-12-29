@@ -142,6 +142,25 @@ func TestIndependentDocumentReadersKeepConditionsAndOrigins(t *testing.T) {
 	}
 }
 
+func TestSamePassageDoesNotEraseDistinctConditions(t *testing.T) {
+	s := stagedoc.RequirementSource{Location: "guide.md:22", QuoteSHA256: domain.Digest([]byte("line"))}
+	for _, pair := range [][2]string{{"입력을 저장한다.", "입력을 저장합니다"}, {"기한까지 둔다", "기한까지 둡니다."}, {"잔액이 남는다.", "잔액이 남습니다."}, {"고정값이다", "고정값입니다"}, {"지울 수 없다", "지울 수 없습니다"}} {
+		if claimInPassage(pair[0], s) != claimInPassage(pair[1], s) {
+			t.Error(pair)
+		}
+	}
+	a := claimInPassage("5일 뒤 값을 저장한다", s)
+	for _, text := range []string{"5일 뒤 값을 지운다", "5일 뒤 값을 저장하지 않는다", "4일 뒤 값을 저장한다", "5일 전 값을 저장한다"} {
+		if a == claimInPassage(text, s) {
+			t.Error(text)
+		}
+	}
+	s.QuoteSHA256 = domain.Digest([]byte("different"))
+	if a == claimInPassage("5일 뒤 값을 저장합니다", s) {
+		t.Error("distinct evidence joined by a loose reading")
+	}
+}
+
 func TestQueuedJobNeedsItsExactGuide(t *testing.T) {
 	r := newRig(t, testBase(), Limits{}, analyse)
 	r.peer()

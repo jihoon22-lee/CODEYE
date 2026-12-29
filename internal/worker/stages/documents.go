@@ -36,6 +36,32 @@ func wording(s string) string {
 	return strings.TrimSuffix(strings.ReplaceAll(normalized(s), "·", ", "), ".")
 }
 
+// Compare polite and plain endings only inside the very same cited
+// passage. Never use a common line or a quote alone as the identity: a
+// sentence can promise both an operation and a separate exception.
+func claimInPassage(text string, src stagedoc.RequirementSource) string {
+	if src.QuoteSHA256 == "" {
+		return ""
+	}
+	s := wording(text)
+	if stem, ok := strings.CutSuffix(s, "습니다"); ok {
+		s = stem + "다"
+	} else if stem, ok := strings.CutSuffix(s, "는다"); ok {
+		s = stem + "다"
+	} else if stem, ok := strings.CutSuffix(s, "입니다"); ok {
+		s = stem + "이다"
+	} else if stem, ok := strings.CutSuffix(s, "니다"); ok {
+		// Hangul syllables group 28 final consonants. In the regular
+		// present tense, the final ㅂ of -ㅂ니다 corresponds to ㄴ in -ㄴ다.
+		r, size := utf8.DecodeLastRuneInString(stem)
+		const base = '가'
+		if r >= base && r <= '힣' && (r-base)%28 == ('갑'-base) {
+			s = stem[:len(stem)-size] + string(r-'갑'+'간') + "다"
+		}
+	}
+	return inputHash(src.Location, src.QuoteSHA256, s)
+}
+
 // Never retain an unmasked excerpt. Seeing a path or a matching word
 // outside the cited range does not establish the origin of a promise.
 func (d *documentReader) confirm(raw json.RawMessage, quote string) (stagedoc.RequirementSource, bool) {
@@ -82,11 +108,12 @@ func (a *attempt) combineDocuments(st *guide.Stage, f facts, results []submissio
 	book := a.guide.NewBook(st, a.before, a.world(f))
 	used := map[string]bool{}
 	claims := map[string]string{}
+	passages := map[string]string{}
 	files := map[string]guide.Entry{}
 	var refs []stagedoc.RequirementSource
 	var omitted int
 	// Alternate readers to keep coverage from both when nearing the form's
-	// limit. Exact wording preserves negations, units, limits and conditions.
+	// limit. Preserve negations, units, limits and distinct conditions.
 	for i := 0; ; i++ {
 		more := false
 		for _, r := range results {
@@ -111,8 +138,19 @@ func (a *attempt) combineDocuments(st *guide.Stage, f facts, results []submissio
 			e := rows[i]
 			original := e.Str("id")
 			key := wording(e.Str("text"))
-			id, exists := claims[key]
-			if !exists {
+			var src stagedoc.RequirementSource
+			if r.citations != nil {
+				src = r.citations.sources[original]
+			}
+			if src.Location != e.Str("location") {
+				src = stagedoc.RequirementSource{}
+			}
+			anchor := claimInPassage(key, src)
+			id := claims[key]
+			if id == "" && anchor != "" {
+				id = passages[anchor]
+			}
+			if id == "" {
 				id = uniqueRecordID(used, original)
 				n := maps.Clone(e)
 				n["id"] = id
@@ -120,13 +158,13 @@ func (a *attempt) combineDocuments(st *guide.Stage, f facts, results []submissio
 					omitted++
 					continue
 				}
-				used[id], claims[key] = true, id
+				used[id] = true
 			}
-			if r.citations != nil {
-				if src, ok := r.citations.sources[original]; ok && src.Location == e.Str("location") {
-					src.ID = id
-					refs = append(refs, src)
-				}
+			claims[key] = id
+			if anchor != "" {
+				passages[anchor] = id
+				src.ID = id
+				refs = append(refs, src)
 			}
 		}
 		if !more {
