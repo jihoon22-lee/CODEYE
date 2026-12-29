@@ -206,6 +206,9 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 	if t.review != nil {
 		files.TrackLines = true
 		pen.review = newReviewEvidence(t.review.problem)
+		if t.role == "verify" {
+			pen.rules = &documentReader{role: t.role, view: t.source, seen: pen.review}
+		}
 		pen.read = pen.review
 	}
 	m.over = func() bool { return pen.finished() != nil }

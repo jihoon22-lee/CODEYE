@@ -75,7 +75,13 @@ func prompt(in promptInput) (string, error) {
 		end = append(end, "# 이 단계의 앞 대화가 남긴 기록\n여기에 있는 일은 되풀이하지 않는다. 원인이 같은 문제는 새로 적지 않고 그 id를 problem_ids에 적는다.\n"+said)
 	}
 	if in.review != nil {
-		end = append(end, "# 대조할 반박 근거\n"+in.mask(jsonLine(in.review.proposed))+
+		proposed := in.review.proposed
+		if in.peer {
+			// Keep the candidate evidence available, without anchoring a new
+			// reader on the proposed outcome or its explanation.
+			proposed = guide.Entry{"locations": proposed.Strs("locations"), "evidence": proposed.Strs("evidence")}
+		}
+		end = append(end, "# 대조할 반박 근거\n"+in.mask(jsonLine(proposed))+
 			"\n이 판정은 아직 확정되지 않았다. 같은 입력과 경로에서 원래 말한 결과가 생기지 않는지 직접 확인한다. wrong 또는 fixed를 기록할 때 codeye_record의 entry 옆에 comparison을 넣는다. condition과 impact는 원래 문제의 값, path는 호출 경로(다른 파일이면 원래 파일과 추가로 인용한 각 파일의 경로 포함), observed는 그 경로에서 근거로 확인한 결과다. "+reviewCitations+" 반박이 다른 상황만 다루거나 확인하지 못했으면 unconfirmed로 둔다.")
 	}
 	if in.share != nil {
