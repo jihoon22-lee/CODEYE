@@ -1,0 +1,133 @@
+package stages
+
+import (
+	"context"
+	"encoding/json"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stagetools"
+)
+
+func executionStage(stage string) bool {
+	return stage == "test" || stage == "app" || stage == "load"
+}
+
+// One trial log per conversation. A completed command can only be attached
+// to a plan that already existed. Neither finish nor a later retry can
+// rewrite the expected value after seeing the output.
+type trialLog struct {
+	mu       sync.Mutex
+	scope    map[string]guide.Entry
+	problems func() []guide.Entry
+	evidence *evidence
+	stage    string
+	mask     func(string) string
+	records  []stagedoc.Trial
+}
+
+func (l *trialLog) pending() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	left := maps.Clone(l.scope)
+	for _, t := range l.records {
+		if t.Observed() {
+			delete(left, t.ProblemID)
+		} else {
+			left[t.ProblemID] = nil
+		}
+	}
+	return slices.Sorted(maps.Keys(left))
+}
+
+func (l *trialLog) Definitions() []stagetools.Definition {
+	text := func(label string) map[string]any { return map[string]any{"type": "string", "description": label} }
+	spec, _ := json.Marshal(map[string]any{
+		"type": "object", "additionalProperties": false, "required": []string{"action", "problem_id"},
+		"properties": map[string]any{
+			"action":           map[string]any{"type": "string", "enum": []string{"plan", "observe"}},
+			"problem_id":       text("An assigned problem ID, or a new problem already recorded here."),
+			"expected":         text("Plan only. Exact single output line expected for correct application behaviour under the original condition."),
+			"control":          text("Plan only. The ordinary input on the same path for comparison."),
+			"control_expected": text("Plan only. Exact output line expected from the ordinary input."),
+			"experiment":       text("Observe only. Command ID of the original condition."),
+			"actual":           text("Observe only. Exact observed line in the experiment output."),
+			"normal":           text("Observe only. A different command ID for the normal control."),
+			"control_actual":   text("Observe only. Exact observed line from the control."),
+		}})
+	return []stagetools.Definition{{Name: "trial", Description: "Plan an experiment before running it. Then attach observed values from two completed commands.", InputSchema: spec}}
+}
+
+func (l *trialLog) source(id string) guide.Entry {
+	if p := l.scope[id]; p != nil {
+		return p
+	}
+	for _, p := range l.problems() {
+		if p.Str("id") == id {
+			return p
+		}
+	}
+	return nil
+}
+
+func (l *trialLog) quote(command, text string, when time.Time) bool {
+	c, ok := l.evidence.command(command)
+	if !ok || c.Stage != l.stage || !c.Finished() || c.ExitCode == nil || *c.ExitCode != 0 || c.StartedAt.Before(when) || c.EndedAt == nil ||
+		c.OutputDropped != 0 || c.OutputBytes > maxSavedOutput || !stagedoc.TrialText(text) || l.mask(text) != text {
+		return false
+	}
+	for line := range strings.SplitSeq(l.evidence.output(command), "\n") {
+		if strings.TrimSpace(line) == text {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *trialLog) Call(_ context.Context, name string, raw json.RawMessage) stagetools.Result {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var in struct {
+		Action string `json:"action"`
+		stagedoc.Trial
+	}
+	if name != "trial" || json.Unmarshal(orEmpty(raw), &in) != nil || in.ProblemID == "" {
+		return refusedText(refuseArguments, "action과 problem_id를 적는다")
+	}
+	i := slices.IndexFunc(l.records, func(q stagedoc.Trial) bool { return q.ProblemID == in.ProblemID })
+	switch in.Action {
+	case "plan":
+		p := l.source(in.ProblemID)
+		if p == nil || i >= 0 || p.Str("result_item") == guide.ItemImprovement {
+			return refusedText(refuseEntry, "배정받은 문제나 방금 기록한 새 문제의 id로 한 번만 계획한다")
+		}
+		t := stagedoc.Trial{ProblemID: in.ProblemID, Condition: normalized(p.Str("condition")), Expected: in.Expected, Control: in.Control, ControlExpected: in.ControlExpected}
+		for _, text := range []string{t.Condition, t.Expected, t.Control, t.ControlExpected} {
+			if !stagedoc.TrialText(text) || text != l.mask(text) {
+				return refusedText(refuseEntry, "발생 조건과 정상 입력, 기대 출력 두 값을 각각 짧은 한 줄로 확인한다")
+			}
+		}
+		if t.Condition == t.Control || in.Experiment != "" || in.Normal != "" || in.Actual != "" || in.ControlActual != "" {
+			return refusedText(refuseEntry, "관측 전에 원래 조건과 구별되는 정상 입력을 정한다")
+		}
+		t.PlannedAt = time.Now().UTC()
+		l.records = append(l.records, t)
+		return stagetools.Result{Text: "계획을 저장했다. 원래 조건과 정상 입력을 각각 실행하고 출력 한 줄씩을 그대로 연결한다."}
+	case "observe":
+		if i < 0 || l.records[i].Observed() || in.Expected != "" || in.Control != "" || in.ControlExpected != "" || in.Experiment == in.Normal {
+			return refusedText(refuseEntry, "먼저 계획하고 서로 다른 두 명령의 관측값만 기록한다. 계획과 관측은 바꿀 수 없다")
+		}
+		t := &l.records[i]
+		if !l.quote(in.Experiment, in.Actual, t.PlannedAt) || !l.quote(in.Normal, in.ControlActual, t.PlannedAt) {
+			return refusedText(refuseEntry, "계획 뒤 이 대화에서 정상 종료한 두 명령과 대조한다. 실패한 시험 장치의 오류는 근거로 쓸 수 없다. 판정 대신 결과 값을 한 줄로 출력하고 그대로 인용한다")
+		}
+		t.Experiment, t.Actual, t.Normal, t.ControlActual = in.Experiment, in.Actual, in.Normal, in.ControlActual
+		return stagetools.Result{Text: "두 명령에서 관측을 확인했다. 관련 점검 결과에 두 명령 번호와 문제 id를 연결한다."}
+	}
+	return refusedText(refuseArguments, "action은 plan 또는 observe다")
+}

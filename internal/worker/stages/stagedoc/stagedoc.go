@@ -34,6 +34,9 @@ const (
 
 	// TaskPrefix starts the key of every stage's task: stage.<id>.
 	TaskPrefix = "stage."
+	// JudgmentTask records the decisions that directed QA. The recheck record
+	// is their final projection, including only applicable updates from QA.
+	JudgmentTask = TaskPrefix + "judgment"
 
 	// MediaOutput is a command's saved output, MediaScreen a saved screen.
 	MediaOutput = "text/plain"
@@ -249,10 +252,13 @@ type RequirementSource struct {
 
 // Conversation is one session with the model.
 type Conversation struct {
-	Causes  []Cause `json:"causes,omitempty"`
-	Role    string  `json:"role,omitempty"`
-	WorkKey string  `json:"work_key,omitempty"`
-	Number  int     `json:"number"`
+	TrialStages map[string]string `json:"trial_stages,omitempty"`
+	NeedsTrial  []string          `json:"needs_trial,omitempty"`
+	Trials      []Trial           `json:"trials,omitempty"`
+	Causes      []Cause           `json:"causes,omitempty"`
+	Role        string            `json:"role,omitempty"`
+	WorkKey     string            `json:"work_key,omitempty"`
+	Number      int               `json:"number"`
 	// Share are the ids it was responsible for; empty for a stage of one
 	// conversation.
 	Share     []string  `json:"share"`
@@ -440,7 +446,8 @@ func Decode(b []byte, want Expect) (Document, error) {
 }
 
 func (d Document) check() error {
-	if d.Stage == "" || d.TaskKey != TaskPrefix+d.Stage {
+	initial := d.TaskKey == JudgmentTask && d.Stage == "recheck" && d.Revision != nil
+	if d.Stage == "" || d.Stage == "judgment" || d.TaskKey != TaskPrefix+d.Stage && !initial {
 		return errors.New("the stage and its task key differ")
 	}
 	if d.Revision != nil && (*d.Revision != domain.NewAnalysisRevision(d.GuideSHA256) || !digestPattern.MatchString(d.GuideSHA256)) {
@@ -462,6 +469,16 @@ func (d Document) check() error {
 		} else if c.Role != "" || c.WorkKey != "" {
 			return errors.New("unversioned assignment")
 		}
+		for id, stage := range c.TrialStages {
+			if !slices.Contains(c.NeedsTrial, id) || !slices.Contains([]string{"test", "app", "load"}, stage) {
+				return errors.New("invalid trial assignment")
+			}
+		}
+		for _, id := range c.NeedsTrial {
+			if d.TaskKey != JudgmentTask || c.Role != "verdict" || !slices.Contains(c.Share, id) {
+				return errors.New("unassigned trial request")
+			}
+		}
 		for _, cause := range c.Causes {
 			if d.Revision == nil || d.Stage != "recheck" || c.Role != "verdict" || !slices.Contains(c.Share, cause.ProblemID) || !digestPattern.MatchString(cause.Signature) || !cause.Within([]string{cause.Location}) {
 				return errors.New("unbound judgment evidence")
@@ -473,6 +490,9 @@ func (d Document) check() error {
 		if c.Number != i+1 {
 			return errors.New("the conversations are not numbered in order")
 		}
+	}
+	if err := d.checkTrials(); err != nil {
+		return err
 	}
 	if len(d.Reviews) > 0 {
 		if d.Revision == nil || d.Stage != "code_review" && d.Stage != "conformance" {

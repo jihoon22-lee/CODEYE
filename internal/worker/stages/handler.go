@@ -179,6 +179,9 @@ func (h *Handler) Plan(ctx context.Context, job analysis.Job) ([]analysis.TaskSp
 	}
 	for _, s := range h.attempt(job).guide.Sequence() {
 		id := domain.Stage(s.ID)
+		if id == domain.StageTest && job.Revision != nil {
+			out = append(out, analysis.TaskSpec{Key: stagedoc.JudgmentTask, Required: true, Title: "근거 판정", Stage: domain.StageRecheck, Weight: stageWeight})
+		}
 		out = append(out, by[id]...)
 		delete(by, id)
 		out = append(out, analysis.TaskSpec{Key: stagedoc.TaskPrefix + s.ID, Required: true, Title: s.Title, Stage: id, Weight: stageWeight})
@@ -229,6 +232,12 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, spec analysis.TaskS
 		r := h.runBase(ctx, job, spec, runner)
 		a.tools.put(spec, r)
 		return r
+	}
+	if spec.Key == stagedoc.JudgmentTask {
+		if job.Revision == nil || spec.Stage != domain.StageRecheck || a.initial != nil {
+			return pack.Failed(analysis.ReasonHandlerError)
+		}
+		id = string(domain.StageRecheck)
 	}
 	order := slices.IndexFunc(h.cfg.Guide.Stages, func(s guide.Stage) bool { return s.ID == id })
 	if order < 0 {

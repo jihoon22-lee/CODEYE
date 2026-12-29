@@ -1,0 +1,226 @@
+package stages
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
+)
+
+func preliminary() analysis.TaskSpec {
+	return analysis.TaskSpec{Key: stagedoc.JudgmentTask, Stage: domain.StageRecheck, Title: "근거 판정"}
+}
+
+func TestNoSavedTrialOutputIsNotAReproduction(t *testing.T) {
+	for _, state := range []string{"cut", "not_saved", "missing"} {
+		session := []stagedoc.Conversation{{Trials: []stagedoc.Trial{{ProblemID: "old", Normal: "C1", Experiment: "C2", ControlActual: "ok", Actual: "different"}}}}
+		commands := []stagedoc.Command{{ID: "C1", Output: &stagedoc.Output{SavedBytes: 12}}, {ID: "C2", Output: &stagedoc.Output{SavedBytes: 34}}}
+		switch state {
+		case "cut":
+			commands[1].Output.Cut = true
+		case "not_saved":
+			commands[1].Output.NotSaved = "limit"
+		case "missing":
+			commands[0].Output = nil
+		}
+		if !dropUnsaved(session, commands) || session[0].Trials[0].Observed() || session[0].Trials[0].ProblemID != "old" {
+			t.Fatal("invalid trial or lost plan", state)
+		}
+	}
+}
+
+func TestQAOnlySubmitsTheNewFinding(t *testing.T) {
+	var initial bool
+	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+		if initial && !slices.Equal(c.share(), []string{"from-qa"}) {
+			t.Fatalf("repeated settled issue: %v", c.share())
+		}
+		c.use("read_file", object{"path": "app/main.py", "start_line": 1, "end_line": 5})
+		for _, id := range c.share() {
+			c.record("verdicts", object{"problem_id": id, "verdict": "confirmed_by_code", "occurs": "usual", "broken_promise": "수량 불변", "user_harm": "수량 증가", "locations": []string{"app/main.py:4"}, "reason": "수량 검사를 건너뛴다"})
+		}
+		return c.finish("done", "", "")
+	})
+	r.peer()
+	a := initialCases(r)
+	r.run(preliminary())
+	initial = true
+	fresh := problem("from-qa", "error", "medium", object{"locations": []any{"app/main.py:4"}})
+	a.before.Stages["test"] = &guide.StageResult{Status: "done", Lists: map[string][]guide.Entry{"problems": {guide.Entry(fresh)}}}
+	r.run(stageTask("recheck"))
+	if len(r.parts["recheck"].Lists["verdicts"]) != 4 || len(r.docs["recheck"].Conversations) != 1 || len(r.docs["judgment"].Conversations) != 1 {
+		t.Fatal("decisions were lost")
+	}
+}
+
+func TestTrialRoutingFollowsApplicability(t *testing.T) {
+	screen := guide.Entry{"kind": "screen"}
+	before := &guide.Result{Stages: map[string]*guide.StageResult{}}
+	if trialStage(before, "load", nil) != "test" || trialStage(before, "", screen) != "app" {
+		t.Fatal("unavailable load target")
+	}
+	load := guide.Entry{"stage": "load", "applies": true}
+	app := guide.Entry{"stage": "app", "applies": false}
+	before.Stages["environment"] = &guide.StageResult{Lists: map[string][]guide.Entry{"applicability": {load, app}}}
+	if trialStage(before, "load", screen) != "load" || trialStage(before, "app", screen) != "test" {
+		t.Fatal("overrode applicability")
+	}
+	load["applies"] = false
+	if trialStage(before, "load", nil) != "test" {
+		t.Fatal("inapplicable service requested")
+	}
+}
+
+func TestTrialTargetsDistinguishOperationsOnTheSameLine(t *testing.T) {
+	a := guide.Entry{"id": "read-invalid-rows", "location": "data.py:3"}
+	b := guide.Entry{"id": "export-roundtrip", "location": "data.py:3"}
+	p := guide.Entry{"id": "source-export-roundtrip", "locations": []any{"data.py:3-6"}}
+	items := []guide.Entry{a, b}
+	if got := targetOf(p, items); got.Str("id") != b.Str("id") {
+		t.Fatalf("unrelated check: %+v", got)
+	}
+	p["checklist_id"] = a.Str("id")
+	if got := targetOf(p, items); got.Str("id") != a.Str("id") {
+		t.Fatal("lost explicit assignment")
+	}
+	if targetOf(guide.Entry{"id": "unlinked"}, items) != nil {
+		t.Fatal("invented link")
+	}
+}
+
+func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
+	for _, variant := range []string{"difference", "matched", "bad-control", "interrupted"} {
+		t.Run(variant, func(t *testing.T) {
+			var follow bool
+			r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+				denied := func(tool string, data object) {
+					t.Helper()
+					if _, refused := c.try(tool, data); !refused {
+						t.Errorf("accepted unsupported claim: %v", data)
+					}
+				}
+				switch c.stage {
+				case "recheck":
+					if slices.Contains(c.tools(), "run") {
+						t.Error("judge has execution tools")
+					}
+					c.use("read_file", object{"path": "app/main.py", "start_line": 1, "end_line": 5})
+					if follow && (!slices.Equal(c.share(), []string{"case-0"}) || !strings.Contains(c.texts[0], "control_actual")) {
+						t.Errorf("unrelated case or missing trial: %v", c.share())
+					}
+					for _, id := range c.share() {
+						v := object{"problem_id": id, "verdict": "reproduced", "occurs": "usual", "reason": "수량 계산을 대조했다", "broken_promise": "수량이 늘지 않는다", "user_harm": "수량 증가", "locations": []string{"app/main.py:4"}, "evidence": []string{"C1", "C2"}}
+						denied("record", object{"list": "verdicts", "entry": v})
+						if follow {
+							v["evidence"] = []string{"C2", "C3"}
+							if variant == "difference" {
+								c.record("verdicts", v)
+								continue
+							}
+							denied("record", object{"list": "verdicts", "entry": v})
+						}
+						delete(v, "evidence")
+						v["verdict"] = "confirmed_by_code"
+						c.use("record", object{"list": "verdicts", "entry": v, "needs_trial": id == "case-0"})
+					}
+				case "test":
+					if !slices.Equal(c.share(), []string{"quantity"}) || !strings.Contains(c.texts[0], "case-0") {
+						t.Errorf("missing assignment %v", c.share())
+					}
+					run := func(command string) { c.use("run", object{"command": command, "purpose": "대조한다"}) }
+					play := func(id string) object {
+						return object{"action": "plan", "problem_id": id, "expected": "left=3", "control": "양수 수량 주문", "control_expected": "left=2"}
+					}
+					run("earlier")
+					denied("trial", play("case-1"))
+					c.use("trial", play("case-0"))
+					run("normal")
+					run("experiment")
+					for _, origin := range []string{"new", "existing"} {
+						denied("record", object{"list": "checks", "entry": object{"checklist_id": "quantity", "result": "pass", "origin": origin, "test_path": "tests/test_main.py", "evidence": []string{"C2"}, "note": "기존 시험"}})
+					}
+					denied("trial", play("case-0"))
+					observe := func(normal, trial, actual string) object {
+						return object{"action": "observe", "problem_id": "case-0", "normal": normal, "control_actual": "left=2", "experiment": trial, "actual": actual}
+					}
+					denied("trial", observe("C1", "C3", "left=4"))
+					denied("trial", observe("C2", "C2", "left=2"))
+					denied("trial", observe("C2", "C3", "invented"))
+					row := observe("C2", "C3", "left=4")
+					switch variant {
+					case "bad-control":
+						row["control_actual"] = "left=7"
+					case "matched":
+						row["actual"] = "left=3"
+					}
+					if variant != "interrupted" {
+						c.use("trial", row)
+						denied("trial", row)
+					}
+					c.record("checks", object{"checklist_id": "quantity", "result": "no_test", "note": "별도 대조 기록"})
+					if variant == "interrupted" {
+						denied("finish", object{"status": "done"})
+					}
+				default:
+					t.Fatalf("unexpected stage %q", c.stage)
+				}
+				return c.finish("done", "", "")
+			})
+			work := r.peer()
+			r.spaces.answers["earlier"] = "left=2\n"
+			r.spaces.answers["normal"] = "left=2\n"
+			r.spaces.answers["experiment"] = "left=4\n"
+			if variant == "matched" {
+				r.spaces.answers["experiment"] = "left=3\n"
+			}
+			if variant == "bad-control" {
+				r.spaces.answers["normal"] = "left=7\n"
+			}
+			a := initialCases(r)
+			l := a.before.List("code_review.problems")
+			for _, p := range l {
+				p["severity"] = "medium"
+			}
+			l[0]["checklist_id"] = "quantity"
+			a.before.Stages["checklist"] = &guide.StageResult{Status: "done", Lists: map[string][]guide.Entry{"items": {
+				{"id": "other", "kind": "api", "name": "다른 기능", "location": "app/main.py:1", "how_to_check": "읽는다"},
+				{"id": "quantity", "kind": "api", "name": "수량", "location": "app/main.py:4", "how_to_check": "계산한다"}}}}
+			r.run(preliminary())
+			if a.before.Stages["recheck"] != nil || len(a.initial.requests) != 1 || len(r.docs["judgment"].Conversations) != 1 {
+				t.Fatalf("bad first decision: %+v", a.initial.requests)
+			}
+			r.run(stageTask("test"))
+			if (variant == "interrupted" || variant == "bad-control") && r.parts["test"].Status != "partial" {
+				t.Fatalf("incomplete comparison presented as finished: %s", r.parts["test"].Status)
+			}
+			if len(r.parts["test"].Lists["checks"]) != 2 || len(r.docs["test"].Conversations[0].Trials) != 1 {
+				t.Fatal("missing trial or unselected scope")
+			}
+			follow = true
+			r.run(stageTask("recheck"))
+			final := r.parts["recheck"].Lists["verdicts"]
+			if len(final) != 3 || len(r.docs["recheck"].Commands) != 0 {
+				t.Fatalf("incomplete projection: %+v", final)
+			}
+			if (len(r.docs["recheck"].Conversations) == 0) != (variant == "interrupted") {
+				t.Error("unneeded or missing follow-up")
+			}
+			for _, v := range final {
+				if (v["verdict"] == "reproduced") != (variant == "difference" && v["problem_id"] == "case-0") {
+					t.Errorf("unsupported verdict %+v", v)
+				}
+			}
+			if len(work.work) < 2 || !slices.Contains(work.work[1].Predecessors, work.work[0].Key) {
+				t.Error("trial lost judgment dependency")
+			}
+			if n := len(work.work); n > 2 && !slices.Contains(work.work[n-1].Predecessors, work.work[1].Key) {
+				t.Error("judgment lost trial dependency")
+			}
+		})
+	}
+}

@@ -170,7 +170,7 @@ func (r *rig) run(s analysis.TaskSpec) {
 	if err != nil {
 		r.t.Fatalf("%s: %v", id, err)
 	}
-	if _, err := r.h.attempt(job).guide.DecodeStage(id, d.Result); err != nil {
+	if _, err := r.h.attempt(job).guide.DecodeStage(d.Stage, d.Result); err != nil {
 		r.t.Errorf("%s does not fit the form: %v", id, err)
 	}
 	r.docs[id] = d

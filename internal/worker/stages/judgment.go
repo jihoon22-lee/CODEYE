@@ -26,6 +26,9 @@ func (a *attempt) disputeNotes(st *guide.Stage, jobs []reader) {
 		for _, part := range job.shares {
 			for _, p := range part[st.Each[0]] {
 				id := p.Str("id")
+				for _, t := range a.initial.observations(id) {
+					jobs[i].instructions = append(jobs[i].instructions, "실행 관측 · "+jsonLine(t))
+				}
 				for _, note := range a.disputes[id] {
 					jobs[i].instructions = append(jobs[i].instructions, fmt.Sprintf("판단이 엇갈린 문제 %s · %s", id, note))
 				}

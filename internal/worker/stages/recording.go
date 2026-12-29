@@ -53,15 +53,19 @@ const (
 // pen is the recording set of one conversation: what it records goes into
 // the stage's book, and finish is its last word.
 type pen struct {
-	subjects  map[string]guide.Entry
-	causes    map[string]stagedoc.Cause
-	recordMu  sync.Mutex
-	direct    bool
-	read      *reviewEvidence
-	citations *documentReader
-	review    *reviewEvidence
-	stage     *guide.Stage
-	hand      *guide.Hand
+	trials       *trialLog
+	askedTrials  bool
+	subjects     map[string]guide.Entry
+	requests     map[string]string
+	observations []stagedoc.Trial
+	causes       map[string]stagedoc.Cause
+	recordMu     sync.Mutex
+	direct       bool
+	read         *reviewEvidence
+	citations    *documentReader
+	review       *reviewEvidence
+	stage        *guide.Stage
+	hand         *guide.Hand
 	// open lists what the records still leave open for this conversation.
 	open func() []guide.Gap
 	// mask hides secret values in what finish says; the book masks entries.
@@ -121,6 +125,10 @@ func (p *pen) Definitions() []stagetools.Definition {
 		return b
 	}
 	record := map[string]any{"list": list, "entry": map[string]any{"type": "object", "description": "The entry, in the form given for this stage."}}
+	if p.requests != nil {
+		record["trial_stage"] = map[string]any{"type": "string", "enum": []string{"test", "app", "load"}, "description": "Applicable execution for this claim: a new test, an application journey, or a concurrent/restart check."}
+		record["needs_trial"] = map[string]any{"type": "boolean", "description": "Execution is needed to settle this condition, for example a restart, competing updates or an observed user action."}
+	}
 	if p.subjects != nil {
 		record["common_cause"] = schema([]string{"location", "cause", "trigger", "effect"}, map[string]any{
 			"location": text("One source line in both the original claim and the verdict, in file:line form."),
@@ -226,6 +234,8 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 	p.recordMu.Lock()
 	defer p.recordMu.Unlock()
 	var in struct {
+		TrialStage string          `json:"trial_stage"`
+		NeedsTrial bool            `json:"needs_trial"`
 		Cause      *commonCause    `json:"common_cause"`
 		List       string          `json:"list"`
 		Entry      json.RawMessage `json:"entry"`
@@ -234,6 +244,31 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 	}
 	if json.Unmarshal(orEmpty(args), &in) != nil || in.List == "" || len(in.Entry) == 0 {
 		return refusedText(refuseArguments, "list에 목록 이름, entry에 JSON 객체 하나를 준다")
+	}
+	if p.trials != nil && p.stage.ID == "test" && in.List == "checks" {
+		var check guide.Entry
+		if json.Unmarshal(in.Entry, &check) == nil {
+			if check.Str("origin") == "existing" || check.Str("origin") == "new" && !p.trials.evidence.made(check.Str("test_path")) {
+				return refusedText(refuseEntry, "기존 시험은 기본 검사에 이미 반영했다. 작업 사본에 새로 만든 시험의 결과만 new로 적고 추가 시험이 없으면 no_test와 이유를 쓴다")
+			}
+			for _, id := range check.Strs("evidence") {
+				if c, ok := p.trials.evidence.command(id); !ok || c.Stage != p.stage.ID || !c.Finished() {
+					return refusedText(refuseEntry, "이 단계에서 실제로 끝난 추가 시험의 명령 번호를 적는다")
+				}
+			}
+		}
+	}
+	if p.subjects != nil && in.List == listVerdicts {
+		var v guide.Entry
+		if json.Unmarshal(in.Entry, &v) == nil && v.Str("verdict") == guide.VerdictReproduced {
+			id := v.Str("problem_id")
+			bound := slices.ContainsFunc(p.observations, func(q stagedoc.Trial) bool {
+				return q.Condition == normalized(p.subjects[id].Str("condition")) && q.Supports(id, v.Strs("evidence"))
+			})
+			if !bound || p.subjects[id].Str("result_item") == guide.ItemImprovement {
+				return refusedText(refuseEntry, "재현 판정에는 이 문제의 발생 조건과 일치하는 실행 관측이 필요하다. 정상 대조가 기댓값과 일치하고 원래 조건은 달라야 한다. evidence에 두 명령을 모두 적는다. 관측이 없으면 confirmed_by_code나 unconfirmed로 남긴다")
+			}
+		}
 	}
 	if p.direct && !p.inspected(in.List, in.Entry) {
 		return refusedText(refuseEntry, "근거가 이 대화에서 확인한 범위를 벗어났다. read_file로 실제 호출 경로와 인용 범위를 직접 읽고 배정받은 기능의 파일과 줄만 인용한다. 읽을 수 없으면 이유와 함께 not_tried 또는 unconfirmed로 남긴다.")
@@ -256,6 +291,18 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 	out, faults, err := p.hand.Record(in.List, in.Entry)
 	if p.subjects != nil && in.List == listVerdicts && err == nil && faults == nil {
 		p.noteCause(in.Entry, in.Cause)
+		if p.requests != nil {
+			var e guide.Entry
+			if json.Unmarshal(in.Entry, &e) == nil {
+				id := e.Str("problem_id")
+				delete(p.requests, id)
+				if executionStage(in.TrialStage) {
+					p.requests[id] = in.TrialStage
+				} else if in.NeedsTrial {
+					p.requests[id] = "auto"
+				}
+			}
+		}
 	}
 	if source.ID != "" && err == nil && faults == nil {
 		p.citations.keep(source)
@@ -302,6 +349,12 @@ func (p *pen) finish(args json.RawMessage) stagetools.Result {
 	defer p.mu.Unlock()
 	if p.said != nil {
 		return stagetools.Result{Text: "이미 끝냈다. 더 할 일이 없다."}
+	}
+	if p.trials != nil && !p.askedTrials && in.Status == guide.StatusDone {
+		if left := p.trials.pending(); len(left) > 0 {
+			p.askedTrials = true
+			return refusedText(refuseFinish, "대조를 마치지 않은 문제 id가 있다. 각각 codeye_trial로 계획과 두 관측 결과를 기록한다. 확인할 수 없으면 partial과 이유를 적는다. "+strings.Join(left, ", "))
+		}
 	}
 	var gaps []guide.Gap
 	var unseen []string

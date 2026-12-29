@@ -1,6 +1,6 @@
 # 모델 연결
 
-열세 단계의 대화는 서비스 머신의 OpenCode를 거쳐 모델에 닿는다. 이 문서는 무엇을 모델에 보낼 수 있는지, 대화를 어떻게 여는지, 모델이 답하지 않을 때 무엇을 하는지, 모델을 어떻게 설정하는지를 정한다. 단계의 순서와 기록은 [분석 단계 실행](EXECUTION.md#분석-단계-실행)에, 모델이 쓰는 도구는 [명령 도구](EXECUTION.md#명령-도구)에, 막는 경계는 [보안](SECURITY.md)에 있다.
+[분석 단계](REQUIREMENTS.md#분석-단계)마다 역할에 필요한 대화가 서비스 머신의 OpenCode를 거쳐 모델에 닿는다. 독립적으로 읽는 역할은 별도 세션을 사용한다. 실행 전후 판정에는 [실행 대조의 근거](EXECUTION.md#실행-전후의-판정)를 전달한다. 이 문서는 무엇을 모델에 보낼 수 있는지, 대화를 어떻게 여는지, 모델이 답하지 않을 때 무엇을 하는지, 모델을 어떻게 설정하는지를 정한다. 단계의 순서와 기록은 [분석 단계 실행](EXECUTION.md#분석-단계-실행)에, 모델이 쓰는 도구는 [명령 도구](EXECUTION.md#명령-도구)에, 막는 경계는 [보안](SECURITY.md)에 있다.
 
 - 구현: [`internal/worker/opencode`](../internal/worker/opencode)(대화), [`internal/worker/executor/opencode.go`](../internal/worker/executor/opencode.go)(실행 환경), [`internal/worker/sourceview`](../internal/worker/sourceview)(읽을 수 있는 파일), [`internal/instance/model.go`](../internal/instance/model.go)(설정)
 - 요구사항: REQ-012, NFR-007, NFR-008, NFR-010([요구사항](REQUIREMENTS.md))
