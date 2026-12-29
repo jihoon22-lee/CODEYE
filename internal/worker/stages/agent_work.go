@@ -36,11 +36,11 @@ func (h *agentHistory) prepare(stage *guide.Stage, role string) (string, []strin
 	}
 	h.next[stage.ID]++
 	deps := []string{}
-	for _, input := range stage.Receives {
+	for _, input := range slices.Concat(stage.Receives, stage.Each) {
 		name, _, _ := strings.Cut(input, ".")
 		deps = append(deps, h.last[name]...)
 	}
-	if role == "verify" {
+	if role == "verify" || role == "referee" {
 		deps = append(deps, h.last[stage.ID]...)
 	}
 	slices.Sort(deps)
@@ -101,13 +101,17 @@ func (a *attempt) converse(ctx context.Context, runner executor.Runner, t talk) 
 		role = "editor"
 	}
 	key, deps := a.work.prepare(t.stage, role)
+	if a.prior != "" && strings.HasPrefix(a.prior, t.stage.ID+".") && !slices.Contains(deps, a.prior) {
+		deps = append(deps, a.prior)
+		slices.Sort(deps)
+	}
 	connection := domain.Digest([]byte("default"))
 	if m, ok := t.model.(interface{ ConnectionDigest(string) string }); ok {
 		connection = m.ConnectionDigest(t.scratch)
 	}
 	scope := inputHash(a.job.Scope, t.stage.ID, shareIDs(t.share))
 	work := nodeproto.AgentWork{Key: key, Role: role, ScopeSHA256: scope, Predecessors: deps, Resource: talkResource(t), ConnectionSHA256: connection,
-		InputSHA256: inputHash(a.job.Revision, a.job.Snapshot.Digest, scope, role, t.share, a.before, t.book.Lists())}
+		InputSHA256: inputHash(a.job.Revision, a.job.Snapshot.Digest, scope, role, t.share, a.before, t.book.Lists(), t.stage.Text)}
 	waitCtx, cancel := context.WithDeadline(ctx, t.deadline)
 	finish, err := a.takeWork(waitCtx, work)
 	cancel()
@@ -115,7 +119,16 @@ func (a *attempt) converse(ctx context.Context, runner executor.Runner, t talk) 
 		return talked{}, err
 	}
 	t.role, t.key = role, key
+	// The surrounding recovery handler will stop the attempt on an
+	// unexpected adapter panic. Keep the grant occupied until cleanup.
+	returned := false
+	defer func() {
+		if !returned {
+			_ = finish(nodeproto.WorkRecovery, "")
+		}
+	}()
 	r := t.run(ctx, runner)
+	returned = true
 	status, digest := nodeproto.WorkSucceeded, inputHash(r.record, t.book.Lists())
 	switch {
 	case r.uncertain:
@@ -126,8 +139,14 @@ func (a *attempt) converse(ctx context.Context, runner executor.Runner, t talk) 
 		status = nodeproto.WorkFailed
 	}
 	if err = finish(status, digest); err != nil {
+		if r.undo != nil {
+			if failure := r.undo(); failure != nil {
+				r.broken = failure
+			}
+		}
 		return r, err
 	}
+	a.prior = key
 	a.work.done(t.stage.ID, key)
 	return r, nil
 }

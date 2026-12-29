@@ -93,6 +93,7 @@ type talk struct {
 
 // talked is how a conversation went.
 type talked struct {
+	undo   func() error
 	record stagedoc.Conversation
 	turn   guide.Turn
 	// stop is a code no later conversation can do anything about: the space
@@ -128,6 +129,7 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 	out.record = stagedoc.Conversation{Role: t.role, WorkKey: t.key, Number: t.number, StartedAt: begun.UTC(), Share: shareIDs(t.share), Tools: map[string]stagedoc.Calls{}}
 	out.turn.Share = t.share
 	hand := t.book.Hand(t.share)
+	out.undo = hand.Discard
 	files := stagetools.NewReadSet(t.source)
 	m := &meter{limit: servedBytes, pictures: t.pictures, now: time.Now}
 	finish := func(code string) {
@@ -148,6 +150,30 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 	m.deadline = end
 	pen := newPen(t.stage, hand, t.gaps, t.mask, m.left)
 	pen.unanswered = t.unanswered
+	if t.role == "trace" || t.role == "counterexample" || t.role == "verdict" || t.role == "referee" {
+		files.TrackLines = true
+		pen.read = newReviewEvidence(nil)
+		pen.direct = true
+	}
+	if t.role == "verdict" || t.role == "referee" {
+		pen.subjects = map[string]guide.Entry{}
+		pen.causes = map[string]stagedoc.Cause{}
+		for _, items := range t.share {
+			for _, e := range items {
+				pen.subjects[e.Str("id")] = e
+			}
+		}
+		defer func() {
+			if t.role != "verdict" || out.record.Discarded || out.record.Finish == nil {
+				return
+			}
+			for _, id := range out.record.Share {
+				if k, ok := pen.causes[id]; ok {
+					out.record.Causes = append(out.record.Causes, k)
+				}
+			}
+		}()
+	}
 	if t.citations != nil {
 		files.TrackLines = true
 		pen.citations = t.citations

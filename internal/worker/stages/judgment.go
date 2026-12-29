@@ -1,0 +1,147 @@
+package stages
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+)
+
+func (a *attempt) judge(ctx context.Context, st *guide.Stage, f facts, runner executor.Runner, shares []guide.Share, over []guide.Entry) outcome {
+	jobs := judgingReaders(st, a.before, shares, planReview(a.before).judges, min(4, a.limits.Batch))
+	if len(jobs) == 0 {
+		return a.nothing(st, f)
+	}
+	a.disputeNotes(st, jobs)
+	replies := a.readers(ctx, st, f, runner, jobs)
+	return a.settleJudgments(ctx, st, f, runner, shares, over, replies)
+}
+
+func (a *attempt) disputeNotes(st *guide.Stage, jobs []reader) {
+	for i, job := range jobs {
+		for _, part := range job.shares {
+			for _, p := range part[st.Each[0]] {
+				id := p.Str("id")
+				for _, note := range a.disputes[id] {
+					jobs[i].instructions = append(jobs[i].instructions, fmt.Sprintf("판단이 엇갈린 문제 %s · %s", id, note))
+				}
+			}
+		}
+	}
+}
+
+func (a *attempt) settleJudgments(ctx context.Context, st *guide.Stage, f facts, runner executor.Runner, shares []guide.Share, over []guide.Entry, replies []submission) outcome {
+	m := a.newMerge(st, f, replies)
+	done := map[string]bool{}
+	eachSubmission(replies, listVerdicts, func(_ int, v guide.Entry) {
+		id := v.Str("problem_id")
+		if !done[id] && m.put(listVerdicts, v) {
+			done[id] = true
+		}
+	})
+	// A challenged exclusion has already been checked in a separate
+	// session. Never open another debate about the same evidence.
+	reviewed := map[string]bool{}
+	recovering := false
+	for _, s := range replies {
+		if s.reason == nodeRecovery {
+			recovering = true
+		}
+		for _, t := range s.talks {
+			if t.Role == "verify" {
+				for _, id := range t.Share {
+					reviewed[id] = true
+				}
+			}
+		}
+	}
+	primary := map[string]guide.Entry{}
+	for _, v := range m.book.Lists()[listVerdicts] {
+		primary[v.Str("problem_id")] = v
+	}
+	var follow []guide.Share
+	for _, share := range shares {
+		for _, p := range share[st.Each[0]] {
+			id := p.Str("id")
+			v := primary[id]
+			if v == nil || reviewed[id] || excludesProblem(v.Str("verdict")) {
+				continue
+			}
+			high := slices.Contains([]string{"critical", "high"}, p.Str("severity")) || slices.Contains([]string{"critical", "high"}, v.Str("severity"))
+			if len(a.disputes[id]) > 0 || high && v.Str("verdict") == guide.VerdictUnconfirmed {
+				follow = append(follow, guide.Share{st.Each[0]: {p}})
+			}
+		}
+	}
+	reconsidered := map[string]guide.Entry{}
+	if len(follow) > 0 && ctx.Err() == nil && !recovering && time.Until(a.deadline) > a.limits.closing()+shortestMessage {
+		more := judgingReaders(st, a.before, follow, planReview(a.before).judges, min(4, a.limits.Batch))
+		for i := range more {
+			more[i].role = "referee"
+		}
+		a.disputeNotes(st, more)
+		checks := a.readers(ctx, st, f, runner, more)
+		replies = append(replies, checks...)
+		eachSubmission(checks, listVerdicts, func(i int, v guide.Entry) {
+			if checks[i].Status == guide.StatusDone {
+				reconsidered[v.Str("problem_id")] = v
+			}
+		})
+	}
+	for _, s := range follow {
+		id := s[st.Each[0]][0].Str("id")
+		v := reconsidered[id]
+		if v == nil {
+			m.omitted++
+		}
+		m.put(listVerdicts, settleChallenge(primary[id], v))
+	}
+	// Leave a visible, inconclusive result for every unreachable case.
+	// A previous decision keeps its own evidence until reviewed again.
+	pending := func(e guide.Entry, why string) {
+		id := e.Str("id")
+		if done[id] || a.earlier.problem(id) != nil {
+			return
+		}
+		m.put(listVerdicts, guide.Entry{"problem_id": id, "verdict": guide.VerdictUnconfirmed, "occurs": e.Str("occurs"), "reason": why})
+		m.omitted++
+	}
+	for _, share := range shares {
+		for _, p := range share[st.Each[0]] {
+			pending(p, "담당자가 판정 근거를 남기지 못했다")
+		}
+	}
+	for _, p := range over {
+		pending(p, "검토 가능한 범위를 넘었다")
+	}
+	return a.joinReaders(st, f, replies, m.book.Lists(), m.omitted)
+}
+
+func settleChallenge(first, other guide.Entry) guide.Entry {
+	out := maps.Clone(first)
+	add := "다른 검토를 마치지 못해 이견이 남았다"
+	if other != nil {
+		add = other.Str("reason")
+	}
+	positive := func(e guide.Entry) bool {
+		return e.Str("verdict") == guide.VerdictReproduced || e.Str("verdict") == guide.VerdictByCode
+	}
+	switch {
+	case positive(other):
+		if !positive(first) {
+			out = maps.Clone(other)
+		} else {
+			unionFields(out, other, "locations", "evidence")
+		}
+	default:
+		out["verdict"] = guide.VerdictUnconfirmed
+		delete(out, "broken_promise")
+		delete(out, "user_harm")
+	}
+	out["reason"] = fmt.Sprintf("첫 판단 · %s / 독립 검토 · %s", short(first.Str("reason"), 1200), short(add, 1200))
+	return out
+}

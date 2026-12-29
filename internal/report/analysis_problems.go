@@ -5,6 +5,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
 // A fingerprint can cover two unrelated problems in one declaration. Require
@@ -33,6 +35,34 @@ func sameProblemKey(p *foundProblem) (problemKey, bool) {
 	return key, key.title != "" && key.condition != "" && key.impact != "" && key.fix != ""
 }
 
+// A shared line alone never identifies a defect. Only an explicit
+// match of cause, trigger and effect in a versioned judgment may group
+// different wording. Never coalesce a disputed or carried identity.
+func (s *stagesRead) adjudicatedCauses() map[string]stagedoc.Cause {
+	record := s.records["recheck"]
+	if record == nil || record.doc.Revision == nil {
+		return nil
+	}
+	byID := map[string]stagedoc.Cause{}
+	for _, session := range record.doc.Conversations {
+		if session.Finish == nil || session.Discarded || session.Role != "verdict" {
+			continue
+		}
+		for _, c := range session.Causes {
+			p := s.byID[c.ProblemID]
+			if p == nil || !c.Within(p.e.strs("locations")) || !c.Within(p.verdict.strs("locations")) {
+				continue
+			}
+			if old, ok := byID[c.ProblemID]; ok && old != c {
+				byID[c.ProblemID] = stagedoc.Cause{}
+				continue
+			}
+			byID[c.ProblemID] = c
+		}
+	}
+	return byID
+}
+
 // Keep one finding and all the records that led to it, in stage order.
 // byID still resolves every original ID for judgements and checklist links.
 // The stored stage artifacts and their JSON pointers stay untouched.
@@ -42,6 +72,7 @@ func (s *stagesRead) combineProblems() {
 		stages map[string]bool
 	}
 	groups := map[problemKey]*group{}
+	causes := s.adjudicatedCauses()
 	out := s.problems[:0]
 	for _, p := range s.problems {
 		key, ok := sameProblemKey(p)
@@ -49,13 +80,17 @@ func (s *stagesRead) combineProblems() {
 			out = append(out, p)
 			continue
 		}
+		cause := causes[p.e.str("id")]
+		if cause.Signature != "" {
+			key = problemKey{fingerprint: "judged:" + cause.Signature, places: cause.Location, item: key.item, category: key.category, severity: key.severity, outside: key.outside, occurs: key.occurs}
+		}
 		g := groups[key]
 		if g == nil {
 			groups[key] = &group{p, map[string]bool{p.stage: true}}
 			out = append(out, p)
 			continue
 		}
-		if g.stages[p.stage] {
+		if g.stages[p.stage] && cause.Signature == "" {
 			out = append(out, p)
 			continue
 		}

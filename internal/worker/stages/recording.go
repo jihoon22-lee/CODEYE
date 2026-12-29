@@ -53,6 +53,10 @@ const (
 // pen is the recording set of one conversation: what it records goes into
 // the stage's book, and finish is its last word.
 type pen struct {
+	subjects  map[string]guide.Entry
+	causes    map[string]stagedoc.Cause
+	recordMu  sync.Mutex
+	direct    bool
 	read      *reviewEvidence
 	citations *documentReader
 	review    *reviewEvidence
@@ -117,6 +121,14 @@ func (p *pen) Definitions() []stagetools.Definition {
 		return b
 	}
 	record := map[string]any{"list": list, "entry": map[string]any{"type": "object", "description": "The entry, in the form given for this stage."}}
+	if p.subjects != nil {
+		record["common_cause"] = schema([]string{"location", "cause", "trigger", "effect"}, map[string]any{
+			"location": text("One source line in both the original claim and the verdict, in file:line form."),
+			"cause":    text("The exact faulty operation or rule."),
+			"trigger":  text("Specific input, preconditions and execution path."),
+			"effect":   text("User-visible result for that input."),
+		})
+	}
 	if p.citations != nil {
 		record["quote"] = text("For promises only, the exact sentence or clause read at entry.location supporting the condition and expected result. Put it outside entry.")
 	}
@@ -168,8 +180,53 @@ func orEmpty(args json.RawMessage) json.RawMessage {
 	return args
 }
 
+// A peer may use hypotheses to decide what to read. Its own citations
+// must still have been inspected through its private reader.
+func (p *pen) inspected(list string, raw json.RawMessage) bool {
+	var entry guide.Entry
+	if json.Unmarshal(raw, &entry) != nil {
+		return false
+	}
+	if list == "checks" && p.stage.ID == "code_review" && entry.Str("focus") != "errors" {
+		return false
+	}
+	if list != listProblems && list != listVerdicts && list != "checks" {
+		return true
+	}
+	if list == listProblems || list == listVerdicts && entry.Str("verdict") == guide.VerdictByCode {
+		if len(entry.Strs("locations")) == 0 {
+			return false
+		}
+	}
+	p.read.mu.Lock()
+	defer p.read.mu.Unlock()
+	if list == "checks" && entry.Str("result") == "missing" && len(p.read.lines) == 0 {
+		return false
+	}
+	if list == listVerdicts && entry.Str("verdict") == guide.VerdictByCode && p.subjects != nil {
+		places := p.subjects[entry.Str("problem_id")].Strs("locations")
+		if len(places) > 0 && !slices.ContainsFunc(places, p.read.saw) {
+			return false
+		}
+	}
+	for _, at := range entry.Strs("locations") {
+		if !p.read.saw(at) {
+			return false
+		}
+	}
+	for _, path := range entry.Strs("files") {
+		if len(p.read.lines[path]) == 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func (p *pen) record(args json.RawMessage) stagetools.Result {
+	p.recordMu.Lock()
+	defer p.recordMu.Unlock()
 	var in struct {
+		Cause      *commonCause    `json:"common_cause"`
 		List       string          `json:"list"`
 		Entry      json.RawMessage `json:"entry"`
 		Comparison comparison      `json:"comparison"`
@@ -177,6 +234,9 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 	}
 	if json.Unmarshal(orEmpty(args), &in) != nil || in.List == "" || len(in.Entry) == 0 {
 		return refusedText(refuseArguments, "list에 목록 이름, entry에 JSON 객체 하나를 준다")
+	}
+	if p.direct && !p.inspected(in.List, in.Entry) {
+		return refusedText(refuseEntry, "근거가 이 대화에서 확인한 범위를 벗어났다. read_file로 실제 호출 경로와 인용 범위를 직접 읽고 배정받은 기능의 파일과 줄만 인용한다. 읽을 수 없으면 이유와 함께 not_tried 또는 unconfirmed로 남긴다.")
 	}
 	var source stagedoc.RequirementSource
 	if p.citations != nil && in.List == listPromises {
@@ -194,6 +254,9 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 		in.Entry = checked
 	}
 	out, faults, err := p.hand.Record(in.List, in.Entry)
+	if p.subjects != nil && in.List == listVerdicts && err == nil && faults == nil {
+		p.noteCause(in.Entry, in.Cause)
+	}
 	if source.ID != "" && err == nil && faults == nil {
 		p.citations.keep(source)
 	}

@@ -89,6 +89,9 @@ type stagesRun struct {
 	// in legacy, which has a pyproject.toml and one source file.
 	exclude []string
 	profile string
+	peer    bool
+	causes  []stagedoc.Cause
+	amend   func(*stagedoc.Document)
 
 	in Input
 }
@@ -387,6 +390,24 @@ func (s *stagesRun) input(t *testing.T) {
 		d := stagedoc.Document{RunID: run, AttemptID: attempt, Snapshot: digest, TaskKey: mt.Key, Stage: st.id, Title: st.title, Order: i + 1, GuideSHA256: strings.Repeat("9", 64),
 			Project: stagedoc.Project{Name: "reading-room", Revision: "unknown"}, Result: raw, Why: "stage_reported", Condition: s.condition[st.id], StartedAt: at,
 			Conversations: []stagedoc.Conversation{{Number: 1, StartedAt: at, EndedAt: at.Add(3 * time.Minute), Messages: 1, Steps: 8, Records: 4, Model: "example/model", Effort: "high"}}}
+		if s.peer {
+			rev := domain.NewAnalysisRevision(d.GuideSHA256)
+			d.Revision = &rev
+			s.in.Run.AnalysisRevision = &rev
+			c := &d.Conversations[0]
+			c.Role, c.WorkKey = "author", st.id+".author.1"
+			if st.id == "recheck" {
+				c.Role, c.WorkKey = "verdict", "recheck.verdict.1"
+				c.Causes = s.causes
+				c.Finish = &stagedoc.Finish{Status: "done"}
+				for _, key := range s.causes {
+					c.Share = append(c.Share, key.ProblemID)
+				}
+			}
+			if s.amend != nil {
+				s.amend(&d)
+			}
+		}
 		if why := s.why[st.id]; why != "" {
 			d.Why = why
 		}

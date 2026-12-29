@@ -185,7 +185,7 @@ func (p *Pack) Encode(r *Result) ([]byte, error) {
 // list handed out in shares joins with those entries.
 func (p *Pack) Given(stage *Stage, r *Result, only map[string][]Entry) (json.RawMessage, error) {
 	o := object{}
-	for _, s := range p.Stages {
+	for _, s := range p.Sequence() {
 		if s.ID == stage.ID {
 			break
 		}
