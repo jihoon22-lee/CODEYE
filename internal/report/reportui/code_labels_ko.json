@@ -672,6 +672,7 @@
     "test_dependencies_unavailable": "테스트에 필요한 의존성이 준비되지 않음 (미실행)",
     "test_entries_unavailable": "지원되는 기존 테스트를 찾지 못함 (미실행)",
     "test_execution_unverified": "테스트 명령의 종료 상태와 프로세스 정리를 확인할 수 없음 (미확인)",
+    "test_drive_isolation_unavailable": "시험 환경에서 Windows 드라이브를 분리할 수 없음 (미실행)",
     "test_isolation_unavailable": "테스트에 필요한 로컬 네트워크 격리를 사용할 수 없음 (미실행)",
     "test_preparation_failed": "테스트 준비 명령이 실패함 (실패)",
     "test_ran_as_namespace_root": "테스트를 격리 공간의 root 계정(uid 0)으로 실행함 (참고)",

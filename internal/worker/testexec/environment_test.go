@@ -299,7 +299,7 @@ func TestUnixSocketTestBelowTheShortRoot(t *testing.T) {
 	for _, tc := range []struct {
 		name, root string
 		status     domain.TaskStatus
-	}{{"deep scratch", "", domain.TaskFailed}, {"short root", short, domain.TaskSucceeded}} {
+	}{{"deep scratch", "", domain.TaskFailed}, {"short root", short, domain.TaskSucceeded}, {"deep worker root", t.TempDir(), domain.TaskSucceeded}} {
 		t.Run(tc.name, func(t *testing.T) {
 			fx := packtest.NewFixture(t, "", map[string]string{
 				"pyproject.toml": "[project]\nname = 'sockets'\nversion = '1.0'\n",
@@ -316,6 +316,12 @@ class TestSocket(unittest.TestCase):
 			job.RunID, job.AttemptID = domain.NewID(), domain.NewID()
 			job.AllowRepositoryCode = true
 			// The depth of <state>/agent/workers/<id>/scratch/<attempt>.
+			if tc.name == "deep worker root" {
+				box, ok := New(nil, Config{}).sandbox()
+				if !ok || box.tempAlias(executor.Spec{TempParent: tc.root, TempPrefix: shortTempPrefix}, "") == "" {
+					t.Skip("short bind target unavailable")
+				}
+			}
 			job.Scratch = filepath.Join(job.Scratch, "agent", "workers", domain.NewID(), "scratch", domain.NewID())
 			if err := os.MkdirAll(job.Scratch, 0o700); err != nil {
 				t.Fatal(err)

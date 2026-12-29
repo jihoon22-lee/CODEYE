@@ -222,8 +222,20 @@ func (h *Handler) tool(configured, name string) string {
 // which bash and zsh would exec in place of the shell. A test that a signal
 // ends leaves 128 plus the signal number as the exit code.
 const loopbackLauncher = `"$1" link set dev lo up || exit 125
-: > "$2" || exit 125
-shift 2
+marker=$2
+mount_tool=$3
+short_tmp=$4
+shift 4
+while [ "$1" != -- ]; do
+    "$mount_tool" -n -i -t tmpfs -o ro,mode=0555,size=4K tmpfs "$1" || exit 124
+    shift
+done
+shift
+if [ -n "$short_tmp" ] && "$mount_tool" -n -i --bind "$TMPDIR" "$short_tmp"; then
+    export TMPDIR="$short_tmp" TMP="$short_tmp" TEMP="$short_tmp"
+fi
+[ -n "$marker" ] || exit 0
+: > "$marker" || exit 125
 "$@"
 exit $?`
 
@@ -241,12 +253,15 @@ func (a *account) args(unshare string) []string {
 }
 
 // sandbox holds the namespace tools found on the node's tool path.
-type sandbox struct{ unshare, ip, shell string }
+type sandbox struct {
+	unshare, ip, shell, mount string
+	drives                    []string
+}
 
 // The PID namespace prevents a test's detached children from outliving
 // the suite. The launcher is its init and is killed if unshare exits; the
 // namespace's other processes go with it.
-var namespacePrefix = []string{"--user", "--map-root-user", "--net", "--pid", "--fork", "--kill-child", "--mount-proc", "--"}
+var namespacePrefix = []string{"--user", "--map-root-user", "--net", "--pid", "--fork", "--kill-child", "--mount", "--propagation", "private", "--mount-proc", "--"}
 
 func (h *Handler) sandbox() (sandbox, bool) {
 	if runtime.GOOS != "linux" {
@@ -254,6 +269,12 @@ func (h *Handler) sandbox() (sandbox, bool) {
 	}
 	dirs := h.toolPath()
 	s := sandbox{unshare: findTool(dirs, "unshare"), ip: findTool(append(dirs, "/usr/sbin", "/sbin"), "ip"), shell: findTool(dirs, "sh")}
+	s.mount = findTool(dirs, "mount")
+	info, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return sandbox{}, false
+	}
+	s.drives = windowsDrives(string(info))
 	return s, s.unshare != "" && s.ip != "" && s.shell != ""
 }
 
@@ -264,10 +285,10 @@ func (s sandbox) spec(spec executor.Spec, args ...string) executor.Spec {
 	return out
 }
 
-// loopbackProbe checks that the node can create the namespaces and bring
-// their loopback up.
+// Probe the same private mounts and loopback as the test, without running
+// repository code. The marker is created only after isolation succeeds.
 func (s sandbox) loopbackProbe(spec executor.Spec) executor.Spec {
-	probe := s.spec(spec, s.ip, "link", "set", "dev", "lo", "up")
+	probe := s.launch(spec, "codeye-isolation", "", nil)
 	probe.Timeout, probe.StdoutLimit, probe.StderrLimit = 10*time.Second, 64<<10, 64<<10
 	return probe
 }
@@ -283,8 +304,24 @@ func (s sandbox) accountProbe(spec executor.Spec, a *account) executor.Spec {
 // command runs spec in the namespaces, as the platform account when a is
 // set and as the namespace root otherwise.
 func (s sandbox) command(spec executor.Spec, startedPath string, a *account) executor.Spec {
-	args := append([]string{s.shell, "-c", loopbackLauncher, "codeye-test", s.ip, startedPath}, a.args(s.unshare)...)
-	return s.spec(spec, append(append(args, spec.Executable), spec.Args...)...)
+	return s.launch(spec, "codeye-test", startedPath, a)
+}
+
+func (s sandbox) launch(spec executor.Spec, name, marker string, a *account) executor.Spec {
+	args := []string{s.shell, "-c", loopbackLauncher, name, s.ip, marker, s.mount, s.tempAlias(spec, marker)}
+	args = append(args, s.drives...)
+	args = append(args, "--")
+	if marker != "" {
+		args = append(args, a.args(s.unshare)...)
+		args = append(args, spec.Executable)
+		args = append(args, spec.Args...)
+	}
+	out := s.spec(spec, args...)
+	if s.mount != "" {
+		out.Redact = append(out.Redact, s.mount)
+	}
+	out.Redact = append(out.Redact, s.drives...)
+	return out
 }
 
 // platformAccount is the worker's own uid and gid.

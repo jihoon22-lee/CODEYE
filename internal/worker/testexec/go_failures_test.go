@@ -22,7 +22,7 @@ func TestGoFailureReceiptFromScopedWorkerExecution(t *testing.T) {
 		t.Skip("the with-tests isolation launcher is Linux-only")
 	}
 	tools := t.TempDir()
-	for _, name := range []string{"unshare", "ip", "sh"} {
+	for _, name := range []string{"unshare", "ip", "sh", "mount"} {
 		if err := os.WriteFile(filepath.Join(tools, name), []byte("fixture"), 0o700); err != nil {
 			t.Fatal(err)
 		}
