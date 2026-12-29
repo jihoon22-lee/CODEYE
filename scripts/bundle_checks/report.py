@@ -11,6 +11,7 @@ import re
 from .common import ROOT, ensure, expect_invalid, json_file, source_location
 from .evidence import document_claim_covers, evidence_document_scope, package_reference_scope
 from .guide import result_checker
+from .phases import phase_results
 
 
 # The purposes of a further exchange of the whole-run investigation of an
@@ -1369,15 +1370,7 @@ def check_assessment(report: dict, findings: dict, shown: set, commands: dict, c
     ensure(int(report["builder"]["version"]) >= 46 and all(not s["recorded"] or
            s["guide_sha256"] == x["revision"]["guide_sha256"] for s in analysis["stages"]),
            "Assessment version mismatch")
-    stages = {s["id"]: s["status"] for s in analysis["stages"]}
-    phases = []
-    for key, records in (("understanding", ("environment", "documents")), ("preparation", ("build", "static_analysis")),
-                         ("structure", ("structure",)), ("analysis", ("checklist", "code_review", "conformance", "recheck")),
-                         ("qa", ("test", "app", "load")), ("report", ("summary",))):
-        values = {stages[k] for k in records} - {"not_applicable"}
-        result = "partial" if len(values) > 1 else next(iter(values), "not_applicable")
-        phases.append({"id": key, "status": result})
-    ensure(phases == x["phases"], "Assessment phases disagree with their records")
+    ensure(phase_results(analysis["stages"]) == x["phases"], "Assessment phases disagree with their records")
 
     first = [q["finding_id"] for q in analysis["priorities"] if findings[q["finding_id"]]["problem"]["result_item"] != "improvement"]
     others = sorted(shown - set(first), key=lambda i: (*checker.reading_order(problem_standing(findings[i])), i))

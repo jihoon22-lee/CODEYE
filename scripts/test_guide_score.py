@@ -533,5 +533,171 @@ class ComparisonTests(unittest.TestCase):
         self.assertIn("중복", result.stderr)
 
 
+class PairedQualityTests(unittest.TestCase):
+    """TC-1963. Use the public example and synthetic receipts, never private evaluation data."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.report = json.loads((ROOT / "examples/report-assessment.json").read_text(encoding="utf-8"))
+        self.analysis = self.report["analysis"]
+        self.assessment = self.analysis["assessment"]
+        self.case = self.assessment["cases"][0]
+        self.trial = self.case["trials"][0]
+        self.artifacts = {a["id"]: a for a in self.report["artifacts"]}
+
+    def measure(self):
+        states = tuple(q["status"] for q in self.analysis["stages"])
+        return compare_quality.summary(compare_quality.counts(self.report, states, set(), {}, [self.root]))
+
+    def put(self, art, payload):
+        digest = hashlib.sha256(payload).hexdigest()
+        art["sha256"], art["size_bytes"] = digest, len(payload)
+        p = self.root / "sha256" / digest[:2] / digest
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(payload)
+        return p
+
+    def record(self, name, **fields):
+        stage = next(q for q in self.analysis["stages"] if q["id"] == name)
+        art = next(q for q in self.report["artifacts"] if q.get("task_key") == "stage." + name
+                   and q["media_type"] == "application/vnd.codeye.analysis-stage+json")
+        row = dict(kind="analysis_stage", stage=name, task_key="stage." + name, run_id=self.report["run_id"],
+                   snapshot_manifest_digest=self.report["inputs"]["manifest_sha256"], guide_sha256=stage["guide_sha256"],
+                   analysis_revision=self.assessment["revision"])
+        row.update(fields)
+        self.put(art, json.dumps(row).encode())
+        return art
+
+    def test_scope_depends_on_the_pinned_procedure(self):
+        def gaps():
+            return [x["at"] for x in guide_score.mismatches_of(self.report)
+                    if x["kind"] == "done_with_gaps" and x["stage"] == "code_review"]
+        self.assertEqual(gaps(), [])
+        self.analysis["checklist"][0]["code_review"]["errors"]["result"] = "not_tried"
+        self.assertEqual(gaps(), ["borrow"])
+        self.report["builder"]["version"] = "45"
+        del self.analysis["assessment"]
+        self.assertEqual(gaps(), ["borrow"])
+        self.report["tasks"] = [x for x in self.report["tasks"] if x["key"] != "stage.judgment"]
+        self.assertEqual(gaps(), ["borrow", "extend", "sync"])
+
+    def test_phase_and_summary_use_the_decisions(self):
+        counts = self.measure()
+        self.assertEqual(counts["phase_completion"]["count"], 5)
+        self.assertEqual(counts["phase_completion"]["total"], 6)
+        self.assertEqual(counts["major_omissions"]["total"], 3)
+        self.assertEqual(counts["reviews"]["status"], "unmeasured")
+        self.assertEqual(counts["reviews"]["missing_records"], 4)
+        self.assertEqual(counts["reproduced_without_control"]["status"], "met")
+        self.assertEqual(counts["trials"]["unverified"], 1)
+        self.assessment["investigate"].clear()
+        self.assertEqual(self.measure()["major_omissions"]["count"], 1)
+        self.assessment["actions"].append("problem_branch-delay")
+        self.assertEqual(self.measure()["invalid_references"]["status"], "missed")
+        self.assessment["phases"][0]["status"] = "not_done"
+        with self.assertRaises(compare_quality.Invalid):
+            self.measure()
+
+    def test_sole_observation_needs_a_link_to_the_original_issue(self):
+        roles = ("trace", "counterexample")
+        talks = [dict(role=k, messages=1, share=["borrow", "extend"]) for k in roles]
+        evidence = [
+            dict(subject="borrow", role=roles[0], result="problem", problem_ids=["loan-limit"]),
+            dict(subject="borrow", role=roles[1], result="clear"),
+            dict(subject="extend", role=roles[0], result="not_tried"),
+            dict(subject="extend", role=roles[1], result="problem", problem_ids=["extend-closed"]),
+        ]
+        checks = [dict(checklist_id=k, result="problem", problem_ids=[pid])
+                  for k, pid in (("borrow", "loan-limit"), ("extend", "extend-closed"))]
+
+        def save(**fields):
+            return self.record("code_review", independent_reviews=evidence, conversations=talks,
+                               result={"checks": checks}, **fields)
+
+        save()
+        c = self.measure()["reviews"]
+        self.assertEqual((c["subjects"], c["paired"], c["both_checked"], c["disagreements"]), (4, 2, 1, 1))
+        self.assertEqual((c["single_flags"], c["preserved_flags"]), (2, 2))
+        self.assertEqual((c["missing_pairs"], c["missing_records"], c["status"]), (1, 1, "partial"))
+        checks[0]["problem_ids"] = ["unrelated"]
+        save()
+        self.assertEqual(self.measure()["reviews"]["preserved_flags"], 1)
+        save(run_id="another-run")
+        with self.assertRaises(compare_quality.Invalid):
+            self.measure()
+        evidence.append(evidence[0])
+        save()
+        with self.assertRaises(compare_quality.Invalid):
+            self.measure()
+        evidence.pop()
+        talks[0]["discarded"] = True
+        save()
+        with self.assertRaises(compare_quality.Invalid):
+            self.measure()
+
+    def test_reproduction_requires_both_correct_commands_and_a_normal_control(self):
+        trial = self.trial.copy()
+        for changes in (dict(normal=trial["experiment"]), dict(experiment="unrecorded"),
+                        dict(control_actual="다름"), dict(actual=trial["expected"])):
+            with self.subTest(changes=changes):
+                self.trial.update(changes)
+                self.assertEqual(self.measure()["reproduced_without_control"]["status"], "missed")
+                self.trial.update(trial)
+        self.report["export"]["include_code"] = False
+        self.assertEqual(self.measure()["reproduced_without_control"]["status"], "unmeasured")
+        self.report["export"]["include_code"] = True
+        next(q for q in self.analysis["commands"] if q["id"] == trial["normal"])["stage"] = "build"
+        self.assertEqual(self.measure()["invalid_references"]["status"], "missed")
+
+    def test_merged_observation_matches_the_original_experiment_and_output(self):
+        commands = []
+        output = None
+        for key, field in (("normal", "control_actual"), ("experiment", "actual")):
+            c = next(q for q in self.analysis["commands"] if q["id"] == self.trial[key])
+            art = self.artifacts[c["output"]["artifact_id"]]
+            output = self.put(art, ("prefix\n" + self.trial[field] + "\n").encode())
+            commands.append(dict(id=c["id"], exit_code=0, state="exited", conversation=1,
+                                 started_at="2026-12-01T05:01:00Z", output={"sha256": art["sha256"]}))
+        draft = dict(self.trial, problem_id="same-condition", planned_at="2026-12-01T05:00:00Z")
+
+        def store():
+            self.record("test", conversations=[dict(number=1, trials=[draft])], commands=commands)
+
+        store()
+        self.assertEqual(self.measure()["trials"]["conflicts"], 1)
+        source = self.record("code_review", result={"problems": [{"id": "same-condition", "condition": draft["condition"]}]})
+        finding = next(f for f in self.report["findings"] if f["id"] == self.case["finding_id"])
+        finding["evidence"].append(dict(id="original", artifact_id=source["id"], json_pointer="/result/problems/0"))
+        self.assertEqual(self.measure()["trials"]["verified"], 1)
+        draft["commands_at_plan"] = 4
+        store()
+        self.assertEqual(self.measure()["trials"]["conflicts"], 1)
+        del draft["commands_at_plan"]
+        commands[0]["started_at"] = "2026-12-01T04:59:59Z"
+        store()
+        self.assertEqual(self.measure()["trials"]["conflicts"], 1)
+        commands[0]["started_at"] = "2026-12-01T05:01:00Z"
+        store()
+        output.write_bytes(b"unrelated output")
+        with self.assertRaises(compare_quality.Invalid):
+            self.measure()
+        output.unlink()
+        self.assertEqual(self.measure()["trials"]["unverified"], 1)
+
+    def test_repeat_needs_the_same_procedure_and_guide(self):
+        for side in ("before", "after", "repeat"):
+            self.report["run_id"] = side
+            (self.root / side).write_text(json.dumps(self.report), encoding="utf-8")
+        spec = {"projects": [{s: s for s in ("before", "after", "repeat")}]}
+        pair = compare_quality.compare(spec, self.root)["pairs"][0]
+        self.assertEqual(pair["phase_agreement"], {"count": 6, "total": 6})
+        self.assessment["revision"]["guide_sha256"] = "e" * 64
+        (self.root / "repeat").write_text(json.dumps(self.report), encoding="utf-8")
+        with self.assertRaises(compare_quality.Invalid):
+            compare_quality.compare(spec, self.root)
+
+
 if __name__ == "__main__":
     unittest.main()

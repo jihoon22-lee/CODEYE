@@ -14,25 +14,12 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import guide_score
+from bundle_checks.phases import phase_results
+from review_metrics import Invalid, paired_results, reader_summary, require, stored_bytes, unique
 
 ITEMS = ("error", "vulnerability", "doc_gap", "improvement")
 SIDES = ("before", "after")
 STATES = {"done", "partial", "not_done", "not_applicable"}
-
-
-class Invalid(ValueError):
-    """A comparison would be ambiguous or discard data."""
-
-
-def require(ok, message):
-    if not ok:
-        raise Invalid(message)
-
-
-def unique(entries):
-    result = dict(entries)
-    require(len(result) == len(entries), "JSON에 중복된 키가 있습니다.")
-    return result
 
 
 def load(path):
@@ -62,12 +49,8 @@ def local_input(digest, stores):
     # compare every field except the two acquisition times.
     if not stores:
         return digest
-    for store in stores:
-        path = store / "sha256" / digest[:2] / digest
-        if not path.is_file():
-            continue
-        raw = path.read_bytes()
-        require(hashlib.sha256(raw).hexdigest() == digest, "저장한 파일 목록이 보고서의 해시와 다릅니다.")
+    raw = stored_bytes(digest, stores)
+    if raw is not None:
         manifest = json.loads(raw, object_pairs_hook=unique)
         require(manifest["kind"] == "local" and isinstance(manifest["entries"], list),
                 "로컬 소스 파일 목록이 필요합니다.")
@@ -171,12 +154,18 @@ def evidence(report, findings):
                    other_checks=sum(issues.values()))
 
 
-def counts(report, states, targets, judgments):
+def counts(report, states, targets, judgments, stores=()):
     findings = index(report["findings"])
     shown, excluded = groups(report["analysis"], findings)
     require(isinstance(judgments, dict) and judgments.keys() <= shown | excluded,
             "보고서의 표시·제외 목록에 없는 판정입니다.")
     c = evidence(report, findings)
+    phases = phase_results(report["analysis"]["stages"])
+    c.update(phase_done=sum(p["status"] == "done" for p in phases),
+             phase_applicable=sum(p["status"] != "not_applicable" for p in phases))
+    if guide_score.peer_review(report):
+        c.update(paired_results(report, findings, shown, index(report["analysis"]["commands"]),
+                                index(report.get("artifacts", [])), phases, stores))
     c.update(done=states.count("done"), applicable=len(states) - states.count("not_applicable"),
              attempted=sum(state in guide_score.TRIED for state in states),
              shown=len(shown), excluded=len(excluded), targets=len(targets))
@@ -230,6 +219,13 @@ def summary(c):
 
     return {
         "completion": rate(c["done"], c["applicable"], 0, 95),
+        "phase_completion": rate(c["phase_done"], c["phase_applicable"], 0, 95),
+        "reviews": reader_summary(c),
+        "major_omissions": rate(c["major_missing"], c["major"], 0, 0, maximum=True),
+        "reproduced_without_control": rate(c["missing_control"], c["paired_reproductions"], c["withheld"], 0, maximum=True),
+        "trials": {"observed": c["observed_trials"], "with_values": c["visible_trials"],
+                   "verified": c["checked_trials"], "conflicts": c["conflicting_trials"],
+                   "unverified": c["observed_trials"] - c["checked_trials"] - c["conflicting_trials"]},
         "precision": rate(c["correct"], c["shown"], c["unjudged"], 95),
         "core_recall": rate(c["found"], c["targets"], c["pending_targets"], 95),
         "false_exclusions": rate(c["false_exclusions"], c["excluded"], c["unjudged_exclusions"], 2, maximum=True),
@@ -265,8 +261,10 @@ def compare(manifest, directory, review=None):
         require(spec.keys() <= {"before", "after", "repeat", "targets"}, "비교 대상의 항목을 확인하세요.")
         targets = identifiers(spec.get("targets", []))
         models, states, values, tried = {}, {}, {}, {}
+        phases, procedures = {}, {}
         identity = None
         pair = {"project": number, "agreement": {"count": None, "total": 0, "status": "unmeasured"}}
+        pair["phase_agreement"] = {"count": None, "total": 0}
         sides = (*SIDES, "repeat") if "repeat" in spec else SIDES
         for side in sides:
             report = load(directory / label(spec[side]))
@@ -283,16 +281,28 @@ def compare(manifest, directory, review=None):
             if not any(stage.get("models") for stage in stages):
                 unobserved_models += 1
             tried[side] = {s["id"] for s in stages if s.get("models") and s["status"] in guide_score.TRIED}
+            phases[side] = phase_results(stages)
+            assessment = report["analysis"].get("assessment", {})
+            revision = assessment.get("revision")
+            guides = {s["guide_sha256"] for s in stages if s.get("guide_sha256")}
+            if assessment:
+                require(revision and revision["workflow_version"] == "peer-review/1"
+                        and revision["report_version"] == "assessment/1" and guides <= {revision["guide_sha256"]}
+                        and assessment["phases"] == phases[side], "여섯 단계의 상태 또는 절차와 지침을 확인하세요.")
+            procedures[side] = (guide_score.peer_review(report), revision, guides)
             if side == "repeat":
+                require(procedures["after"] == procedures[side], "반복 실행의 절차 또는 지침이 다릅니다.")
                 repeats += 1
                 same = sum(x == y for x, y in zip(states["after"], states["repeat"], strict=True))
                 # Two disconnected runs can match all 13 states without a single analysis.
                 common = tried["after"] & tried["repeat"]
+                phase_matches = sum(x == y for x, y in zip(phases["after"], phases["repeat"], strict=True))
+                pair["phase_agreement"] = {"count": phase_matches if common else None, "total": len(phases["after"])}
                 pair["agreement"] = {"count": same, "total": len(order),
                                      "status": outcome(same >= 12) if common else "unmeasured"}
                 continue
             scored.add(run)
-            values[side] = counts(report, states[side], targets, judgments.get(run, {}))
+            values[side] = counts(report, states[side], targets, judgments.get(run, {}), stores)
             totals[side].update(values[side])
             pair[side] = summary(values[side])
         require(identity[0] not in projects, "하나의 프로젝트를 여러 번 넣었습니다.")
