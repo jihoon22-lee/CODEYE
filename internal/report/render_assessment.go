@@ -1,0 +1,137 @@
+package report
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+)
+
+func phaseName(l Locale, stage string) string {
+	for _, phase := range domain.AnalysisPhases {
+		if slices.Contains(phase.Stages, domain.Stage(stage)) {
+			return lab(l, "assessment.phase", string(phase.Key))
+		}
+	}
+	return stage
+}
+
+// Both layouts use the same order and links. The number of urgent
+// decisions, open questions and limits determines the summary's length.
+func (p analysisPage) assessment(lead secPart, counts *secTable) secBlock {
+	l, x := p.l, p.a.Assessment
+	lead.Heading = cmp.Or(x.Heading, l.Label("assessment.lead"))
+	folded, pending := 0, 0
+	for _, item := range ProblemItems {
+		q := p.a.Results.Of(item)
+		folded += q.Folded
+		pending += q.Unconfirmed
+	}
+	lead.Paras = append(lead.Paras, tf(l, "assessment.total", len(x.Cases), len(x.Cases)-folded, folded, pending))
+	if x.Editing != "complete" {
+		lead.Paras = append(lead.Paras, l.Label("assessment.no_editor"))
+	}
+	parts := []secPart{lead}
+	for _, group := range []struct {
+		name string
+		ids  []string
+	}{{"actions", x.Actions}, {"investigate", x.Investigate}} {
+		if len(group.ids) == 0 {
+			if group.name == "actions" {
+				parts = append(parts, secPart{Paras: []string{l.Label("assessment.no_action")}})
+			}
+			continue
+		}
+		section := secPart{Heading: lab(l, "assessment", group.name)}
+		t := &secTable{NoteBelow: true, Head: []string{l.Label("col.finding"), l.Label("assessment.impact"), l.Label("analysis.col.place"), l.Label("assessment.action")}}
+		for _, id := range group.ids {
+			f := p.findings[id]
+			title, impact, action := f.Title, said(f.Impact), said(f.Recommendation.Summary)
+			place := p.place(f)
+			if n := p.v.cases[id].Text; n != nil {
+				title, impact, action = n.Heading, n.Impact, n.Action
+				for _, e := range f.Evidence {
+					if e.ID != n.EvidenceID {
+						continue
+					}
+					if loc := e.Location; loc != nil {
+						place = code(displayLocation(sourceRange(loc.Path, loc.StartLine, loc.EndLine)))
+					} else if e.CommandID != "" {
+						place = code(e.CommandID)
+					}
+					break
+				}
+			}
+			label := secCell{Anchor: id, Text: title, Note: lab(l, "severity", f.Severity) + " · " + findingState(l, f)}
+			what := textCell(impact)
+			if len(f.Conditions) > 0 {
+				what.Note = said(f.Conditions[0].Statement)
+			}
+			if group.name == "investigate" && f.Problem != nil {
+				place.Note = said(f.Problem.VerdictReason)
+			}
+			t.Rows = append(t.Rows, []secCell{label, what, place, textCell(action)})
+		}
+		section.Table = t
+		parts = append(parts, section)
+	}
+	phases := &secTable{Head: []string{l.Label("analysis.field.stage"), l.Label("col.status")}}
+	for _, phase := range x.Phases {
+		phases.Rows = append(phases.Rows, []secCell{txt(lab(l, "assessment.phase", string(phase.ID))), txt(lab(l, "analysis.value", phase.Status))})
+	}
+	parts = append(parts, secPart{Heading: l.Label("assessment.scope"), Table: phases}, secPart{Table: counts})
+	limits := secPart{Heading: l.Label("assessment.limits")}
+	seen := map[string]bool{}
+	for _, u := range p.a.Results.NotDone.Parts {
+		name := cmp.Or(said(u.Title), p.stages[u.Stage], u.Stage)
+		text := strings.Join(slices.DeleteFunc([]string{said(u.Reason), said(u.Unblock)}, func(s string) bool { return s == "" }), " · ")
+		if key := name + "\x00" + text; !seen[key] {
+			seen[key] = true
+			limits.List = append(limits.List, secItem{Label: name, Text: cmp.Or(text, l.Label("assessment.check"))})
+		}
+	}
+	if len(limits.List) > 0 {
+		parts = append(parts, limits)
+	}
+	return p.block(SectionAnalysis, parts...)
+}
+
+// Keep the source record beside the prose, including alternative
+// observations and the two separate commands of a controlled trial.
+func (v secView) readingNotes(f Finding) []secItem {
+	original := problemNotes(v.L, v.R, f)
+	d, ok := v.cases[f.ID]
+	if !ok {
+		return original
+	}
+	var out []secItem
+	add := func(key, text, cmd string) {
+		if text = said(text); text != "" {
+			line := secItem{Label: lab(v.L, "assessment", key), Text: text}
+			if cmd != "" {
+				line.Codes = []string{cmd}
+			}
+			out = append(out, line)
+		}
+	}
+	if n := d.Text; n != nil {
+		out = append(out, secItem{Label: n.Topic, Text: n.Heading})
+		add("impact", n.Impact, "")
+		add("cause", n.Cause, "")
+		add("action", n.Action, "")
+		add("verify", n.Verify, "")
+	}
+	for _, t := range d.Trials {
+		add("condition", t.Condition, "")
+		add("expected", t.Expected, "")
+		add("actual", cmp.Or(t.Actual, v.L.Label("assessment.check")), t.Experiment)
+		add("control", t.Control, "")
+		add("control_expected", t.ControlExpected, "")
+		add("control_actual", cmp.Or(t.ControlActual, v.L.Label("assessment.check")), t.Normal)
+	}
+	for _, op := range d.Dissent {
+		add("dissent", lab(v.L, "analysis.value", op.Result)+" · "+op.Note, "")
+	}
+	return append(out, original...)
+}

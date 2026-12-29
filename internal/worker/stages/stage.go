@@ -347,6 +347,8 @@ func (a *attempt) decide(ctx context.Context, st *guide.Stage, f facts, runner e
 			return a.discover(ctx, st, f, runner)
 		case domain.StageCodeReview, domain.StageConformance:
 			return a.inspect(ctx, st, f, runner)
+		case domain.StageSummary:
+			return a.compose(ctx, st, runner)
 		case domain.StageRecheck:
 			return a.judge(ctx, st, f, runner, shares, over)
 		case domain.StageEnvironment, domain.StageBuild, domain.StageStaticAnalysis, domain.StageTest, domain.StageApp, domain.StageLoad:

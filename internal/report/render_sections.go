@@ -1055,7 +1055,7 @@ func newSecView(r Report, digest string, l Locale) secView {
 		cb.Parts, cb.State = nil, ""
 	}
 	reviewed := v.sectionFindings(c.FindingIDs)
-	found := secPart{Heading: l.Label("review.findings"), Findings: reviewed, States: findingStates(l, r, reviewed), Notes: problemNotesOf(l, r, reviewed), Empty: aiNoneText(l, "review.no_findings", r.Coverage.AIReview.Status)}
+	found := secPart{Heading: l.Label("review.findings"), Findings: reviewed, States: findingStates(l, r, reviewed), Notes: v.problemNotesOf(reviewed), Empty: aiNoneText(l, "review.no_findings", r.Coverage.AIReview.Status)}
 	if c.MergedFindings > 0 {
 		found.Paras = []string{tf(l, "review.merged_count", c.MergedFindings)}
 	}

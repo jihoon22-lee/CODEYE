@@ -28,7 +28,8 @@ const SharedPrioritiesSince = 45
 // the six result items and the records behind them. Every number is counted
 // from the stages' records; every text is the model's.
 type Analysis struct {
-	Overview string `json:"overview,omitempty"`
+	Assessment *Assessment `json:"assessment,omitempty"`
+	Overview   string      `json:"overview,omitempty"`
 	// Earlier is absent for an analysis that went on from none.
 	Earlier    *AnalysisEarlier   `json:"earlier,omitempty"`
 	Stages     []AnalysisStage    `json:"stages"`

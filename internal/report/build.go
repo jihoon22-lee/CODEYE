@@ -418,7 +418,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 	if stages != nil {
 		// The stages are this run's model work: no review.* task is planned.
 		stages.settle(r.Findings)
-		r.Analysis = stages.analysis()
+		r.Analysis = stages.analysis(in.Run.AnalysisRevision)
 		r.Coverage.AIReview.Status, r.Coverage.AIReview.Reason = r.Analysis.status()
 	}
 	reviewPlanned := false

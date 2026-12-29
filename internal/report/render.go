@@ -37,12 +37,19 @@ type view struct {
 	// translated titles and the section tables' source records.
 	observations map[string]Observation
 	findings     map[string]Finding
+	cases        map[string]AssessmentCase
 }
 
 type countRow struct{ Name, Label, Value string }
 
 func newView(r Report, digest string, l Locale) view {
 	v := view{R: r, L: l, Digest: digest, DigestShort: short(digest), ManifestShort: short(r.Inputs.ManifestSHA256), Message: make(map[string]string, len(r.Observations))}
+	if r.Analysis != nil && r.Analysis.Assessment != nil {
+		v.cases = make(map[string]AssessmentCase, len(r.Analysis.Assessment.Cases))
+		for _, c := range r.Analysis.Assessment.Cases {
+			v.cases[c.FindingID] = c
+		}
+	}
 	switch r.Status {
 	case StatusPartial:
 		v.Banner = l.Label("banner_partial")

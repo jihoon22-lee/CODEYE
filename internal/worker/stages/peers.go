@@ -19,7 +19,7 @@ func (a *attempt) assignment(st *guide.Stage, role string) (*guide.Stage, bool) 
 	}
 	copy := *st
 	switch role {
-	case "checks", "architecture", "flow", "recovery":
+	case "checks", "architecture", "flow", "recovery", "editor", "writer":
 		copy.Text = text
 	case "functional", "journey_qa", "resilience":
 		copy.Text = strings.Join([]string{text, a.guide.Roles["experiment"]}, "\n\n")

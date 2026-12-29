@@ -40,7 +40,7 @@ func (h *agentHistory) prepare(stage *guide.Stage, role string) (string, []strin
 		name, _, _ := strings.Cut(input, ".")
 		deps = append(deps, h.last[name]...)
 	}
-	if role == "verify" || role == "referee" {
+	if role == "verify" || role == "referee" || role == "editor" {
 		deps = append(deps, h.last[stage.ID]...)
 	}
 	slices.Sort(deps)

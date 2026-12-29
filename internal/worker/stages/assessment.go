@@ -19,6 +19,7 @@ type assessment struct {
 	original map[string]bool
 	requests []trialRequest
 	trials   []stagedoc.Trial
+	causes   map[string]stagedoc.Cause
 }
 
 type trialRequest struct {
@@ -44,15 +45,12 @@ func (a *attempt) assess(out outcome) *assessment {
 	for _, v := range out.lists[listVerdicts] {
 		decisions[v.Str("problem_id")] = v
 	}
-	signatures := map[string]stagedoc.Cause{}
+	h.causes = stagedoc.AcceptedCauses(out.talks)
 	requested := map[string]bool{}
 	stages := map[string]string{}
 	for _, c := range out.talks {
 		if c.Discarded || c.Finish == nil {
 			continue
-		}
-		for _, k := range c.Causes {
-			signatures[k.ProblemID] = k
 		}
 		for _, id := range c.NeedsTrial {
 			requested[id] = true
@@ -73,7 +71,7 @@ func (a *attempt) assess(out outcome) *assessment {
 		if len(a.disputes[id]) == 0 && !requested[id] && !high && s.Verdict != guide.VerdictUnconfirmed {
 			continue
 		}
-		if c := signatures[id]; c.Signature != "" && s.Confirmed() && c.Within(v.Strs("locations")) {
+		if c := h.causes[id]; c.Signature != "" && s.Confirmed() && c.Within(e.Strs("locations")) && c.Within(v.Strs("locations")) {
 			key := inputHash(c.Signature, c.Location, s.Severity, s.Occurs, s.Item)
 			if seen[key] {
 				continue
@@ -284,6 +282,7 @@ func (a *attempt) afterTrials(ctx context.Context, st *guide.Stage, f facts, run
 		delete(other.disputes, p.Str("id"))
 	}
 	post := other.decide(ctx, st, f, runner)
+	h.causes = stagedoc.AcceptedCauses(h.first.talks, post.talks)
 	if other.halted != "" {
 		a.halted = other.halted
 	}

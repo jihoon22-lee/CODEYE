@@ -72,7 +72,7 @@ func validateAnalysis(r Report, x *rules) error {
 				return invalidf("the file of analysis command %s is no artifact of its stage", c.ID)
 			}
 		}
-		commands[c.ID] = building && commandObserved(c.Kind, c.State, c.ExitCode, c.Signal, c.Ready != nil && *c.Ready)
+		commands[c.ID] = (building || a.Assessment != nil) && commandObserved(c.Kind, c.State, c.ExitCode, c.Signal, c.Ready != nil && *c.Ready)
 	}
 	known := func(ids []string) bool {
 		return !slices.ContainsFunc(ids, func(id string) bool {
@@ -240,7 +240,7 @@ func validateAnalysis(r Report, x *rules) error {
 			return invalidf("the judgement of observation %s is invalid", o.ID)
 		}
 	}
-	return nil
+	return validateAssessment(r, findings, commands)
 }
 
 func validLookedAt(stages map[string]AnalysisStage, l []AnalysisLookedAt) error {
@@ -282,6 +282,7 @@ func projectAnalysis(a *Analysis) *Analysis {
 	}
 	out := *a
 	out.Overview = omitted(a.Overview)
+	out.Assessment = redactAssessment(a.Assessment)
 	out.Stages = slices.Clone(a.Stages)
 	for i := range out.Stages {
 		s := &out.Stages[i]

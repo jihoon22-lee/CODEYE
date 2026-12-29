@@ -35,6 +35,12 @@ func (s *stagesRead) readJudgments() {
 	s.records["recheck"] = &view
 }
 
+func (s *stagesRead) observationSaved(stage string, conversation int, id string) bool {
+	at, ok := s.commands[id]
+	return ok && at.stage == stage && at.c.Conversation == conversation && at.observed() && at.c.Output != nil &&
+		s.artifact[stage][stagedoc.MediaOutput+"\x00"+at.c.Output.SHA256] != ""
+}
+
 func (s *stagesRead) reproduction(problem, decision entry) bool {
 	if s.states[stagedoc.JudgmentTask] == nil {
 		return slices.ContainsFunc(problem.strs("evidence"), s.observed) || slices.ContainsFunc(decision.strs("evidence"), s.observed)
@@ -55,12 +61,7 @@ func (s *stagesRead) reproduction(problem, decision entry) bool {
 				if t.Condition != strings.Join(strings.Fields(problem.str("condition")), " ") || !t.Supports(problem.str("id"), decision.strs("evidence")) {
 					continue
 				}
-				present := func(id string) bool {
-					at, ok := s.commands[id]
-					return ok && at.stage == stage && at.c.Conversation == c.Number && at.observed() && at.c.Output != nil &&
-						s.artifact[stage][stagedoc.MediaOutput+"\x00"+at.c.Output.SHA256] != ""
-				}
-				if present(t.Normal) && present(t.Experiment) {
+				if s.observationSaved(stage, c.Number, t.Normal) && s.observationSaved(stage, c.Number, t.Experiment) {
 					return true
 				}
 			}

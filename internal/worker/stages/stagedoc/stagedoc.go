@@ -252,6 +252,7 @@ type RequirementSource struct {
 
 // Conversation is one session with the model.
 type Conversation struct {
+	Editorial   *Editorial        `json:"editorial,omitempty"`
 	TrialStages map[string]string `json:"trial_stages,omitempty"`
 	NeedsTrial  []string          `json:"needs_trial,omitempty"`
 	Trials      []Trial           `json:"trials,omitempty"`
@@ -490,6 +491,9 @@ func (d Document) check() error {
 		if c.Number != i+1 {
 			return errors.New("the conversations are not numbered in order")
 		}
+	}
+	if err := d.checkEditorial(); err != nil {
+		return err
 	}
 	if err := d.checkTrials(); err != nil {
 		return err

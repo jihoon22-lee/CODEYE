@@ -46,13 +46,18 @@ function searchEntries(report: AnalysisReport, listName?: (finding: Finding) => 
       t.sections.titles.documents, refs.flatMap(c => [c.path, ...(c.directivePath ? [c.directivePath] : [])]),
       [t.reading.comparisonStatus[row.status] ?? s.comparison, ...(includesCode ? [row.reason, row.additional?.reason ?? '', ...refs.map(c => c.excerpt?.text ?? '')] : [])]);
   }) ?? [];
+  const cases = new Map(report.analysis?.assessment?.cases.map(c => [c.finding, c]));
   for (const f of report.findings) {
+    const row = cases.get(f.id);
     const section = !sections ? 'findings' : codeReview.has(f.id) ? 'code_review' : 'static_analysis';
     const ruleNames = f.observations.flatMap(id => rules.get(id) ?? []);
     const locations = [...new Set([...f.locations, ...f.evidence.flatMap(e => e.path ?? [])])];
     const placeAndRules = [...locations, ...ruleNames];
-    entries.push(entry({ kind: 'finding', id: f.id, section }, f.displayTitle ?? f.title, listName?.(f) ?? (section === 'findings' ? t.findings : t.sections.titles[section]),
+    entries.push(entry({ kind: 'finding', id: f.id, section }, row?.text?.heading ?? f.displayTitle ?? f.title, listName?.(f) ?? (section === 'findings' ? t.findings : t.sections.titles[section]),
       placeAndRules, includesCode ? [f.impact, f.recommendation, ...f.conditions.map(c => c.statement),
+        ...(row?.text ? [f.title, row.text.topic, row.text.impact, row.text.cause, row.text.action, row.text.verify] : []),
+        ...(row?.trials.flatMap(q => [q.condition, q.expected, q.actual ?? '', q.control, q.controlActual ?? '']) ?? []),
+        ...(row?.dissent.map(o => o.note) ?? []),
         ...f.claims.map(c => c.assertion), ...f.evidence.map(e => e.excerpt?.text ?? '')] : []));
   }
   return entries;

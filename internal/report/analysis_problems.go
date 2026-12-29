@@ -43,21 +43,11 @@ func (s *stagesRead) adjudicatedCauses() map[string]stagedoc.Cause {
 	if record == nil || record.doc.Revision == nil {
 		return nil
 	}
-	byID := map[string]stagedoc.Cause{}
-	for _, session := range record.doc.Conversations {
-		if session.Finish == nil || session.Discarded || session.Role != "verdict" {
-			continue
-		}
-		for _, c := range session.Causes {
-			p := s.byID[c.ProblemID]
-			if p == nil || !c.Within(p.e.strs("locations")) || !c.Within(p.verdict.strs("locations")) {
-				continue
-			}
-			if old, ok := byID[c.ProblemID]; ok && old != c {
-				byID[c.ProblemID] = stagedoc.Cause{}
-				continue
-			}
-			byID[c.ProblemID] = c
+	byID := stagedoc.AcceptedCauses(record.doc.Conversations)
+	for id, c := range byID {
+		p := s.byID[id]
+		if p == nil || !c.Within(p.e.strs("locations")) || !c.Within(p.verdict.strs("locations")) {
+			delete(byID, id)
 		}
 	}
 	return byID
@@ -176,6 +166,9 @@ func (s *stagesRead) priorities(a *Analysis) []AnalysisPriority {
 		}
 	}
 	first := s.records["summary"].list("priorities")
+	if a.Assessment != nil {
+		first = nil
+	}
 	slices.SortStableFunc(first, func(x, y entry) int { return cmp.Compare(number(x["order"]), number(y["order"])) })
 	out := []AnalysisPriority{}
 	for _, e := range first {
@@ -201,7 +194,11 @@ func (s *stagesRead) priorities(a *Analysis) []AnalysisPriority {
 			if standingOf(f).Confirmed() != standingOf(fallback[0]).Confirmed() {
 				break
 			}
-			out = append(out, AnalysisPriority{FindingID: f.ID, Reason: textPriorityOrder})
+			reason := textPriorityOrder
+			if a.Assessment != nil {
+				reason = cmp.Or(f.Problem.UserHarm, f.Impact, f.Title)
+			}
+			out = append(out, AnalysisPriority{FindingID: f.ID, Reason: reason})
 		}
 	}
 	return out

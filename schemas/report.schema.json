@@ -353,12 +353,96 @@
         "screen": {"$ref": "#/$defs/analysisSavedFile"}
       }
     },
+    "assessment": {
+      "type": "object", "additionalProperties": false,
+      "description": "실행에 고정한 여섯 단계와 요약·상세의 읽기 순서. 모든 문제 참조는 같은 보고서의 findings[].id이며 개수와 판정은 원 기록을 사용한다.",
+      "required": ["revision", "editing", "sources", "actions", "investigate", "phases", "cases"],
+      "properties": {
+        "revision": {
+          "type": "object", "additionalProperties": false, "required": ["workflow_version", "report_version", "guide_sha256"],
+          "properties": {
+            "workflow_version": {"const": "peer-review/1"},
+            "report_version": {"const": "assessment/1"},
+            "guide_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+          }
+        },
+        "editing": {"enum": ["complete", "partial", "fallback"]},
+        "heading": {"type": "string", "minLength": 1, "maxLength": 100},
+        "sources": {"$ref": "#/$defs/analysisFindingIDs", "description": "전체 소견이 인용한 문제. 본문은 analysis.overview."},
+        "actions": {"$ref": "#/$defs/analysisFindingIDs", "description": "우선 조치할 확정 문제."},
+        "investigate": {"$ref": "#/$defs/analysisFindingIDs", "description": "먼저 확인할 미확인 문제."},
+        "phases": {
+          "type": "array", "minItems": 6, "maxItems": 6,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["id", "status"],
+            "properties": {
+              "id": {"enum": ["understanding", "preparation", "structure", "analysis", "qa", "report"]},
+              "status": {"enum": ["done", "partial", "not_done", "not_applicable"]}
+            }
+          }
+        },
+        "cases": {"type": "array", "items": {"$ref": "#/$defs/assessmentCase"}}
+      }
+    },
+    "assessmentCase": {
+      "type": "object", "additionalProperties": false, "required": ["finding_id"],
+      "properties": {
+        "finding_id": {"type": "string", "pattern": "^problem_[a-z0-9][a-z0-9-]*$"},
+        "text": {
+          "type": "object", "additionalProperties": false, "required": ["evidence_id", "topic", "heading", "impact", "cause", "action", "verify"],
+          "description": "같은 문제의 근거에 연결한 원고. 코드 미포함 내보내기에는 없다.",
+          "properties": {
+            "evidence_id": {"type": "string", "minLength": 1},
+            "topic": {"type": "string", "minLength": 1, "maxLength": 40},
+            "heading": {"type": "string", "minLength": 1, "maxLength": 130},
+            "impact": {"type": "string", "minLength": 1, "maxLength": 600},
+            "cause": {"type": "string", "minLength": 1, "maxLength": 900},
+            "action": {"type": "string", "minLength": 1, "maxLength": 600},
+            "verify": {"type": "string", "minLength": 1, "maxLength": 600}
+          }
+        },
+        "trials": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/assessmentTrial"}},
+        "dissent": {
+          "type": "array", "minItems": 2,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["stage", "subject", "result", "note"],
+            "properties": {
+              "stage": {"enum": ["code_review", "conformance"]},
+              "subject": {"$ref": "#/$defs/analysisID"},
+              "result": {"type": "string", "minLength": 1},
+              "note": {"$ref": "#/$defs/analysisText"}
+            }
+          }
+        }
+      }
+    },
+    "assessmentTrial": {
+      "type": "object", "additionalProperties": false, "required": ["condition", "expected", "control", "control_expected"],
+      "description": "시험과 정상 대조의 계획. 관측값은 두 명령의 실행과 출력 저장을 모두 확인한 경우에만 함께 제공한다.",
+      "properties": {
+        "condition": {"$ref": "#/$defs/analysisText"},
+        "expected": {"$ref": "#/$defs/analysisText"},
+        "actual": {"$ref": "#/$defs/analysisText"},
+        "experiment": {"type": "string", "pattern": "^C[1-9][0-9]*$"},
+        "control": {"$ref": "#/$defs/analysisText"},
+        "control_expected": {"$ref": "#/$defs/analysisText"},
+        "control_actual": {"$ref": "#/$defs/analysisText"},
+        "normal": {"type": "string", "pattern": "^C[1-9][0-9]*$"}
+      },
+      "dependentRequired": {
+        "experiment": ["normal", "actual", "control_actual"],
+        "normal": ["experiment"],
+        "actual": ["experiment"],
+        "control_actual": ["experiment"]
+      }
+    },
     "analysis": {
       "type": "object", "additionalProperties": false,
       "required": ["stages", "results", "priorities", "checklist", "promises", "recipes", "commands"],
       "description": "생성기 43부터 stages 실행에만 있다. 열세 단계의 상태와 결과 항목 여섯(docs/REPORT.md#분석-결과). 모든 수는 플랫폼이 센다. 글은 모델이 썼다.",
       "properties": {
-        "overview": {"$ref": "#/$defs/analysisText", "description": "종합 단계의 개요. 쓰지 못했으면 없다."},
+        "assessment": {"$ref": "#/$defs/assessment", "description": "생성기 46부터 교차 검토를 사용하는 실행의 요약과 상세 결과."},
+        "overview": {"$ref": "#/$defs/analysisText", "description": "전체 소견. 쓰지 못했으면 없다."},
         "earlier": {
           "type": "object", "additionalProperties": false,
           "required": ["run_id", "finished_at", "new", "kept", "confirmed", "fixed", "not_checked"],

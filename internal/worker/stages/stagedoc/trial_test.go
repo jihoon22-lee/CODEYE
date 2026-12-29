@@ -8,6 +8,19 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 )
 
+func TestTrialFollowsRecordedCommandOrder(t *testing.T) {
+	now := time.Unix(18000, 0).UTC()
+	plan := Trial{PlannedAt: now, CommandsAtPlan: 9}
+	for _, id := range []string{"C1", "C9", "C010", "C-1", "C", "A11"} {
+		if plan.AfterPlan(id, now) {
+			t.Errorf("accepted earlier or invalid command %s at equal time", id)
+		}
+	}
+	if !plan.AfterPlan("C10", now) || plan.AfterPlan("C11", now.Add(-time.Nanosecond)) || plan.AfterPlan("C9", now.Add(time.Second)) {
+		t.Fatal("both recorded order and command time must support the observation")
+	}
+}
+
 func TestTrialBindsTwoCompletedObservationsToItsPlan(t *testing.T) {
 	base := sample()
 	base.Stage, base.TaskKey = "test", "stage.test"
@@ -18,7 +31,7 @@ func TestTrialBindsTwoCompletedObservationsToItsPlan(t *testing.T) {
 	base.Commands = append(base.Commands, base.Commands[0])
 	base.Commands[1].ID = "C2"
 	plan := Trial{ProblemID: "limit", Condition: "초과", Control: "이내", Expected: "reject", Actual: "pass", ControlExpected: "pass", ControlActual: "pass", Experiment: "C1", Normal: "C2", PlannedAt: base.StartedAt.Add(time.Second)}
-	for _, variant := range []string{"valid", "planned", "zero", "swapped", "twice", "foreign", "not_started", "failed", "late", "missing", "draft", "discarded", "unversioned"} {
+	for _, variant := range []string{"valid", "planned", "zero", "swapped", "twice", "foreign", "not_started", "failed", "late", "before_plan", "missing", "draft", "discarded", "unversioned"} {
 		t.Run(variant, func(t *testing.T) {
 			d := base
 			d.Commands = append([]Command(nil), base.Commands...)
@@ -40,6 +53,9 @@ func TestTrialBindsTwoCompletedObservationsToItsPlan(t *testing.T) {
 			case "failed":
 				code := 1
 				d.Commands[0].ExitCode = &code
+			case "before_plan":
+				x.CommandsAtPlan = 1
+				d.Commands[0].StartedAt = x.PlannedAt
 			case "late":
 				x.PlannedAt = d.EndedAt.Add(time.Second)
 			case "missing":

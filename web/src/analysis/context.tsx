@@ -4,7 +4,7 @@ import type { Api } from '../api';
 import type { FindingStatus } from '../comparison';
 import { label } from '../format';
 import { analysisKo as t } from '../locales/analysis-ko';
-import type { AnalysisCommand, ChecklistItem, DocPromise, ProblemPlace, ResultItem, StageID, StagedAnalysis } from './model';
+import type { AnalysisCommand, AssessmentCase, ChecklistItem, DocPromise, ProblemPlace, ResultItem, StageID, StagedAnalysis } from './model';
 
 // What the parts of one staged report share: its data by ID, how to read a saved file and how to
 // move to another part of the screen.
@@ -14,6 +14,8 @@ export type AnalysisView = {
   api?: Api;
   findings: Map<string, Finding>;
   commands: Map<string, AnalysisCommand>;
+  cases: ReadonlyMap<string, AssessmentCase>;
+  backToSummary?: (findingID: string) => void;
   checklist: ReadonlyMap<string, ChecklistItem>;
   promises: ReadonlyMap<string, DocPromise>;
   promiseByFinding: ReadonlyMap<string, DocPromise>;

@@ -881,7 +881,7 @@ export function parseAnalysisReport(
     testResults,
     limitations: array(r.limitations, str),
     sections,
-    ...(r.analysis == null ? {} : { analysis: parseStagedAnalysis(r.analysis, findings.map(f => f.id)) }),
+    ...(r.analysis == null ? {} : { analysis: parseStagedAnalysis(r.analysis, findings, includesCode, Number(builderVersion), tasks.some(t => t.key === 'stage.judgment')) }),
   };
 }
 

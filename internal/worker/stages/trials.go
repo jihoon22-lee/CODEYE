@@ -75,9 +75,9 @@ func (l *trialLog) source(id string) guide.Entry {
 	return nil
 }
 
-func (l *trialLog) quote(command, text string, when time.Time) bool {
+func (l *trialLog) quote(command, text string, plan *stagedoc.Trial) bool {
 	c, ok := l.evidence.command(command)
-	if !ok || c.Stage != l.stage || !c.Finished() || c.ExitCode == nil || *c.ExitCode != 0 || c.StartedAt.Before(when) || c.EndedAt == nil ||
+	if !ok || c.Stage != l.stage || !c.Finished() || c.ExitCode == nil || *c.ExitCode != 0 || !plan.AfterPlan(c.ID, c.StartedAt) || c.EndedAt == nil ||
 		c.OutputDropped != 0 || c.OutputBytes > maxSavedOutput || !stagedoc.TrialText(text) || l.mask(text) != text {
 		return false
 	}
@@ -116,6 +116,7 @@ func (l *trialLog) Call(_ context.Context, name string, raw json.RawMessage) sta
 			return refusedText(refuseEntry, "관측 전에 원래 조건과 구별되는 정상 입력을 정한다")
 		}
 		t.PlannedAt = time.Now().UTC()
+		t.CommandsAtPlan = len(l.evidence.commands())
 		l.records = append(l.records, t)
 		return stagetools.Result{Text: "계획을 저장했다. 원래 조건과 정상 입력을 각각 실행하고 출력 한 줄씩을 그대로 연결한다."}
 	case "observe":
@@ -123,7 +124,7 @@ func (l *trialLog) Call(_ context.Context, name string, raw json.RawMessage) sta
 			return refusedText(refuseEntry, "먼저 계획하고 서로 다른 두 명령의 관측값만 기록한다. 계획과 관측은 바꿀 수 없다")
 		}
 		t := &l.records[i]
-		if !l.quote(in.Experiment, in.Actual, t.PlannedAt) || !l.quote(in.Normal, in.ControlActual, t.PlannedAt) {
+		if !l.quote(in.Experiment, in.Actual, t) || !l.quote(in.Normal, in.ControlActual, t) {
 			return refusedText(refuseEntry, "계획 뒤 이 대화에서 정상 종료한 두 명령과 대조한다. 실패한 시험 장치의 오류는 근거로 쓸 수 없다. 판정 대신 결과 값을 한 줄로 출력하고 그대로 인용한다")
 		}
 		t.Experiment, t.Actual, t.Normal, t.ControlActual = in.Experiment, in.Actual, in.Normal, in.ControlActual

@@ -370,7 +370,7 @@ def status_faults(stages, items, problems, verdicts, left, version=1):
     lacks("load", "해 보지 못한 것", [e["id"] for e in pressed if e["result"] == "not_tried"])
     lacks("recheck", "다시 따지지 않은 문제", unchecked(problems, verdicts) + unsettled(left, verdicts))
     texts = {e["item"] for e in stages["summary"]["texts"]}
-    lacks("summary", "글이 없는 항목", [t for t in SUMMARY_ITEMS if t not in texts])
+    lacks("summary", "글이 없는 항목", [t for t in (("overview",) if version == 2 else SUMMARY_ITEMS) if t not in texts])
 
     for stage, reasons in missing.items():
         if stages[stage]["status"] == "done":

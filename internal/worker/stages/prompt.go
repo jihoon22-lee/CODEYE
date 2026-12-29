@@ -48,6 +48,9 @@ type promptInput struct {
 // guide and the form whole, the tool results and the earlier lists as far as
 // they fit, each cut with its count.
 func prompt(in promptInput) (string, error) {
+	if in.peer && in.stage.ID == "summary" {
+		return editorialPrompt(in), nil
+	}
 	common := in.pack.Common
 	if in.peer {
 		common = in.pack.ReviewCommon

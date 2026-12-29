@@ -53,6 +53,7 @@ const (
 // pen is the recording set of one conversation: what it records goes into
 // the stage's book, and finish is its last word.
 type pen struct {
+	editing      *editorialSheet
 	trials       *trialLog
 	askedTrials  bool
 	subjects     map[string]guide.Entry
@@ -115,6 +116,9 @@ func (p *pen) last() *guide.Proposal {
 }
 
 func (p *pen) Definitions() []stagetools.Definition {
+	if p.editing != nil {
+		return p.editing.definitions()
+	}
 	list := map[string]any{"type": "string", "enum": p.stage.Lists, "description": "The list's name."}
 	text := func(s string) map[string]any { return map[string]any{"type": "string", "description": s} }
 	schema := func(required []string, props map[string]any) json.RawMessage {
@@ -160,6 +164,9 @@ func (p *pen) Definitions() []stagetools.Definition {
 }
 
 func (p *pen) Call(_ context.Context, name string, args json.RawMessage) stagetools.Result {
+	if p.editing != nil && name != toolFinish {
+		return p.editing.submit(name, args)
+	}
 	switch name {
 	case toolRecord:
 		return p.record(args)
@@ -387,6 +394,11 @@ func (p *pen) finish(args json.RawMessage) stagetools.Result {
 // open.
 func (p *pen) refusals(status string) int {
 	switch {
+	case p.editing != nil:
+		if status == guide.StatusDone && p.left() >= retryTime {
+			return 1
+		}
+		return 0
 	case len(p.stage.Skips) > 0 && p.left() < retryTime:
 		return 0
 	case status == guide.StatusDone:
@@ -424,6 +436,9 @@ func (p *pen) retries(status string) bool {
 
 // leftOpen is what a finish that is sent back is answered with.
 func (p *pen) leftOpen(status string, gaps []guide.Gap, unseen []string, notRun, before []guide.Entry) string {
+	if p.editing != nil && len(gaps) > 0 {
+		return gaps[0].String() + " 아직 제출하지 않은 문단만 적은 뒤 끝낸다. 자료가 모자라면 partial과 이유를 적는다."
+	}
 	lines := []string{"done으로 끝내기에는 남은 것이 있다."}
 	if status == guide.StatusPartial {
 		lines[0] = "partial로 끝내기 전에 더 해 볼 것이 있다."

@@ -1,0 +1,144 @@
+import type { ReactNode } from 'react';
+import { phaseRecords, type PhaseKey } from '../analysisPhases';
+import { label } from '../format';
+import type { Comparison } from '../comparison';
+import { ko } from '../locales/ko';
+import { findingBadge, stateText } from '../HistoryView';
+import { analysisKo as t } from '../locales/analysis-ko';
+import { assessmentKo as k } from '../locales/assessment-ko';
+import { analysisStagesKo } from '../locales/analysis-stages-ko';
+import { ReportIcon } from '../ReportLayout';
+import { StageState, stageTitle, useAnalysis } from './context';
+import { EarlierLine } from './Earlier';
+import { PROBLEM_ITEMS } from './model';
+import { ReasonLines } from './NotDone';
+import { Place, Severity, Verdict } from './Problems';
+import { ResultCards } from './ResultCards';
+import './assessment.css';
+
+// The same case and links are used on both sides of the summary/detail switch.
+function Action({ id, pending = false }: { id: string; pending?: boolean }) {
+  const { findings, cases, openFinding, statuses } = useAnalysis();
+  const f = findings.get(id)!, row = cases.get(id)!;
+  const n = row.text;
+  const anchor = n ? f.evidence.find(e => e.id === n.evidence) : undefined;
+  const location = anchor?.path && anchor.lines ? { path: anchor.path, ...anchor.lines } : f.places?.[0];
+  const trial = row.trials.find(q => q.actual && q.controlActual === q.controlExpected && q.expected !== q.actual);
+  const title = n?.heading ?? f.title;
+  const proof = trial?.actual ?? f.problem?.verdictReason ?? f.conditions[0]?.statement;
+  const condition = trial?.condition ?? f.conditions[0]?.statement;
+  const state = findingBadge(statuses.get(f.id));
+  return <article className="assessment-action" data-summary-id={id}>
+    <div className="assessment-marks"><span className="assessment-topic">{n?.topic ?? label(t.items, f.problem!.item)}</span>
+      <Severity value={f.severity} /><Verdict f={f} />{state && <span>{k.current} · {state}</span>}</div>
+    <h4>{title}</h4>
+    <p>{n?.impact ?? f.impact}</p>
+    {proof && <blockquote>{condition && condition !== proof && <span>{condition} </span>}{proof}</blockquote>}
+    {(n?.action || f.recommendation) && <p className="assessment-action-line"><b>{pending ? k.check : k.actions}</b> {n?.action ?? f.recommendation}</p>}
+    <footer>
+      {location && <div className="assessment-anchor"><Place at={location} /></div>}
+      <button type="button" className="linklike assessment-jump" onClick={() => openFinding(id)}>
+        {trial && f.problem?.verdict === 'reproduced' ? k.trialDetails : k.details}<span className="visually-hidden"> · {title}</span><span aria-hidden="true"> →</span>
+      </button>
+    </footer>
+  </article>;
+}
+
+function Group({ title, rows, pending }: { title: string; rows: string[]; pending?: boolean }) {
+  if (rows.length === 0) return null;
+  return <section className="assessment-group">
+    <h3>{title} <small>{k.count(rows.length)}</small></h3>
+    <div className="assessment-grid">{rows.map(id => <Action key={id} id={id} pending={pending} />)}</div>
+  </section>;
+}
+
+function Other({ ids, rare }: { ids: string[]; rare?: boolean }) {
+  const { findings, cases, openFinding } = useAnalysis();
+  if (ids.length === 0) return null;
+  return <details className="assessment-more" open={!rare}>
+    <summary>{rare ? k.hidden(ids.length) : k.moreIssues(ids.length)}</summary>
+    <ul>{ids.map(id => {
+      const f = findings.get(id)!;
+      return <li key={id} data-summary-id={id}><button type="button" className="linklike assessment-jump" onClick={() => openFinding(id)}>
+        {cases.get(id)?.text?.heading ?? f.title}
+      </button><span className="assessment-marks"><Severity value={f.severity} /><Verdict f={f} /></span></li>;
+    })}</ul>
+  </details>;
+}
+
+function Scope() {
+  const { analysis, openItem, openStage, openChecklist } = useAnalysis();
+  const { not_done: limits } = analysis.results;
+  const verified = analysis.checklist.filter(c => c.level === 'works');
+  const phases = analysis.assessment!.phases;
+  const statuses = new Map(analysis.stages.map(s => [s.id, s.status]));
+  const destination = (key: PhaseKey) => {
+    const stages = phaseRecords[key];
+    return stages.find(id => ['partial', 'not_done'].includes(statuses.get(id) ?? '')) ?? stages[0];
+  };
+  return <>
+    {limits.parts.length > 0 && <section className="assessment-group assessment-limits">
+      <h3>{k.limitations} <small>{k.count(limits.count)}</small></h3>
+      <ul>{limits.parts.filter(p => p.kind === 'stage' || p.kind === 'blocker').map((p, i) =>
+        <li key={i}><b>{p.title ?? stageTitle(p.stage)}</b><ReasonLines reason={p.reason} unblock={p.unblock} /></li>)}</ul>
+      <button className="linklike" type="button" onClick={() => openItem('not_done')}>{k.goLimits} →</button>
+    </section>}
+    <section className="assessment-group">
+      <h3>{k.coverage}</h3>
+      {verified.length > 0 && <details className="assessment-more">
+        <summary>{k.normal} · {k.functions(verified.length)}</summary>
+        <ul>{verified.map(c => <li key={c.id}><button className="linklike" type="button" onClick={() => openChecklist(c.id)}>{c.name}</button></li>)}</ul>
+      </details>}
+      <ResultCards />
+    </section>
+    <section className="assessment-group">
+      <h3>{k.phases}</h3>
+      <ol className="assessment-phases">{phases.map(p => <li key={p.id}><button type="button" onClick={() => openStage(destination(p.id))}>
+        <strong>{analysisStagesKo.phases[p.id]}</strong><StageState status={p.status} /><ReportIcon name="jump" />
+      </button></li>)}</ol>
+    </section>
+  </>;
+}
+
+export function AssessmentSummary({ change, compare, baseline }: { change?: ReactNode; compare?: () => void; baseline?: Comparison }) {
+  const { analysis, findings, report } = useAnalysis();
+  const x = analysis.assessment!;
+  const comparison = baseline?.baseline && baseline.comparable && baseline.compared === 'all_results' ? baseline : null;
+  const selected = new Set([...x.actions, ...x.investigate]);
+  const rare = new Set(PROBLEM_ITEMS.flatMap(key => {
+    const group = analysis.results[key];
+    return group.findings.slice(group.count - group.folded);
+  }));
+  const others = x.cases.map(c => c.finding).filter(id => !selected.has(id));
+  const proof = x.cases.filter(c => findings.get(c.finding)?.problem?.verdict === 'reproduced' &&
+    c.trials.some(q => q.experiment && q.normal && q.controlActual === q.controlExpected && q.actual !== q.expected));
+  const incomplete = analysis.results.not_done.count > 0 || x.investigate.length > 0;
+  const state = x.actions.length ? k.needsAction : incomplete ? k.needsReview : x.cases.length ? k.improve : k.read;
+  const title = x.heading ?? (x.actions.length ? findings.get(x.actions[0]!)?.title : incomplete ? k.noDecision : k.noAction);
+  return <div className="assessment-summary">
+    <section className="assessment-hero">
+      <span>{k.lead}　·　{state}</span>
+      <h2>{title}</h2>
+      {report.includesCode && analysis.overview && <p>{analysis.overview}</p>}
+      {x.editing !== 'complete' && <p className="assessment-fallback">{k.fallback}</p>}
+      <div className="assessment-tally"><span>{k.total(x.cases.length, rare.size)}</span>
+        {proof.length > 0 && <span>{k.proof(proof.length)}</span>}</div>
+    </section>
+    {change}
+    <Group title={k.first} rows={x.actions} />
+    <Group title={k.uncertain} rows={x.investigate} pending />
+    {others.length > 0 && <section className="assessment-group">
+      <h3>{k.more}</h3>
+      <Other ids={others.filter(id => !rare.has(id))} />
+      <Other ids={others.filter(id => rare.has(id))} rare />
+    </section>}
+    {(analysis.earlier || comparison) && <section className="assessment-group assessment-changes">
+      <h3>{k.changes}</h3><EarlierLine />
+      {comparison && <dl aria-label={ko.history.counts} className="assessment-delta">
+        {Object.keys(ko.history.states).map(key => <div key={key}><dt>{stateText(key)}</dt><dd>{k.count(comparison.counts[key] ?? 0)}</dd></div>)}
+      </dl>}
+      {compare && <button type="button" className="linklike" onClick={compare}>{k.previous} →</button>}
+    </section>}
+    <Scope />
+  </div>;
+}

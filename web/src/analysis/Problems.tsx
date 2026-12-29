@@ -10,6 +10,7 @@ import { ko } from '../locales/ko';
 import { reportKo } from '../locales/report-ko';
 import { ReportIcon } from '../ReportLayout';
 import { IssueBadge, ReportPath, ReportPreview, sourceLocation, type ReportHistory } from '../ReportParts';
+import { AssessmentDetail } from './AssessmentDetail';
 import { CommandRefs } from './Commands';
 import { State, stageTitle, useAnalysis, type Tone } from './context';
 import { EarlierNotes, Since } from './Earlier';
@@ -113,7 +114,8 @@ export function ProblemList({ item, history }: { item: ProblemItem; history?: Re
 }
 
 export function ProblemCard({ f, history }: { f: Finding; history?: ReportHistory }) {
-  const { analysis, checklist: items, statuses } = useAnalysis();
+  const { analysis, checklist: items, statuses, cases } = useAnalysis();
+  const row = cases.get(f.id);
   const linked = useLinkedFinding(f.id);
   const [opened, setOpened] = useState(false);
   const comparison = history?.load.state === 'ready' ? history.load.value : null;
@@ -128,7 +130,7 @@ export function ProblemCard({ f, history }: { f: Finding; history?: ReportHistor
   return <div className="card report-card report-finding an-problem" data-linked={linked || undefined}>
     <details data-finding-id={f.id} className="finding-card" onToggle={e => { if (e.currentTarget.open) setOpened(true); }}>
       <summary>
-        <strong>{f.displayTitle ?? f.title}</strong>
+        <strong>{row?.text?.heading ?? f.displayTitle ?? f.title}</strong>
         <span className="an-problem-marks">
           <Severity value={f.severity} />
           <Verdict f={f} />
@@ -141,7 +143,11 @@ export function ProblemCard({ f, history }: { f: Finding; history?: ReportHistor
         </span>
         {fixed && f.problem?.verdictReason && <span className="an-fixed-by">{f.problem.verdictReason}</span>}
       </summary>
-      <div className="finding-body"><ProblemBody f={f} opened={opened} />
+      <div className="finding-body">
+        {row ? <>
+          <AssessmentDetail f={f} row={row}><ProblemBody f={f} opened={opened} original /></AssessmentDetail>
+          <ProblemEvidence f={f} />
+        </> : <ProblemBody f={f} opened={opened} />}
         <FindingActions f={f} />
         {comparison && status && history && <FindingHistory api={history.api} comparison={comparison} status={status}
           entry={status.entry} onChanged={history.reload} />}
@@ -154,7 +160,7 @@ function Row({ name, children }: { name: string; children: ReactNode }) {
   return <div className="an-row"><dt>{name}</dt><dd>{children}</dd></div>;
 }
 
-function ProblemBody({ f, opened }: { f: Finding; opened: boolean }) {
+function ProblemBody({ f, opened, original = false }: { f: Finding; opened: boolean; original?: boolean }) {
   const { checklist: items, promises, promiseByFinding, openChecklist } = useAnalysis();
   const x = f.problem;
   const checklist = x?.checklist ? items.get(x.checklist) : undefined;
@@ -182,7 +188,7 @@ function ProblemBody({ f, opened }: { f: Finding; opened: boolean }) {
       {checklist && <Row name={p.checklist}><button type="button" className="linklike" onClick={() => openChecklist(checklist.id)}>{checklist.name}</button></Row>}
     </dl>
     {promise && <PromisePlaces promise={promise} />}
-    <ProblemEvidence f={f} />
+    {!original && <ProblemEvidence f={f} />}
     {x && <p className="an-found-in">{p.foundIn([x.stage, ...(x.alsoRecorded ?? [])].map(stageTitle).join(' · '))}</p>}
   </>;
 }

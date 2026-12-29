@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import assessed from '../../../examples/report-assessment.json';
 import example from '../../../examples/report-stages.json';
 import continuedExample from '../../../examples/report-stages-continued.json';
 import pullExample from '../../../examples/report-stages-pull-request.json';
@@ -35,6 +36,46 @@ function open(d: any, { baseline = null, files, runs, finding = null, comparison
   return m;
 }
 const show = (d: any) => render(<ReportDocument report={parseAnalysisReport(d, d.run_id)} />);
+describe('the summary and the details of an assessment', () => {
+  it('keeps the source finding, reasons, opposing opinions, command references and question', () => {
+    show(stagedReport(assessed));
+    expect(screen.getByRole('tab', { name: '요약 결과' }).getAttribute('aria-selected')).toBe('true');
+    expect(document.querySelectorAll('.assessment-grid')[0]?.children).toHaveLength(2);
+    expect(document.querySelectorAll('.assessment-grid')[1]?.children).toHaveLength(1);
+    fireEvent.click(document.querySelector('[data-summary-id="problem_loan-limit"] .assessment-jump')!);
+    const finding = document.querySelector<HTMLDetailsElement>('details[data-finding-id="problem_loan-limit"]')!;
+    expect(finding.open).toBe(true);
+    expect(finding.querySelectorAll('.assessment-dissent li')).toHaveLength(2);
+    expect(finding.querySelector('.assessment-trial')?.textContent).toContain('C3');
+    expect(finding.querySelector('.assessment-trial')?.textContent).toContain('C2');
+    fireEvent.click(finding.querySelector('.assessment-return')!);
+    expect(document.activeElement).toBe(document.querySelector('[data-summary-id="problem_loan-limit"] .assessment-jump'));
+  });
+
+  it('shows comparable identities separately and compares the same six phases', async () => {
+    open(stagedReport(assessed), { baseline: stagedReport(example, 'baseline') });
+    await waitFor(() => expect(document.querySelectorAll('.assessment-delta > div')).toHaveLength(5));
+    fireEvent.click(screen.getByRole('button', { name: /비교 결과 보기/ }));
+    expect(document.querySelectorAll('.an-compare tbody tr')).toHaveLength(6);
+    expect(document.querySelector('.an-compare')?.textContent).toContain('실행 QA');
+  });
+
+  it('uses real records when editing fails, without dropping the scope or an unresolved finding', () => {
+    const d = stagedReport(assessed);
+    delete d.analysis.overview;
+    const x = d.analysis.assessment;
+    delete x.heading;
+    x.sources = [];
+    x.editing = 'fallback';
+    for (const row of x.cases) delete row.text;
+    show(d);
+    expect(document.querySelector('.assessment-hero')?.textContent).toContain('분석 기록을 그대로');
+    expect(document.querySelectorAll('[data-summary-id]')).toHaveLength(3);
+    expect(document.querySelector('.assessment-limits')?.textContent).toContain('분관 연결');
+    expect(document.querySelector('[data-summary-id="problem_loan-limit"]')?.textContent).toContain('한도 초과 대출');
+  });
+});
+
 const card = (item: string) => document.querySelector<HTMLElement>(`.an-card[data-item="${item}"]`)!;
 const stageRow = (stage: string) => document.querySelector<HTMLElement>(`.an-stage-index [data-stage="${stage}"]`)!;
 const panel = () => document.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')!;

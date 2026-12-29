@@ -12,6 +12,27 @@ type Cause struct {
 	Signature string `json:"signature"`
 }
 
+// AcceptedCauses keeps a cause only when the judgments identify the
+// same line, trigger and effect before and after execution.
+func AcceptedCauses(rounds ...[]Conversation) map[string]Cause {
+	byID := map[string]Cause{}
+	for _, round := range rounds {
+		for _, session := range round {
+			if session.Finish == nil || session.Discarded || session.Role != "verdict" {
+				continue
+			}
+			for _, c := range session.Causes {
+				if old, ok := byID[c.ProblemID]; ok && old != c {
+					byID[c.ProblemID] = Cause{}
+					continue
+				}
+				byID[c.ProblemID] = c
+			}
+		}
+	}
+	return byID
+}
+
 // Within reports whether the same source line was cited in a record.
 func (c Cause) Within(locations []string) bool {
 	p, ok := guide.ParsePlace(c.Location)
