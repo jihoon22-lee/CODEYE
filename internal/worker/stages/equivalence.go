@@ -49,9 +49,8 @@ func citeSpans(lines []guide.Place) string {
 	return strings.Join(citations, ",")
 }
 
-// An overlap across separate assignments triggers the comparison. Include
-// other overlapping claims in the same pass, including ones that received
-// no signature, without telling either reader the other's conclusion.
+// Across separate assignments, overlapping confirmed claims can be compared
+// even without a shared signature. Keep both readers blind to the votes.
 func (a *attempt) comparisonRows(out outcome) []guide.Entry {
 	batch := map[string]int{}
 	for _, c := range out.talks {
@@ -73,9 +72,59 @@ func (a *attempt) comparisonRows(out outcome) []guide.Entry {
 		}
 	}
 	if !across {
-		return nil
+		clear(selected)
 	}
+	a.includeSharedCauses(out, selected, claims)
 	return a.matchRows(selected, claims)
+}
+
+// Two claims in one assignment can describe the same behavior even if
+// they have different priorities. An explicit common cause, trigger, effect
+// and line may request independent readings. They cannot settle a claim.
+// QA and publication rebuild reviewedClaims from the actual verdicts.
+func (a *attempt) includeSharedCauses(out outcome, selected map[string]bool, claims map[string]stagedoc.ReviewedClaim) {
+	accepted := stagedoc.AcceptedCauses(out.talks)
+	if len(accepted) < 2 {
+		return
+	}
+	problems, decisions := map[string]guide.Entry{}, map[string]guide.Entry{}
+	for _, p := range a.guide.Problems(a.before) {
+		problems[p.Str("id")] = p
+	}
+	for _, v := range out.lists[listVerdicts] {
+		decisions[v.Str("problem_id")] = v
+	}
+	type match struct{ location, signature, item string }
+	for _, c := range out.talks {
+		if c.Role != "verdict" || c.Discarded || c.Finish == nil || c.Finish.Status != guide.StatusDone || len(c.Causes) < 2 {
+			continue
+		}
+		first := map[match]string{}
+		for _, cause := range c.Causes {
+			id := cause.ProblemID
+			p, v := problems[id], decisions[id]
+			if p == nil || cause.Signature == "" || accepted[id] != cause || !slices.Contains(c.Share, id) ||
+				!cause.Within(p.Strs("locations")) || !cause.Within(v.Strs("locations")) {
+				continue
+			}
+			point, ok := guide.ParsePlace(cause.Location)
+			if !ok || stagedoc.DocumentPath(point.Path) {
+				continue
+			}
+			if _, confirmed := claims[id]; !confirmed {
+				// A referee may have deferred the primary judgment to QA.
+				if v.Str("verdict") != guide.VerdictUnconfirmed || p.Str("result_item") == guide.ItemImprovement || a.change.outside(p) {
+					continue
+				}
+				claims[id] = stagedoc.ReviewedClaim{Standing: guide.Stand(p, v), Lines: []guide.Place{point}}
+			}
+			key := match{cause.Location, cause.Signature, claims[id].Standing.Item}
+			if other := first[key]; other != "" && other != id {
+				selected[id], selected[other] = true, true
+			}
+			first[key] = id
+		}
+	}
 }
 
 // Review only overlaps involving newly reported QA claims. The two
@@ -190,6 +239,6 @@ func (a *attempt) requestAgreement(ctx context.Context, st *guide.Stage, runner 
 		}
 	}
 	if received < 2*len(jobs[0].shares) {
-		out.incompleteTrial("검토 묶음 사이에서 같은 문제인지 대조를 마치지 못한 지적은 따로 남겼다")
+		out.incompleteTrial("사용자 영향과 수정 범위를 모두 대조하지 못한 지적은 따로 남겼다")
 	}
 }
