@@ -82,6 +82,20 @@ func prompt(in promptInput) (string, error) {
 		}
 		end = append(end, "# 이 대화의 몫\n이 대화는 다음만 맡는다: "+strings.Join(ids, ", ")+"\n"+strings.Join(lists, "\n"))
 	}
+	if in.peer && in.stage.Per == guide.PerProblem && in.review == nil {
+		var pairs []string
+		group := in.share[in.stage.Each[0]]
+		for i, item := range group {
+			for _, other := range group[i+1:] {
+				if nearby(item, other) {
+					pairs = append(pairs, item.Str("id")+" / "+other.Str("id"))
+				}
+			}
+		}
+		if len(pairs) > 0 {
+			end = append(end, in.pack.Roles["overlap"]+"\n"+in.mask(strings.Join(pairs, "\n")))
+		}
+	}
 	end = append(end, fmt.Sprintf("지금 단계는 \"%s\"이다. 이 단계의 일만 하고, 기록한 다음 codeye_finish로 끝내라. 이 대화의 시간은 %d분이다.", in.stage.Title, in.minutes))
 
 	limit := in.limit

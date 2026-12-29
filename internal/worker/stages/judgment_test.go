@@ -25,9 +25,44 @@ func initialCases(r *rig) *attempt {
 	return a
 }
 
+func TestJudgmentConsidersRelatedClaimsTogether(t *testing.T) {
+	var items []guide.Entry
+	for i, at := range []string{"a.py:2-4", "b.py:5-7", "c.py:10", "b.py:7-9", "a.py:3", "c.py:4-9", "other/c.py:10"} {
+		items = append(items, guide.Entry{"id": fmt.Sprint(i), "locations": []any{at}})
+	}
+	for _, maxBatch := range []int{1, 2, 3, 4} {
+		before := inputHash(items)
+		groups := judgmentBatches(items, maxBatch)
+		seen := map[string]int{}
+		for i, rows := range groups {
+			if len(rows) == 0 || len(rows) > maxBatch {
+				t.Fatalf("size %d with cap %d", len(rows), maxBatch)
+			}
+			for _, r := range rows {
+				if seen[r.Str("id")] != 0 {
+					t.Fatal("duplicate assignment")
+				}
+				seen[r.Str("id")] = i + 1
+			}
+		}
+		if len(seen) != len(items) || before != inputHash(items) || seen["0"] != 1 {
+			t.Fatal("input changed or incomplete scope")
+		}
+		if maxBatch > 1 && (seen["0"] != seen["4"] || seen["1"] != seen["3"]) {
+			t.Fatalf("split related claims: %+v", seen)
+		}
+	}
+	if nearby(items[2], items[5]) || nearby(items[2], items[6]) {
+		t.Fatal("adjacent lines or names in different directories treated as overlapping")
+	}
+}
+
 func TestJudgmentIndependentlyChecksEveryExclusionInABatch(t *testing.T) {
 	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
 		c.use("read_file", object{"path": "app/main.py", "start_line": 1, "end_line": 5})
+		if len(c.share()) > 1 && !strings.Contains(c.texts[0], "case-0 / case-2") {
+			t.Error("overlap not signaled to judge")
+		}
 		for _, id := range c.share() {
 			v := object{"problem_id": id, "verdict": "wrong", "occurs": "none", "reason": "다른 파일에서 변경 전에 거절한다", "locations": []string{"app/main.py:4"}}
 			if id == "case-1" {

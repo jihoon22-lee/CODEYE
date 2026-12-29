@@ -123,15 +123,60 @@ func judgingReaders(st *guide.Stage, before *guide.Result, shares []guide.Share,
 	for _, chunk := range shares {
 		items = append(items, chunk[st.Each[0]]...)
 	}
-	n = min(n, len(items))
-	var out []reader
+	batches := judgmentBatches(items, max(1, limit))
+	n = min(n, len(batches))
+	out := make([]reader, n)
 	for i := range n {
-		group := items[i*len(items)/n : (i+1)*len(items)/n]
-		job := reader{role: "verdict", scope: judgingScope(before, group)}
-		for part := range slices.Chunk(group, max(1, limit)) {
-			job.shares = append(job.shares, guide.Share{st.Each[0]: part})
+		var group []guide.Entry
+		for k := i; k < len(batches); k += n {
+			group = append(group, batches[k]...)
+			out[i].shares = append(out[i].shares, guide.Share{st.Each[0]: batches[k]})
 		}
-		out = append(out, job)
+		out[i].role, out[i].scope = "verdict", judgingScope(before, group)
 	}
 	return out
+}
+
+// Intersecting source ranges are only a hint for assigning input to a
+// conversation. The reviewer must still establish each claim independently.
+func nearby(a, b guide.Entry) bool {
+	for _, left := range a.Strs("locations") {
+		at, ok := guide.ParsePlace(left)
+		if !ok {
+			continue
+		}
+		for _, right := range b.Strs("locations") {
+			other, ok := guide.ParsePlace(right)
+			if ok && at.Path == other.Path && at.Start <= other.End && other.Start <= at.End {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Keep the highest priority seed first and leave room for its companions.
+// A group that fits in a fresh batch is never split to fill an earlier one.
+func judgmentBatches(items []guide.Entry, limit int) [][]guide.Entry {
+	var batches [][]guide.Entry
+	used := make([]bool, len(items))
+	for i, item := range items {
+		if used[i] {
+			continue
+		}
+		group := []guide.Entry{item}
+		for j := i + 1; j < len(items) && len(group) < limit; j++ {
+			if !used[j] && nearby(item, items[j]) {
+				group = append(group, items[j])
+				used[j] = true
+			}
+		}
+		k := len(batches) - 1
+		if k < 0 || len(batches[k])+len(group) > limit {
+			batches = append(batches, group)
+		} else {
+			batches[k] = append(batches[k], group...)
+		}
+	}
+	return batches
 }
