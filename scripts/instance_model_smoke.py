@@ -30,6 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fake_stage_model as mock  # noqa: E402
+from evaluation_slots import reserve  # noqa: E402
 from instance_smoke import Session, free_port, wait_for  # noqa: E402
 from private_install import stop_child  # noqa: E402
 
@@ -104,6 +105,8 @@ def opencode_major(opencode, directory):
 
 def run(base, root, env, probe_env):
     with ExitStack() as cleanup:
+        if REAL:
+            cleanup.enter_context(reserve(1))
         return run_install(base, root, env, probe_env, cleanup)
 
 
