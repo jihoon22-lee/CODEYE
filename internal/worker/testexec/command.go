@@ -92,8 +92,9 @@ func (h *Handler) commandWith(goTool *govet.Handler, job analysis.Job, p testPla
 		}
 		env := nativeEnv(joinPath([]string{filepath.Dir(h.tools.Python)}, toolPath))
 		env["PYTHONNOUSERSITE"], env["PYTHONDONTWRITEBYTECODE"], env["PYTHONIOENCODING"] = "1", "1", "utf-8"
-		if site := python.PreparedSite(job, h.tools.DependencyCacheRoot, p.spec.Key, "test."+key, p.dir); site != "" {
-			env["PYTHONPATH"] = site
+		site := python.PreparedSite(job, h.tools.DependencyCacheRoot, p.spec.Key, "test."+key, p.dir)
+		if imports := pythonImports(dir, p.pythonSource, site); imports != "" {
+			env["PYTHONPATH"] = imports
 		}
 		var args []string
 		if key == pythonRootSuite {
@@ -158,6 +159,22 @@ func (h *Handler) toolPath() []string {
 		}
 	}
 	return dirs
+}
+
+// Load this checkout before installed packages. Keep the prepared site
+// when present and never create an empty search component.
+func pythonImports(dir string, source bool, site string) string {
+	if !source || !filepath.IsAbs(dir) || strings.ContainsRune(dir, os.PathListSeparator) {
+		return site
+	}
+	root := filepath.Join(dir, "src")
+	if info, err := os.Lstat(root); err != nil || !info.IsDir() {
+		return site
+	}
+	if site == "" {
+		return root
+	}
+	return root + string(os.PathListSeparator) + site
 }
 
 func joinPath(head, tail []string) string {

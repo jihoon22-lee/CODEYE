@@ -278,6 +278,7 @@
 | [A292](decisions/stages.md#분석-단계) | 요약과 상세의 판단은 공유하고 설명만 편집한다 |
 | [A293](decisions/stages.md#분석-단계) | 검토 묶음 간 영향을 대조하고 사용자가 도달할 경로를 확인한다 |
 | [A294](decisions/stages.md#분석-단계) | 실행 중 다시 찾은 지적을 연결하고 정상 대조 기록을 보존한다 |
+| [A295](decisions/execution.md#소스와-실행) | Python 기존 시험에서 같은 모듈의 src 배치를 인식한다 |
 
 ## 지운 기능의 결정
 
