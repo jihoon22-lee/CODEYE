@@ -150,6 +150,77 @@ func TestIndependentReviewsRetainLoneEvidenceAndDisagreement(t *testing.T) {
 	}
 }
 
+func TestPromiseReadersRetainEvidenceFromSeparatePaths(t *testing.T) {
+	const promise = "저장한 주문과 배송 일정은 다음에 열어도 남는다."
+	const display = "배송 화면에 도착 예정일을 표시한다."
+	const gap = "배송 일정만 메모리에 남아 새로 열면 사라진다."
+	const unknown = "전송한 날짜는 확인했지만 화면의 표시 코드를 읽지 못했다."
+	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+		switch c.stage {
+		case "documents":
+			c.use("read_file", object{"path": "README.md", "start_line": 1, "end_line": 2})
+			c.record("files", object{"path": "README.md", "result": "read", "note": "보존 범위와 배송 화면"})
+			c.use("record", object{"list": "promises", "quote": promise, "entry": object{
+				"id": "retention", "kind": "feature", "location": "README.md:1", "text": promise,
+			}})
+			c.use("record", object{"list": "promises", "quote": display, "entry": object{
+				"id": "display", "kind": "feature", "location": "README.md:2", "text": display,
+			}})
+		case "conformance":
+			if !strings.Contains(c.texts[0], "여러 대상에 걸친 약속") || !strings.Contains(c.texts[0], "최종 결과를 알 수 없다면 not_tried") || len(c.share()) != 1 {
+				t.Error("missing scope, observation limit or assigned promise")
+			}
+			if strings.Contains(c.texts[0], gap) {
+				t.Error("another reader's conclusion was visible")
+			}
+			c.use("read_file", object{"path": "README.md", "start_line": 1, "end_line": 2})
+			c.use("read_file", object{"path": "app/main.py", "start_line": 1, "end_line": 4})
+			if slices.Contains(c.share(), "display") {
+				c.record("checks", object{"promise_id": "display", "result": "not_tried", "note": unknown})
+				text, refused := c.try("finish", object{"status": "partial", "reason": unknown})
+				if !refused || !strings.Contains(text, "같은 promise_id") || !strings.Contains(text, "not_tried를 유지") || strings.Contains(text, "만들어서 해 본다") {
+					t.Errorf("incorrect retry advice for a read-only reviewer: %s", text)
+				}
+				return c.finish("partial", unknown, "배송 화면이 있는 사본을 사용한다.")
+			}
+			row := object{"promise_id": "retention", "result": "met", "note": "주문을 다시 읽었다", "locations": []string{"app/main.py:1"}}
+			if strings.Contains(c.texts[0], "반례와 예외 경로") {
+				c.record("problems", problem("schedule", "doc_gap", "medium", object{
+					"promise_id": "retention", "condition": "저장 후 다시 열 때", "impact": gap, "fix": "배송 일정도 저장한다",
+					"locations": []string{"README.md:1", "app/main.py:2-3"},
+				}))
+				row["result"], row["note"], row["locations"] = "partial", gap, []string{"app/main.py:2-3"}
+				row["problem_ids"] = []string{"schedule"}
+			}
+			c.record("checks", row)
+		default:
+			return analyse(c)
+		}
+		return c.finish("done", "", "")
+	})
+	r.project(map[string]string{
+		"README.md":   promise + "\n" + display + "\n",
+		"app/main.py": "orders = db.load_orders()\nschedule = {}\ndef save(day): schedule[day] = True\ndef send(day): return {'date': day}\n",
+	})
+	r.peer()
+	for _, stage := range []string{"environment", "documents", "conformance"} {
+		r.run(stageTask(stage))
+	}
+	part := r.parts["conformance"]
+	checks := part.Lists["checks"]
+	if len(checks) != 2 || len(r.docs["conformance"].Reviews) != 4 || part.Status != guide.StatusPartial || len(part.Lists["problems"]) != 1 {
+		t.Fatalf("expected two promises reviewed twice with one gap: %+v", part)
+	}
+	if checks[1]["promise_id"] != "display" || checks[1]["result"] != "not_tried" || checks[1]["note"] != unknown {
+		t.Fatalf("lost the unknown outcome: %v", checks)
+	}
+	got := guide.Entry(checks[0])
+	if got.Str("result") != "partial" || got.Str("note") != gap || !slices.Equal(got.Strs("problem_ids"), []string{"schedule"}) ||
+		!slices.Contains(got.Strs("locations"), "app/main.py:1") || !slices.Contains(got.Strs("locations"), "app/main.py:2-3") {
+		t.Fatalf("lost the separate path or the normal control: %v", got)
+	}
+}
+
 func TestReviewExpectationsFollowOnlyTheAssignedChecks(t *testing.T) {
 	saved := savedList(func(s *checklist.Saved) {
 		s.Items[0].Origin = checklist.ByUser
