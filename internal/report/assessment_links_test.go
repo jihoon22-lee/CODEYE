@@ -80,6 +80,19 @@ func TestRelatedAssessmentRetainsBothFindings(t *testing.T) {
 	}
 }
 
+func TestRelatedAssessmentReadsTheSavedEvidenceKind(t *testing.T) {
+	here := Location{Path: "lib/entry.txt", StartLine: 2, EndLine: 3, SnapshotID: "snapshot"}
+	entry := Finding{ID: "pending", Disposition: "open", Problem: &FindingProblem{Verdict: VerdictUnconfirmed}, Locations: []Location{here}, Evidence: []Evidence{{Kind: "code", Location: &here}}}
+	other := Finding{ID: "observed", Disposition: "open", Problem: &FindingProblem{Verdict: VerdictReproduced}, Locations: []Location{here}, Evidence: []Evidence{{Kind: "code", Location: &here}}}
+	if !relatedAssessment(entry, other) {
+		t.Fatal("reclassified historical evidence")
+	}
+	other.Evidence[0].Kind = "document"
+	if relatedAssessment(entry, other) {
+		t.Fatal("document evidence treated as implementation")
+	}
+}
+
 func TestRelatedAssessmentRejectsInvalidLinks(t *testing.T) {
 	for _, kind := range []string{"revision", "other line", "unknown", "self", "confirmed", "second question"} {
 		t.Run(kind, func(t *testing.T) {

@@ -47,6 +47,7 @@ export function reportWithRelatedQuestion(example: Json): Json {
   pending.severity = 'medium';
   pending.title = '이용자 화면에서도 반납한 책을 연장할 수 있는지 확인이 필요합니다';
   pending.locations = copy(confirmed.locations);
+  pending.evidence[0].location = copy(pending.locations[0]);
   pending.problem.occurs = 'rare';
   const question = x.cases.find((c: Json) => c.finding_id === pending.id);
   question.related_finding_id = confirmed.id;

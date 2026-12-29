@@ -239,6 +239,9 @@ function parseAssessment(v: unknown, a: StagedAnalysis, rawStages: unknown[], fi
     || !includesCode && heading || includesCode && (Boolean(heading) !== Boolean(a.overview) || editing === 'complete' && !heading
       || heading && actions.length && !sources.length || !heading && sources.length)) invalid();
 
+  // Locations and the kind of evidence refer to the saved revision.
+  const codeLocations = (f: Finding) => (f.places ?? []).filter(p =>
+    f.evidence.some(e => e.kind === 'code' && e.path === p.path && e.lines?.start === p.start && e.lines.end === p.end));
   const linked = new Set<string>();
   const cases = array(x.cases, (v): AssessmentCase => {
     const d = object(v), finding = str(d.finding_id);
@@ -247,11 +250,11 @@ function parseAssessment(v: unknown, a: StagedAnalysis, rawStages: unknown[], fi
     const relatedFinding = d.related_finding_id === undefined ? undefined : str(d.related_finding_id);
     if (relatedFinding !== undefined) {
       const other = byID.get(relatedFinding) ?? invalid();
+      const right = codeLocations(other);
       if (version < 49 || f.problem?.verdict !== 'unconfirmed' || !confirmed(relatedFinding)
         || linked.has(relatedFinding) || f.problem.earlier || other.problem?.earlier
         || f.disposition !== 'open' || other.disposition !== 'open'
-        || !f.places?.some(p => p.start > 0 && !/\.(?:md|markdown|mdx|rst|adoc|asciidoc|txt)$/i.test(p.path)
-          && other.places?.some(q => q.start > 0 && p.path === q.path && p.start <= q.end && q.start <= p.end))) invalid();
+        || !codeLocations(f).some(p => right.some(q => p.path === q.path && p.start <= q.end && q.start <= p.end))) invalid();
       linked.add(relatedFinding);
     }
     let paragraph: CaseText | undefined;

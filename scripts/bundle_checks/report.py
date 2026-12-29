@@ -1391,6 +1391,9 @@ def check_assessment(report: dict, findings: dict, shown: set, commands: dict, c
                "Incomplete editorial lead")
     else:
         ensure("heading" not in x, "Code-free assessment includes a lead")
+    def code_locations(finding):
+        return [e["location"] for e in finding["evidence"] if e["kind"] == "code"
+                and e.get("location") in finding["locations"]]
     linked = set()
     for case in x["cases"]:
         i = case["finding_id"]
@@ -1403,9 +1406,8 @@ def check_assessment(report: dict, findings: dict, shown: set, commands: dict, c
             ensure("earlier" not in p and "earlier" not in other["problem"] and
                    findings[i]["disposition"] == other["disposition"] == "open" and any(
                        a["snapshot_id"] == b["snapshot_id"] and a["path"] == b["path"] and
-                       not a["path"].lower().endswith((".md", ".markdown", ".mdx", ".rst", ".adoc", ".asciidoc", ".txt")) and
                        a["start_line"] <= b["end_line"] and b["start_line"] <= a["end_line"]
-                       for a in findings[i]["locations"] for b in other["locations"]),
+                       for a in code_locations(findings[i]) for b in code_locations(other)),
                    "No shared implementation for assessment link")
             linked.add(target)
         if "text" in case:
