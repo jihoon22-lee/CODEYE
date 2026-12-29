@@ -51,7 +51,11 @@ const stageSelect = `SELECT x.id::text,x.status,x.snapshot_id IS NOT NULL,x.crea
 	(SELECT e.created_at FROM events e WHERE e.run_id=x.id AND e.sequence=x.event_sequence),
 	(SELECT max(l.created_at) FROM events l WHERE l.run_id=x.id AND l.type='attempt.leased'),
 	cur.leased_at,cur.snapshot_at,cur.running_at,cur.running_seq,cur.finalizing_at,
-	(SELECT max(rp.created_at) FROM reports rp WHERE rp.run_id=x.id AND rp.lease_epoch=x.lease_epoch),
+	publication.created_at,x.analysis_revision IS NOT NULL,
+	CASE WHEN x.analysis_revision IS NOT NULL AND publication.id IS NOT NULL THEN
+		(SELECT p.payload->'recorded_stages' FROM events p WHERE p.run_id=x.id
+			AND p.sequence>COALESCE(bound.seq,0) AND p.type='report.published'
+			AND p.payload->>'report_id'=publication.id::text ORDER BY p.sequence DESC LIMIT 1) END,
 	(SELECT a.completion_reason FROM attempts a WHERE a.run_id=x.id AND a.epoch=x.lease_epoch),
 	CASE WHEN x.status IN ('failed','cancelled') THEN
 		(SELECT f.payload->>'reason' FROM events f WHERE f.run_id=x.id AND f.sequence>COALESCE(bound.seq,0)
@@ -59,7 +63,8 @@ const stageSelect = `SELECT x.id::text,x.status,x.snapshot_id IS NOT NULL,x.crea
 			ORDER BY f.sequence DESC LIMIT 1) END,
 	(SELECT j.reason FROM report_rejections j JOIN attempts a ON a.id=j.attempt_id WHERE a.run_id=x.id AND a.epoch=x.lease_epoch),
 	COALESCE((SELECT json_agg(item ORDER BY item.id) FROM (
-		SELECT t.id,t.stage,t.status,t.reason,t.started_at,t.finished_at,t.weight,t.created_sequence,ce.created_at
+		SELECT t.id,t.stage,t.status,t.reason,t.started_at,t.finished_at,t.weight,t.created_sequence,ce.created_at,
+			x.analysis_revision IS NOT NULL AND t.stage='recheck' AND t.key='` + domain.InitialJudgmentTask + `' AS initial_judgment
 		FROM tasks t LEFT JOIN events ce
 			ON ce.run_id=t.run_id AND ce.sequence=t.created_sequence AND ce.type='task.created'
 		WHERE t.run_id=x.id
@@ -71,6 +76,8 @@ const stageSelect = `SELECT x.id::text,x.status,x.snapshot_id IS NOT NULL,x.crea
 	statement_timestamp()`
 
 const stageFrom = ` FROM runs x
+	LEFT JOIN LATERAL (SELECT rp.id,rp.created_at FROM reports rp
+		WHERE rp.run_id=x.id AND rp.lease_epoch=x.lease_epoch ORDER BY rp.revision DESC LIMIT 1) publication ON true
 	LEFT JOIN LATERAL (SELECT max(b.sequence) AS seq FROM events b
 		WHERE b.run_id=x.id AND b.type IN ` + lifecycleTypes + ` AND b.type IN ('attempt.leased','run.retried')) bound ON true
 	LEFT JOIN LATERAL (SELECT
@@ -84,15 +91,16 @@ const stageFrom = ` FROM runs x
 const runStagesSQL = stageSelect + stageFrom + ` WHERE x.id=ANY($1::uuid[])`
 
 type stageTaskRow struct {
-	ID         string     `json:"id"`
-	Stage      *string    `json:"stage"`
-	Status     string     `json:"status"`
-	Reason     *string    `json:"reason"`
-	StartedAt  *time.Time `json:"started_at"`
-	FinishedAt *time.Time `json:"finished_at"`
-	Weight     *int       `json:"weight"`
-	CreatedSeq *int64     `json:"created_sequence"`
-	CreatedAt  *time.Time `json:"created_at"`
+	ID              string     `json:"id"`
+	Stage           *string    `json:"stage"`
+	Status          string     `json:"status"`
+	Reason          *string    `json:"reason"`
+	StartedAt       *time.Time `json:"started_at"`
+	FinishedAt      *time.Time `json:"finished_at"`
+	Weight          *int       `json:"weight"`
+	CreatedSeq      *int64     `json:"created_sequence"`
+	CreatedAt       *time.Time `json:"created_at"`
+	InitialJudgment bool       `json:"initial_judgment"`
 }
 
 // stageWordRow is one event in which a stage of the current attempt told of
@@ -160,7 +168,7 @@ func readStageFacts(row pgx.Row, more ...any) (stageFacts, error) {
 		tasks, words                 []byte
 	)
 	if err := row.Scan(append([]any{&id, &rs.Status, &in.SnapshotFixed, &rs.RequestedAt, &lastEvent, &lastLease,
-		&in.LeasedAt, &in.SnapshotAt, &in.RunningAt, &in.RunningSeq, &in.FinalizingAt, &report, &attemptReason, &queueReason, &reject, &tasks, &in.Staged, &words, &rs.CheckedAt}, more...)...); err != nil {
+		&in.LeasedAt, &in.SnapshotAt, &in.RunningAt, &in.RunningSeq, &in.FinalizingAt, &report, &in.Review, &in.PublishedRecords, &attemptReason, &queueReason, &reject, &tasks, &in.Staged, &words, &rs.CheckedAt}, more...)...); err != nil {
 		return stageFacts{}, err
 	}
 	var stored []stageTaskRow
@@ -190,7 +198,7 @@ func readStageFacts(row pgx.Row, more ...any) (stageFacts, error) {
 		}
 		in.Tasks = append(in.Tasks, progress.Task{Stage: domain.Stage(deref(t.Stage)), Status: domain.TaskStatus(t.Status), Reason: deref(t.Reason),
 			StartedAt: utc(t.StartedAt), FinishedAt: utc(t.FinishedAt), Weight: t.Weight, CreatedSeq: t.CreatedSeq, CreatedAt: utc(t.CreatedAt),
-			RecordStatus: records[t.ID], Conversation: talks[t.ID]})
+			RecordStatus: records[t.ID], InitialJudgment: t.InitialJudgment, Conversation: talks[t.ID]})
 	}
 	rs.View = progress.Compute(in)
 	rs.RequestedAt, rs.LastEventAt, rs.LastLeaseAt, rs.CheckedAt = rs.RequestedAt.UTC(), utc(lastEvent), utc(lastLease), rs.CheckedAt.UTC()

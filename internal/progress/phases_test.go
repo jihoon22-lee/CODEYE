@@ -92,6 +92,73 @@ func TestPhaseCompletionAndPublication(t *testing.T) {
 	}
 }
 
+// TC-1972. A final decision wins even if the earlier task has a later
+// UUID. An interrupted decision cannot turn a whole phase into "done".
+func TestJudgmentProgressUsesTheFinalRecord(t *testing.T) {
+	at := time.Now()
+	initial := Task{Stage: domain.StageRecheck, Status: domain.TaskSucceeded, RecordStatus: "done", InitialJudgment: true, FinishedAt: &at}
+	final := Task{Stage: domain.StageRecheck, Status: domain.TaskSucceeded, RecordStatus: "not_done", FinishedAt: &at}
+	for _, pair := range [][]Task{{initial, final}, {final, initial}} {
+		r := Run{Staged: true, Review: true, Status: domain.RunRunning, Tasks: pair}
+		if got := find(t, Compute(r), "recheck"); got.RecordStatus != "not_done" {
+			t.Fatal(got)
+		}
+	}
+	final.Status, final.FinishedAt, final.RecordStatus = domain.TaskQueued, nil, ""
+	r := Run{Staged: true, Review: true, Status: domain.RunRunning, RunningAt: &at, Tasks: []Task{initial, final}}
+	if s := find(t, Compute(r), "recheck"); s.RecordStatus != "" {
+		t.Fatal("follow-up pending", s)
+	}
+	for _, key := range []domain.Stage{domain.StageChecklist, domain.StageCodeReview, domain.StageConformance, domain.StageTest} {
+		r.Tasks = append(r.Tasks, Task{Stage: key, Status: domain.TaskSucceeded, RecordStatus: "done", FinishedAt: &at})
+	}
+	r.Tasks[1].Status, r.Tasks[1].FinishedAt = domain.TaskCancelled, &at
+	r.Status = domain.RunCancelled
+	if p := Compute(r).Phases; p[4].RecordStatus != nil || p[5].RecordStatus != nil {
+		t.Fatal("no publication", p)
+	}
+	r.ReportAt = &at // an older assessment without a recorded_stages event field
+	v := Compute(r)
+	if s := find(t, v, "recheck"); s.RecordStatus != "partial" || s.Finished != 2 || s.Succeeded != 1 {
+		t.Fatal(s)
+	}
+	for i, want := range []string{"not_done", "not_done", "not_done", "partial", "partial", "not_done"} {
+		if p := v.Phases[i]; p.RecordStatus == nil || *p.RecordStatus != want {
+			t.Fatal(i, p)
+		}
+	}
+	if s := find(t, v, "summary"); s.RecordStatus != "" {
+		t.Fatal("a missing record is not a worker observation", s)
+	}
+	r.Tasks[0].RecordStatus = "not_applicable"
+	if s := find(t, Compute(r), "recheck"); s.RecordStatus != "not_applicable" {
+		t.Fatal(s)
+	}
+}
+
+func TestPublishedReviewUsesAcceptedRecordsOnly(t *testing.T) {
+	at := time.Now()
+	r := Run{Staged: true, Review: true, Status: domain.RunPartial, ReportAt: &at,
+		Tasks:            []Task{{Stage: domain.StageStructure, Status: domain.TaskSucceeded, FinishedAt: &at, RecordStatus: "done"}},
+		PublishedRecords: map[string]string{}}
+	for _, status := range []domain.RunStatus{domain.RunPartial, domain.RunRecoveryRequired} {
+		r.Status = status
+		v := Compute(r)
+		s, p := find(t, v, "structure"), v.Phases[2]
+		if s.State != Succeeded || s.RecordStatus != "" || p.RecordStatus == nil || *p.RecordStatus != "not_done" {
+			t.Fatal(s, p)
+		}
+	}
+	r.PublishedRecords["structure"] = "partial"
+	if s := find(t, Compute(r), "structure"); s.RecordStatus != "partial" {
+		t.Fatal(s)
+	}
+	r.Status, r.ReportAt = domain.RunRunning, nil
+	if s := find(t, Compute(r), "structure"); s.RecordStatus != "done" {
+		t.Fatal("a previous publication affected a new attempt", s)
+	}
+}
+
 func TestPhaseProjectionDoesNotInferHistoricalWork(t *testing.T) {
 	for _, r := range []Run{{Staged: false}, {Staged: true, Tasks: []Task{{Status: domain.TaskSucceeded}}}} {
 		if Compute(r).Phases != nil {

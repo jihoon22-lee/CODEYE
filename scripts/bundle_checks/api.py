@@ -112,7 +112,7 @@ def check_stages(detail, stages: list, order: list[str]) -> None:
         ensure(talk is None or (staged and s["state"] == "running" and talk["number"] <= talk["total"]), "A conversation of a stage that is not running")
 
 
-def check_phases(view: dict, order: list[str]) -> None:
+def check_phases(view: dict, order: list[str], *, published_review: bool | None = False) -> None:
     """Recount the projection, including partial results of successful tasks."""
     if "phases" not in view:
         return
@@ -121,12 +121,19 @@ def check_phases(view: dict, order: list[str]) -> None:
     ensure(list(records) == order, "Phase projection requires complete stage references")
     ensure([p["key"] for p in phases] == list(PHASES), "Unexpected analysis phase order")
     ensure(all(tuple(p["stages"]) == PHASES[p["key"]] for p in phases), "Unexpected phase membership")
+    if published_review is None:
+        # Project activity has no workflow version. Accept either contract
+        # for a settled run, but never mix them within a single response.
+        published_review = all(p["record_status"] is not None for p in phases)
     for phase in phases:
         members = [records[k] for k in phase["stages"]]
         for name in ("planned", "finished", "succeeded"):
             values = [s[name] for s in members]
             ensure(phase[name] == (None if None in values else sum(values)), "Incorrect phase task count")
         states = {s["record_status"] for s in members} - {"not_applicable"}
+        if published_review and None in states:
+            states.remove(None)
+            states.add("not_done")
         expected_result = (None if None in states else "not_applicable" if not states else
                            "partial" if len(states) > 1 else next(iter(states)))
         ensure(phase["record_status"] == expected_result, "Phase result disagrees with records")
@@ -140,7 +147,8 @@ def check_activity(doc: dict, order: list[str]) -> None:
         return
     ensure(doc["waiting_reason"] is None or doc["run"]["status"] == "queued", "Waiting reason for a run that is not queued")
     check_stages(doc["detail"], doc["stages"], order)
-    check_phases(doc, order)
+    settled = doc["run"]["status"] in ("completed", "partial", "failed", "cancelled", "recovery_required")
+    check_phases(doc, order, published_review=None if settled and doc["last_report"] else False)
 
 
 def api_validator(name: str) -> Draft202012Validator:
@@ -241,7 +249,8 @@ def check_schedule_contracts() -> None:
             ensure(doc["duration_seconds"] == int((instant(doc["finished_at"]) - instant(doc["started_at"])).total_seconds()), "duration_seconds is not finished_at - started_at")
         p = doc["progress"]
         check_stages(p["detail"], p["stages"], order)
-        check_phases(p, order)
+        published = bool((final or doc["status"] == "recovery_required") and doc.get("analysis_revision") and doc.get("report"))
+        check_phases(p, order, published_review=published)
         derived = (p["estimated_percent"], p["planned_weight"], p["finished_weight"], p["weight_basis"])
         if p["plan_revision"] is None:
             ensure(derived == (None, None, None, None) and p["plan_changes"] == [], "Plan fields before the plan is fixed")
@@ -340,6 +349,15 @@ def check_schedule_contracts() -> None:
     bad = copy.deepcopy(run)
     bad["progress"]["plan_changes"][0]["reason"] = "heartbeat"
     reject("plan change from a heartbeat", check_progress, bad)
+    bad = copy.deepcopy(staged_run)
+    bad["progress"]["phases"][4]["record_status"] = "not_done"
+    reject("missing record counted before publication", check_progress, bad)
+    projection = copy.deepcopy(staged_run["progress"])
+    for phase, status in zip(projection["phases"][3:], ("partial", "not_done", "not_done"), strict=True):
+        phase["record_status"] = status
+    check_phases(projection, order, published_review=True)
+    projection["phases"][4]["record_status"] = None
+    reject("partial mix of projected and pending results", lambda p: check_phases(p, order, published_review=None), projection)
     bad = copy.deepcopy(staged_run)
     bad["progress"]["phases"][4]["stages"][1] = "build"
     reject("counting a stage twice across phases", check_progress, bad)

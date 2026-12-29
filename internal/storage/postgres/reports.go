@@ -253,6 +253,9 @@ type ReportPublication struct {
 	// Checklist is what the report gives the project's checklist, nil when
 	// the analysis did not go through the whole of it (A221).
 	Checklist *ChecklistResult
+	// RecordedStages carries accepted status codes for an assessment, nil
+	// for publications without one. This internal event field is not streamed.
+	RecordedStages map[string]string
 }
 
 // ReportRecord is a stored report.
@@ -369,6 +372,9 @@ func (s *Store) PublishReport(ctx context.Context, in ReportPublication) (Report
 			}
 		}
 		payload := map[string]any{"report_id": rec.ID, "revision": rec.Revision, "status": rec.Status, "quality_verdict": rec.QualityVerdict, "body_sha256": rec.BodySHA256, "attempt_id": a.ID}
+		if in.RecordedStages != nil {
+			payload["recorded_stages"] = in.RecordedStages
+		}
 		if r.Status == domain.RunCancelRequested {
 			if err = transitionRun(ctx, tx, &r, domain.RunCancelling, "run.status", map[string]any{"status": domain.RunCancelling}); err != nil {
 				return out{}, err

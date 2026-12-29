@@ -23,6 +23,21 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/resultdoc"
 )
 
+// recordedStages is the small, authoritative projection for progress reads.
+// Do not send text or call a missing/rejected record a worker observation.
+func recordedStages(r report.Report) map[string]string {
+	if r.Analysis == nil || r.Analysis.Assessment == nil {
+		return nil
+	}
+	out := make(map[string]string, len(r.Analysis.Stages))
+	for _, stage := range r.Analysis.Stages {
+		if stage.Recorded {
+			out[stage.ID] = stage.Status
+		}
+	}
+	return out
+}
+
 // Store is the persistence the publisher needs.
 type Store interface {
 	PendingReports(ctx context.Context, limit int) ([]string, error)
@@ -234,7 +249,7 @@ func (p *Publisher) PublishRun(ctx context.Context, runID string) (Outcome, erro
 	_, created, err := p.Store.PublishReport(ctx, postgres.ReportPublication{ReportID: built.ID, RunID: runID, AttemptID: a.ID, Epoch: a.Epoch, ResultManifestID: a.ResultManifestID,
 		InputDigest: digest, Revision: built.Revision, SchemaVersion: report.SchemaVersion, BuilderVersion: report.BuilderVersion,
 		Status: built.Status, QualityVerdict: built.QualityVerdict, Body: body, ExpectRunStatus: pub.Run.Status,
-		Checklist: checklistOf(pub, built)})
+		RecordedStages: recordedStages(built), Checklist: checklistOf(pub, built)})
 	switch {
 	case err == nil && created:
 		return OutcomePublished, nil

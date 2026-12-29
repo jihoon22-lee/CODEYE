@@ -18,7 +18,13 @@ type Phase struct {
 func phases(r Run, byStage map[domain.Stage][]Task, fixed bool, stages []Stage) []Phase {
 	records := make(map[string]string, len(stages))
 	for _, stage := range stages {
-		records[stage.Key] = stage.RecordStatus
+		status := stage.RecordStatus
+		if status == "" && r.Review && r.ReportAt != nil {
+			// Like the assessment, count an absent record as work not
+			// done. Keep its individual Stage.RecordStatus absent.
+			status = "not_done"
+		}
+		records[stage.Key] = status
 	}
 	out := make([]Phase, 0, len(domain.AnalysisPhases))
 	for _, group := range domain.AnalysisPhases {

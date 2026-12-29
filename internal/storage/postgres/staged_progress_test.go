@@ -53,6 +53,53 @@ func TestStagedRunProgress(t *testing.T) {
 	}
 }
 
+// TC-1972: the published assessment overrules a worker observation that
+// did not survive publication. Read both screens through the real query.
+func TestPublishedProgressMatchesAssessment(t *testing.T) {
+	e := newNodeEnv(t)
+	e.reviewLimits(1, 1)
+	n := e.reviewNode()
+	e.enqueue("review", stagedRun)
+	o, run := e.startRun(n, n.workers[0])
+	tasks := e.plan(n, o, true, taskDecl{domain.InitialJudgmentTask, "recheck"}, taskDecl{"stage.recheck", "recheck"}, taskDecl{"stage.structure", "structure"})
+	for _, key := range []string{domain.InitialJudgmentTask, "stage.recheck", "stage.structure"} {
+		p := tasks[key]
+		e.move(n, o, p, "running", "")
+		status := "done"
+		if key == "stage.recheck" {
+			status = "partial"
+		}
+		e.mustEvent(n, o, nodeproto.EventTaskStatus, nodeproto.TaskStatusPayload{TaskID: p.id, ExpectedVersion: p.version, Status: "succeeded", RecordStatus: &status})
+	}
+	before := e.runStages(run).View
+	if stageOf(t, before, "recheck").RecordStatus != "partial" || stageOf(t, before, "structure").RecordStatus != "done" {
+		t.Fatal(before)
+	}
+	e.mustEvent(n, o, nodeproto.EventRunAdvance, nodeproto.RunAdvancePayload{Status: "finalizing"})
+	e.complete(n, o, "succeeded")
+	body := []byte(`{"example":true}`)
+	pub := ReportPublication{ReportID: domain.NewID(), RunID: run, AttemptID: o.AttemptID, Epoch: o.Epoch,
+		InputDigest: domain.Digest(body), Revision: 1, SchemaVersion: "0.1", BuilderVersion: "1",
+		Status: "partial", QualityVerdict: "inconclusive", Body: body, ExpectRunStatus: domain.RunFinalizing,
+		ResultManifestID: e.resultManifest(o), RecordedStages: map[string]string{"recheck": "partial"}}
+	if _, created, err := e.s.PublishReport(e.ctx, pub); err != nil || !created {
+		t.Fatal(created, err)
+	}
+	pub.RecordedStages["structure"] = "done"
+	if _, created, err := e.s.PublishReport(e.ctx, pub); err != nil || created {
+		t.Fatal("replay", created, err)
+	}
+	for _, v := range []progress.View{e.runStages(run).View, *e.activity(e.project.ID).Stages} {
+		s, p := stageOf(t, v, "structure"), v.Phases[2]
+		if s.RecordStatus != "" || s.State != progress.Succeeded || p.RecordStatus == nil || *p.RecordStatus != "not_done" {
+			t.Fatal(s, p)
+		}
+		if s := stageOf(t, v, "recheck"); s.RecordStatus != "partial" || s.Succeeded != 2 {
+			t.Fatal(s)
+		}
+	}
+}
+
 // TC-1774: the run's view reads which conversation a running stage holds and
 // what an ended stage's record says, each from the current attempt. Neither
 // moves the task or the run.
