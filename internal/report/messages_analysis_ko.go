@@ -31,6 +31,8 @@ func init() {
 		"assessment.phase_status":        "분석 범위와 단계별 기록",
 		"assessment.evidence":            "상세 결과의 주요 근거",
 		"assessment.others":              "그 밖의 항목",
+		"assessment.relatedQuestion":     "같은 동작에서 확인할 조건",
+		"assessment.relatedObservation":  "같은 동작에서 확인한 사실",
 		"assessment.tools":               "별도로 확인할 도구 결과",
 		"assessment.verified":            "통과한 점검 항목",
 		"assessment.open_full":           "상세 보고서에서 문제별 근거와 판정 이유, 점검 목록, 실행 기록을 확인할 수 있습니다.",

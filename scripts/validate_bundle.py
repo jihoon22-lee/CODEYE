@@ -288,9 +288,13 @@ def main() -> None:
     assessment = json_file(ROOT / "examples/report-assessment.json")
     validators["report.schema.json"].validate(assessment)
     check_analysis_report(assessment)
+    check_joined_records(assessment)
     for name, edit in (
             ("altered order", lambda x: x["actions"].reverse()),
             ("lost question", lambda x: x["investigate"].clear()),
+            ("unknown cross-reference", lambda x: x["cases"][2].update(related_finding_id="problem_absent")),
+            ("linking confirmed decisions", lambda x: x["cases"][0].update(related_finding_id=x["cases"][1]["finding_id"])),
+            ("unrelated question", lambda x: x["cases"][2].update(related_finding_id=x["cases"][0]["finding_id"])),
             ("wrong phase", lambda x: x["phases"][0].update(status="partial")),
             ("missing detail", lambda x: x["cases"].pop()),
             ("dangling citation", lambda x: x["cases"][0]["text"].update(evidence_id="absent")),
@@ -803,6 +807,31 @@ def main() -> None:
     print(f"PASS: task stage enums (domain/OpenAPI/migration 0027/progress: {len(stage_order)} stages, {len(stage_states)} states)")
     print(f"PASS: {25 + len(section_cases) + observation_negatives} negative cases; example policy timing")
     print("Scope: documentation/fixture contracts only; not CODEYE runtime or model-quality evidence.")
+
+
+def check_joined_records(example: dict) -> None:
+    """TC-1977. A single finding can stand for several same-stage records."""
+    report = copy.deepcopy(example)
+    stage = next(s for s in report["analysis"]["stages"] if s["id"] == "code_review")
+    artifact = next(a for a in report["artifacts"] if a.get("task_key") == stage["task_key"])
+    finding = next(f for f in report["findings"] if f.get("problem", {}).get("stage") == stage["id"])
+    def record(index, suffix):
+        key = finding["id"] + "\0record" + suffix
+        return {"id": "ev_" + hashlib.sha256(key.encode()).hexdigest()[:24], "kind": "tool",
+                "artifact_id": artifact["id"], "json_pointer": f"/result/problems/{index}"}
+
+    # The surviving claim's own pointer does not count it a second time.
+    finding["evidence"].append(record(0, ""))
+    check_analysis_report(report)
+    for _ in range(2):
+        n = stage["counts"]["problems"]
+        finding["evidence"].append(record(n, f"\0other-{n}"))
+        stage["counts"]["problems"] += 1
+    check_analysis_report(report)
+    stage["counts"]["problems"] -= 1
+    expect_invalid("missing a same-stage claim", check_analysis_report, report)
+    finding["evidence"][-1]["json_pointer"] = finding["evidence"][-2]["json_pointer"]
+    expect_invalid("reusing a problem pointer", check_analysis_report, report)
 
 
 def check_additional_observation_example(report: dict, validator) -> int:

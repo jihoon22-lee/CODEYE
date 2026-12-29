@@ -65,7 +65,8 @@ export function StagedReport({ report, analysis, history, links, comparison = fa
       .find(item => item.dataset.summaryId === id)?.querySelector<HTMLButtonElement>('.assessment-jump');
   };
   const backToSummary = (id: string) => {
-    setTarget({ kind: 'summary', id });
+    const origin = returnPoint.current?.id;
+    setTarget({ kind: 'summary', id: origin && index.counterparts.get(id) === origin ? origin : id });
     setTab('overview');
   };
   useLayoutEffect(() => {

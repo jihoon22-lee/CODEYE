@@ -1391,9 +1391,25 @@ def check_assessment(report: dict, findings: dict, shown: set, commands: dict, c
                "Incomplete editorial lead")
     else:
         ensure("heading" not in x, "Code-free assessment includes a lead")
+    def code_locations(finding):
+        return [e["location"] for e in finding["evidence"] if e["kind"] == "code"
+                and e.get("location") in finding["locations"]]
+    linked = set()
     for case in x["cases"]:
         i = case["finding_id"]
         p = findings[i]["problem"]
+        if "related_finding_id" in case:
+            target = case["related_finding_id"]
+            ensure(int(report["builder"]["version"]) >= 49 and target in confirmed and target not in linked and
+                   p["verdict"] == "unconfirmed", "Invalid assessment link")
+            other = findings[target]
+            ensure("earlier" not in p and "earlier" not in other["problem"] and
+                   findings[i]["disposition"] == other["disposition"] == "open" and any(
+                       a["snapshot_id"] == b["snapshot_id"] and a["path"] == b["path"] and
+                       a["start_line"] <= b["end_line"] and b["start_line"] <= a["end_line"]
+                       for a in code_locations(findings[i]) for b in code_locations(other)),
+                   "No shared implementation for assessment link")
+            linked.add(target)
         if "text" in case:
             ensure(with_code and x["editing"] != "fallback" and i in confirmed and
                    case["text"]["evidence_id"] in {e["id"] for e in findings[i]["evidence"]}, "Unlinked editorial detail")
@@ -1482,13 +1498,29 @@ def check_analysis_report(report: dict) -> None:
     # stages. The resulting item and checklist count the one surviving card.
     sources = {a["id"]: a.get("task_key") for a in report["artifacts"]}
     records = []
+    pointers = set()
     for i, p in problems.items():
         if "earlier" in p:
             continue
         records.append("stage." + p["stage"])
-        if int(report["builder"]["version"]) >= 45:
-            records.extend({sources[e["artifact_id"]] for e in findings[i]["evidence"]
-                            if e["kind"] == "tool" and sources.get(e.get("artifact_id")) not in (None, "stage." + p["stage"])})
+        if int(report["builder"]["version"]) < 45:
+            continue
+        # The primary record may have its own fallback citation. Other
+        # recordEvidence entries point to additional original claims,
+        # including several from the same stage as the surviving card.
+        own_record = "ev_" + hashlib.sha256((i + "\0record").encode()).hexdigest()[:24]
+        for e in findings[i]["evidence"]:
+            if e["kind"] != "tool":
+                continue
+            source = sources.get(e.get("artifact_id"))
+            pointer = e.get("json_pointer", "")
+            ensure(source and re.fullmatch(r"/result/problems/(0|[1-9][0-9]*)", pointer)
+                   and (source, pointer) not in pointers, "Invalid or repeated problem record")
+            pointers.add((source, pointer))
+            if e["id"] == own_record:
+                ensure(source == "stage." + p["stage"], "Problem cites another stage as its origin")
+            else:
+                records.append(source)
     for stage in analysis["stages"]:
         own = [c for c in analysis["commands"] if c["stage"] == stage["id"]]
         ensure(stage["counts"]["commands"] == len(own) and stage["counts"]["screens"] == sum("artifact_id" in c.get("screen", {}) for c in own) and

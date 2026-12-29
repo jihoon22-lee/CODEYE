@@ -388,6 +388,11 @@
       "type": "object", "additionalProperties": false, "required": ["finding_id"],
       "properties": {
         "finding_id": {"type": "string", "pattern": "^problem_[a-z0-9][a-z0-9-]*$"},
+        "related_finding_id": {
+          "type": "string", "pattern": "^problem_[a-z0-9][a-z0-9-]*$",
+          "description": "생성기 49부터 미확인 항목과 같은 원인·조건·영향에 대해 별도로 확인한 공개 항목의 ID. 두 판정은 서로 독립적이다.",
+          "examples": ["problem_loan-limit"]
+        },
         "text": {
           "type": "object", "additionalProperties": false, "required": ["evidence_id", "topic", "heading", "impact", "cause", "action", "verify"],
           "description": "같은 문제의 근거에 연결한 원고. 코드 미포함 내보내기에는 없다.",

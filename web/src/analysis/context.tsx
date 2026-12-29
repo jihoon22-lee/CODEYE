@@ -15,6 +15,7 @@ export type AnalysisView = {
   findings: Map<string, Finding>;
   commands: Map<string, AnalysisCommand>;
   cases: ReadonlyMap<string, AssessmentCase>;
+  counterparts: ReadonlyMap<string, string>;
   backToSummary?: (findingID: string) => void;
   checklist: ReadonlyMap<string, ChecklistItem>;
   promises: ReadonlyMap<string, DocPromise>;

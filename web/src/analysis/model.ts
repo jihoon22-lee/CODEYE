@@ -76,7 +76,7 @@ export type EarlierAnalysis = { run: string; finished: string; new: number; kept
 export type CaseText = { evidence: string; topic: string; heading: string; impact: string; cause: string; action: string; verify: string };
 export type CaseTrial = { condition: string; expected: string; actual?: string; experiment?: string;
   control: string; controlExpected: string; controlActual?: string; normal?: string };
-export type AssessmentCase = { finding: string; text?: CaseText; trials: CaseTrial[]; dissent: { stage: StageID; subject: string; result: string; note: string }[] };
+export type AssessmentCase = { finding: string; relatedFinding?: string; text?: CaseText; trials: CaseTrial[]; dissent: { stage: StageID; subject: string; result: string; note: string }[] };
 export type Assessment = {
   revision: { workflow: string; report: string; guide: string };
   editing: string; heading?: string; sources: string[]; actions: string[]; investigate: string[];
@@ -202,7 +202,7 @@ function problemResult(v: unknown, known: (id: string) => string): ProblemResult
 
 // Read the optional assessment only after resolving the underlying
 // findings, commands and checklist. The template owns every status.
-function parseAssessment(v: unknown, a: StagedAnalysis, rawStages: unknown[], findings: Finding[], includesCode: boolean, paired: boolean): Assessment {
+function parseAssessment(v: unknown, a: StagedAnalysis, rawStages: unknown[], findings: Finding[], includesCode: boolean, paired: boolean, version: number): Assessment {
   const x = object(v), rev = object(x.revision);
   const revision = { workflow: str(rev.workflow_version), report: str(rev.report_version), guide: str(rev.guide_sha256) };
   if (revision.report !== 'assessment/1' || revision.workflow !== 'peer-review/1' || !/^[a-f0-9]{64}$/.test(revision.guide)
@@ -239,10 +239,24 @@ function parseAssessment(v: unknown, a: StagedAnalysis, rawStages: unknown[], fi
     || !includesCode && heading || includesCode && (Boolean(heading) !== Boolean(a.overview) || editing === 'complete' && !heading
       || heading && actions.length && !sources.length || !heading && sources.length)) invalid();
 
+  // Locations and the kind of evidence refer to the saved revision.
+  const codeLocations = (f: Finding) => (f.places ?? []).filter(p =>
+    f.evidence.some(e => e.kind === 'code' && e.path === p.path && e.lines?.start === p.start && e.lines.end === p.end));
+  const linked = new Set<string>();
   const cases = array(x.cases, (v): AssessmentCase => {
     const d = object(v), finding = str(d.finding_id);
     if (!visible.delete(finding)) invalid();
     const f = byID.get(finding) ?? invalid();
+    const relatedFinding = d.related_finding_id === undefined ? undefined : str(d.related_finding_id);
+    if (relatedFinding !== undefined) {
+      const other = byID.get(relatedFinding) ?? invalid();
+      const right = codeLocations(other);
+      if (version < 49 || f.problem?.verdict !== 'unconfirmed' || !confirmed(relatedFinding)
+        || linked.has(relatedFinding) || f.problem.earlier || other.problem?.earlier
+        || f.disposition !== 'open' || other.disposition !== 'open'
+        || !codeLocations(f).some(p => right.some(q => p.path === q.path && p.start <= q.end && q.start <= p.end))) invalid();
+      linked.add(relatedFinding);
+    }
     let paragraph: CaseText | undefined;
     if (d.text !== undefined) {
       const n = object(d.text);
@@ -273,9 +287,10 @@ function parseAssessment(v: unknown, a: StagedAnalysis, rawStages: unknown[], fi
       return { stage, subject, result, note: str(o.note) };
     });
     if ([...opinions.values()].some(g => g.size < 2)) invalid();
-    return present({ finding, text: paragraph, trials, dissent });
+    return present({ finding, relatedFinding, text: paragraph, trials, dissent });
   });
-  if (visible.size || selected.some((id, i) => cases[i]?.finding !== id)) invalid();
+  for (const c of cases) linked.delete(c.finding);
+  if (linked.size || visible.size || selected.some((id, i) => cases[i]?.finding !== id)) invalid();
   return present({ revision, phases, heading, editing, actions, investigate, sources, cases });
 }
 
@@ -347,7 +362,7 @@ export function parseStagedAnalysis(value: unknown, findings: Finding[], include
   });
   if (a.assessment !== undefined) {
     if (version < 46) invalid();
-    parsed.assessment = parseAssessment(a.assessment, parsed, a.stages as unknown[], findings, includesCode, paired);
+    parsed.assessment = parseAssessment(a.assessment, parsed, a.stages as unknown[], findings, includesCode, paired, version);
   } else if (paired && version >= 46) invalid();
   return parsed;
 }
@@ -395,8 +410,16 @@ export function problemIndex(analysis: StagedAnalysis) {
   for (const promise of analysis.promises) {
     for (const id of promise.findings) if (!promiseByFinding.has(id)) promiseByFinding.set(id, promise);
   }
+  const counterparts = new Map<string, string>();
+  for (const row of analysis.assessment?.cases ?? []) {
+    if (row.relatedFinding) {
+      counterparts.set(row.relatedFinding, row.finding);
+      counterparts.set(row.finding, row.relatedFinding);
+    }
+  }
   return {
     placeOf: (id: string) => places.get(id) ?? null,
+    counterparts,
     promiseByFinding,
     cases: firstBy(analysis.assessment?.cases ?? [], c => c.finding),
     promises: firstBy(analysis.promises, x => x.id),

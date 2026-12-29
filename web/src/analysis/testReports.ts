@@ -36,6 +36,27 @@ export function reportWithFoldedSource(example: Json): Json {
   return d;
 }
 
+// A confirmed result and an unresolved question about the same behavior.
+// Both stay in the folded list and are individually addressable.
+export function reportWithRelatedQuestion(example: Json): Json {
+  const d = reportWithFoldedSource(example);
+  d.run_id = 'run-related';
+  const x = d.analysis.assessment;
+  const confirmed = d.findings.find((f: Json) => f.id === 'problem_extend-closed');
+  const pending = d.findings.find((f: Json) => f.id === x.investigate[0]);
+  pending.severity = 'medium';
+  pending.title = '이용자 화면에서도 반납한 책을 연장할 수 있는지 확인이 필요합니다';
+  pending.locations = copy(confirmed.locations);
+  pending.evidence[0].location = copy(pending.locations[0]);
+  pending.problem.occurs = 'rare';
+  const question = x.cases.find((c: Json) => c.finding_id === pending.id);
+  question.related_finding_id = confirmed.id;
+  x.investigate = [];
+  d.analysis.results.error.folded = 2;
+  d.analysis.results.error.unconfirmed = 0;
+  return d;
+}
+
 // Every stage ran and nothing was found: every item says what was looked at.
 export function reportWithoutProblems(example: Json, runID = 'run-clean'): Json {
   const d = stagedReport(example, runID);

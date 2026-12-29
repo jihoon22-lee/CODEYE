@@ -34,7 +34,8 @@ function Trial({ trial: q, finding }: { trial: CaseTrial; finding: Finding }) {
 }
 
 export function AssessmentDetail({ f, row, children }: { f: Finding; row: AssessmentCase; children: ReactNode }) {
-  const { backToSummary, report } = useAnalysis();
+  const { backToSummary, report, counterparts, findings, openFinding } = useAnalysis();
+  const other = findings.get(counterparts.get(f.id) ?? '');
   const n = row.text;
   const pending = f.problem?.item !== 'improvement' && !['confirmed_by_code', 'reproduced'].includes(f.problem?.verdict ?? '');
   const impact = n?.impact ?? f.impact;
@@ -43,6 +44,10 @@ export function AssessmentDetail({ f, row, children }: { f: Finding; row: Assess
   const actual = f.problem?.verdictReason;
   return <div className="assessment-case">
     {impact && <p className="assessment-impact">{pending && <b>{k.possibleImpact} </b>}{impact}</p>}
+    {other && <section className="assessment-related">
+      <h6>{row.relatedFinding ? k.relatedObservation : k.relatedQuestion}</h6>
+      <button type="button" className="linklike" onClick={() => openFinding(other.id)}>{other.title} <span aria-hidden="true">→</span></button>
+    </section>}
     {row.trials.length === 0 && <div className="assessment-trial">
       <dl>
         <Pair title={k.trigger}>{f.conditions.map(c => c.statement).join(' ')}</Pair>

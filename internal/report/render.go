@@ -38,6 +38,7 @@ type view struct {
 	observations map[string]Observation
 	findings     map[string]Finding
 	cases        map[string]AssessmentCase
+	counterpart  map[string]string
 	brief        bool // assessment summary, with evidence beside each decision
 }
 
@@ -49,6 +50,12 @@ func newView(r Report, digest string, l Locale) view {
 		v.cases = make(map[string]AssessmentCase, len(r.Analysis.Assessment.Cases))
 		for _, c := range r.Analysis.Assessment.Cases {
 			v.cases[c.FindingID] = c
+			if id := c.RelatedFindingID; id != "" {
+				if v.counterpart == nil {
+					v.counterpart = map[string]string{}
+				}
+				v.counterpart[id], v.counterpart[c.FindingID] = c.FindingID, id
+			}
 		}
 	}
 	switch r.Status {
