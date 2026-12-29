@@ -13,7 +13,8 @@ import (
 // Reason codes of a stage whose work the platform could not hold.
 const (
 	// ReasonTimeUsed: the analysis's time limit was reached before the stage.
-	ReasonTimeUsed = "stage_time_used"
+	ReasonTimeUsed  = "stage_time_used"
+	ReasonWorkQueue = "stage_work_unavailable"
 	// ReasonWorkspace: the stages' own working copy could not be made.
 	ReasonWorkspace = "stage_workspace_unavailable"
 	// ReasonStopped: an earlier stage left a process or a directory whose
@@ -105,6 +106,7 @@ var conditions = map[string]condition{
 	space.ReasonProcDenied:      {Reason: "이 컴퓨터가 격리 공간의 프로세스 목록 구성을 허용하지 않아 명령을 실행할 수 없다", Status: domain.TaskUnsupported, Unblock: unblockSpace},
 	space.ReasonInitFailed:      {Reason: "격리 공간이 시작되지 않아 명령을 실행할 수 없다", Status: domain.TaskUnsupported, Unblock: "다시 분석한다. 되풀이되면 관리자가 노드의 기록을 확인한다"},
 
+	ReasonWorkQueue: {Reason: "에이전트 작업의 배정이나 결과 저장을 확인하지 못했다", Status: domain.TaskFailed, Unblock: unblockAgain},
 	ReasonTimeUsed:  {Reason: "이 분석의 전체 시간 한도를 다 썼다", Status: domain.TaskBudgetExhausted, Unblock: "볼 범위를 좁혀 다시 분석한다"},
 	ReasonWorkspace: {Reason: "명령을 실행할 작업 사본을 만들지 못했다", Status: domain.TaskFailed, Unblock: "분석하는 컴퓨터의 남은 디스크 공간을 확인하고 다시 분석한다"},
 	ReasonStopped:   {Reason: "앞 단계의 프로그램이 모두 끝났는지 확인하지 못해 시작하지 않았다", Status: domain.TaskFailed, Unblock: "관리자가 남은 프로그램을 정리한 다음 다시 분석한다"},

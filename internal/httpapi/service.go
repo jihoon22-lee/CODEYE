@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"errors"
-	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/github"
 	"github.com/jihoon22-lee/CODEYE/internal/hostaddr"
+	"github.com/jihoon22-lee/CODEYE/internal/instance"
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
 
@@ -141,8 +141,9 @@ func (s *Server) adminAddProvider(q *request) {
 
 // settingsView is GET/PUT /admin/settings.
 type settingsView struct {
-	OthersModelReview  bool `json:"others_model_review"`
-	OthersBuildScripts bool `json:"others_build_scripts"`
+	AgentQueue         *postgres.AgentQueue `json:"agent_queue,omitempty"`
+	OthersModelReview  bool                 `json:"others_model_review"`
+	OthersBuildScripts bool                 `json:"others_build_scripts"`
 	// ScheduleSkipUnchanged and ScheduleSkipMaxAgeHours are the default of
 	// the scheduled-run skip and the oldest report it may stand on (A97).
 	ScheduleSkipUnchanged   bool      `json:"schedule_skip_unchanged"`
@@ -197,6 +198,19 @@ func (s *Server) settingsViewOf(st postgres.ServiceSettings) settingsView {
 	return v
 }
 
+func (s *Server) adminSettingsReply(q *request, st postgres.ServiceSettings) {
+	view := s.settingsViewOf(st)
+	ctx, cancel := q.ctx()
+	defer cancel()
+	queue, err := s.store.AgentQueueStatus(ctx)
+	if err != nil {
+		s.storeError(q, err)
+		return
+	}
+	view.AgentQueue = &queue
+	writeJSON(q.w, http.StatusOK, view)
+}
+
 func (s *Server) adminGetSettings(q *request) {
 	ctx, cancel := q.ctx()
 	defer cancel()
@@ -205,7 +219,7 @@ func (s *Server) adminGetSettings(q *request) {
 		s.storeError(q, err)
 		return
 	}
-	writeJSON(q.w, http.StatusOK, s.settingsViewOf(st))
+	s.adminSettingsReply(q, st)
 }
 
 // PUT /admin/settings {others_model_review?, others_build_scripts?,
@@ -217,23 +231,27 @@ func (s *Server) adminPutSettings(q *request) {
 		return
 	}
 	var in struct {
+		MaxActiveAgents    *int  `json:"max_active_agents"`
+		MaxModelRequests   *int  `json:"max_model_requests"`
+		ReviewWorkflow     *bool `json:"review_workflow"`
 		OthersModelReview  *bool `json:"others_model_review"`
 		OthersBuildScripts *bool `json:"others_build_scripts"`
 		SkipUnchanged      *bool `json:"schedule_skip_unchanged"`
 		SkipMaxAgeHours    *int  `json:"schedule_skip_max_age_hours"`
 	}
-	if domain.DecodeStrict(body, &in) != nil || (in.OthersModelReview == nil && in.OthersBuildScripts == nil && in.SkipUnchanged == nil && in.SkipMaxAgeHours == nil) ||
+	if domain.DecodeStrict(body, &in) != nil || (in.OthersModelReview == nil && in.OthersBuildScripts == nil && in.SkipUnchanged == nil && in.SkipMaxAgeHours == nil && in.MaxActiveAgents == nil && in.MaxModelRequests == nil && in.ReviewWorkflow == nil) ||
+		(in.MaxActiveAgents != nil && (*in.MaxActiveAgents < 0 || *in.MaxActiveAgents > 10000)) || (in.MaxModelRequests != nil && (*in.MaxModelRequests < 0 || *in.MaxModelRequests > 10000)) ||
 		(in.SkipMaxAgeHours != nil && (*in.SkipMaxAgeHours < 1 || *in.SkipMaxAgeHours > postgres.MaxScheduleSkipMaxAgeHours)) {
-		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", `body must be {"others_model_review"?: boolean, "others_build_scripts"?: boolean, "schedule_skip_unchanged"?: boolean, "schedule_skip_max_age_hours"?: 1..8760} with at least one member`, false)
+		writeError(q.w, q.r, http.StatusBadRequest, "INVALID_REQUEST", `body must be {"max_active_agents"?: 0..10000,"max_model_requests"?: 0..10000,"review_workflow"?: boolean,"others_model_review"?: boolean, "others_build_scripts"?: boolean, "schedule_skip_unchanged"?: boolean, "schedule_skip_max_age_hours"?: 1..8760} with at least one member`, false)
 		return
 	}
 	ctx, cancel := q.ctx()
 	defer cancel()
-	st, err := s.store.SetServiceSettings(ctx, q.principal(), postgres.ServiceSettingsPatch{OthersModelReview: in.OthersModelReview, OthersBuildScripts: in.OthersBuildScripts,
+	st, err := s.store.SetServiceSettings(ctx, q.principal(), postgres.ServiceSettingsPatch{MaxActiveAgents: in.MaxActiveAgents, MaxModelRequests: in.MaxModelRequests, ReviewWorkflow: in.ReviewWorkflow, OthersModelReview: in.OthersModelReview, OthersBuildScripts: in.OthersBuildScripts,
 		ScheduleSkipUnchanged: in.SkipUnchanged, ScheduleSkipMaxAgeHours: in.SkipMaxAgeHours})
 	if err != nil {
 		s.storeError(q, err)
 		return
 	}
-	writeJSON(q.w, http.StatusOK, s.settingsViewOf(st))
+	s.adminSettingsReply(q, st)
 }

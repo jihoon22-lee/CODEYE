@@ -139,6 +139,7 @@ type Store interface {
 	AddSourceRootBy(ctx context.Context, by postgres.Principal, label, path string) (postgres.SourceRootRecord, error)
 	SetSourceRootEveryone(ctx context.Context, by postgres.Principal, root string, everyone bool) error
 	AddProviderBy(ctx context.Context, by postgres.Principal, host string) (postgres.Provider, bool, error)
+	AgentQueueStatus(ctx context.Context) (postgres.AgentQueue, error)
 	GetServiceSettings(ctx context.Context) (postgres.ServiceSettings, error)
 	SetServiceSettings(ctx context.Context, by postgres.Principal, p postgres.ServiceSettingsPatch) (postgres.ServiceSettings, error)
 	RequireAdmin(ctx context.Context, by postgres.Principal) error

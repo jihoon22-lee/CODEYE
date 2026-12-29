@@ -983,7 +983,7 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 | `GET /admin/opencode/detected` | — | 서비스 계정이 이 머신에서 쓸 수 있는 것을 찾아 알린다. 아무것도 적용하지 않는다. 표 아래 |
 | `POST /admin/opencode/probe` | — | 저장된 설정으로 합성 입력을 한 번 보낸다. 보내기 전에 감사 `service.settings_set`을 남기며, 남기지 못하면 보내지 않고 503이다. 응답의 `probe`와 `reason`으로 결과를 확인한다. 확인이 모델 공급자 때문에 실패했으면(`reason`이 `model_unavailable`·`model_rate_limited`·`model_auth_failed`·`model_not_found`) 응답과 `GET /admin/opencode`가 OpenCode가 알린 공급자의 HTTP 상태 `provider_status`(100~599)와 오류 종류 `provider_error`(아는 목록의 이름, 목록 밖은 `other`)를 싣고, 없으면 두 필드를 생략한다. 응답 본문·주소는 싣지 않는다([A136](decisions/models.md#모델-연결과-호출)). [관리자 설정](GUIDE.md#관리자-화면에서-연결하기) |
 | `GET /admin/settings` | — | `ServiceSettings`: `{others_model_review, others_build_scripts, schedule_skip_unchanged, schedule_skip_max_age_hours, updated_at, service_origin, service_addresses, tls, self_recovery}`. 표 아래 |
-| `PUT /admin/settings` | `{others_model_review?, others_build_scripts?, schedule_skip_unchanged?, schedule_skip_max_age_hours?}`(하나 이상) | 200 `ServiceSettings`. 앞의 둘은 관리자가 아닌 사람이 시작한 run에 다음 배정부터 적용한다. 뒤의 둘은 입력이 같은 예약 실행의 생략(기본 켬)과 기준 보고서의 최대 나이(1..8760시간, 기본 168, 밖이면 400)이고 다음 결정부터 적용한다. 바뀐 값이 있을 때만 감사 `service.settings_set` |
+| `PUT /admin/settings` | `{others_model_review?, others_build_scripts?, schedule_skip_unchanged?, schedule_skip_max_age_hours?, review_workflow?, max_active_agents?, max_model_requests?}`(하나 이상) | 200 `ServiceSettings`. 앞의 둘은 관리자가 아닌 사람이 시작한 run에 다음 배정부터 적용한다. 예약 설정은 입력이 같은 예약 실행의 생략(기본 켬)과 기준 보고서의 최대 나이(1..8760시간, 기본 168, 밖이면 400)이고 다음 결정부터 적용한다. 바뀐 값이 있을 때만 감사 `service.settings_set` |
 | `GET /audit` | — | 전체 감사 기록 `AuditPage` |
 | `GET /admin/retention` | — | `RetentionStatus`: 이 controller의 보존 정리 설정(`mode`, `every_seconds`, `older_than_seconds`), 최근 controller 정리와 노드마다 최근 정리(`RetentionSweep`), 지울 차례를 기다리거나 실패한 파일 수(`files_queued`, `files_failed`), 진행 중·실패한 프로젝트 삭제 수([운영](OPERATIONS.md#보존-정리)). 정리의 `detail` 키는 표 아래 |
 
@@ -1065,6 +1065,10 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 - `config_file`: `{exists, name, path, models, models_truncated, models_error}`. 서비스 계정의 기본 설정 파일(`opencode.json`, 없으면 `opencode.jsonc`)이 있는지와, 있으면 이름·설정 파일 칸에 넣는 `path`(홈 밖이면 생략)·등록한 모델이다. 모델은 `GET /admin/opencode`의 `models`와 같은 이름만의 목록이다.
 - `login`: `{store_found}`. OpenCode 데이터 디렉터리가 있는지만 알린다. `store`·`home` 로그인의 전제이고 내용은 읽지 않는다.
 - 같은 때 한 번만 실행한다. 이미 실행 중이면 409 `CONFLICT`(재시도 가능)다. 웹이 OpenCode를 관리하지 않는 설치도 409다.
+
+**에이전트 작업.** 역할별 분석을 선택한 뒤 접수한 실행은 `analysis_revision`에 `workflow_version`, `report_version`, `guide_sha256`을 돌려준다. `progress.agents`에 현재 세대의 사용 중인 자리, 대기·종료·실패 작업 수, 정리 확인이 필요한 작업, 대기 사유와 역할·자원별 점유를 반환한다. `wait_ms`와 `work_ms`는 작업별 시간의 합이라 동시에 진행한 경우 경과 시간보다 길 수 있다. 사용 중인 자리에 정리 미확인도 포함한다.
+
+관리자는 `PUT /admin/settings`에서 `review_workflow`, `max_active_agents`와 `max_model_requests` 중 바꿀 값만 보낸다. GET과 PUT의 `agent_queue`는 [전체와 노드별 점유 예시](../examples/agent-queue.json)와 같다. 닫힌 작업은 과제별 기록에서 읽는다. [노드의 작업 배정](EXECUTION.md#에이전트-작업-배정)은 기존 attempt 이벤트 경로에 `kind=agent_work`로 요청한다. `operation=acquire`의 응답이 같은 작업 id와 세대의 running일 때만 시작한다. 완료 요청은 `operation=finish`와 결과를 담는다.
 
 **`GET /admin/settings`.** 아래 필드는 읽기만 하며 감사를 남기지 않는다.
 

@@ -133,6 +133,11 @@ func (c *instanceModelCaller) ToolSessions(scratch string) (reason, rule string)
 	return c.caller.ToolSessions(c.version)
 }
 
+// ConnectionDigest uses the same pinned provider as the session.
+func (c *instanceModelCaller) ConnectionDigest(scratch string) string {
+	return c.checked(scratch).ConnectionDigest()
+}
+
 // OpenStageSession opens the conversation of a stage with the configuration
 // the attempt selected (checked).
 func (c *instanceModelCaller) OpenStageSession(runner executor.Runner, scratch string, protected []string) (stages.Session, error) {

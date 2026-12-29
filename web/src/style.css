@@ -822,6 +822,16 @@ li.stage.st-partial, li.stage.st-failed { background: var(--surface); }
 .staged-note > .notice { padding: var(--s2) var(--s3); font-size: var(--fs-sm); }
 
 /* the stages of a staged analysis: one numbered column, read from top to bottom */
+.agent-heading, .agent-nodes li { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); justify-content: space-between; }
+.agent-heading h3 { margin: 0; }
+.agent-queue { margin: var(--s4) 0; }
+.agent-activity { background: var(--info-soft); padding: var(--s3); border-radius: var(--radius-sm); margin: var(--s2) 0; overflow-wrap: anywhere; }
+.agent-activity p { margin: var(--s1) 0 0; }
+.agent-activity meter { width: 100%; display: block; margin-top: var(--s2); }
+.agent-nodes li { border-bottom: 1px solid var(--border); padding: var(--s2) 0; overflow-wrap: anywhere; }
+.agent-nodes small { flex-basis: 100%; color: var(--text-muted); }
+.agent-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: var(--s3); margin-top: var(--s3); }
+.agent-limits input { display: block; width: 100%; margin-top: var(--s1); }
 .phase-list { border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .phase-list > li + li { border-top: 1px solid var(--border); }
 .phase-list summary { cursor: pointer; padding: var(--s2) var(--s3); }

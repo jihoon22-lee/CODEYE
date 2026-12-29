@@ -178,7 +178,16 @@ export type PhaseView = Pick<StageView, 'state' | 'planned' | 'finished' | 'succ
   key: PhaseKey;
   stages: string[];
 };
+export type AgentCounts = {
+  active: number; queued: number; finished: number; failed: number; recovery_required: number;
+  wait_ms: number; work_ms: number;
+  waiting: Record<string, number>; active_roles: Record<string, number>; resources: Record<string, number>;
+};
+export type AgentLimits = { max_active_agents: number; max_model_requests: number; review_workflow: boolean };
+export type AgentQueue = AgentCounts & AgentLimits & { nodes: (AgentCounts & { id: string; name: string })[] };
+
 export type StageSummary = {
+  agents?: AgentCounts;
   phases?: PhaseView[];
   detail: string; // recorded | not_recorded (open string)
   stages: StageView[];
@@ -318,7 +327,7 @@ export type ServiceAddressKind = 'configured' | 'this_machine' | 'name' | 'lan' 
 export type ServiceAddress = { origin: string; kind: ServiceAddressKind };
 // GET/PUT /admin/settings: the two service switches, the address to share and every address the service answers on.
 // schedule_skip_*: skipping a scheduled run whose inputs did not change, and the basis report's maximum age (absent on an older server).
-export type ServiceSettings = { others_model_review: boolean; others_build_scripts: boolean; schedule_skip_unchanged?: boolean; schedule_skip_max_age_hours?: number;
+export type ServiceSettings = { agent_queue?: AgentQueue; others_model_review: boolean; others_build_scripts: boolean; schedule_skip_unchanged?: boolean; schedule_skip_max_age_hours?: number;
   updated_at: string; service_origin: string | null; service_addresses: ServiceAddress[];
   // The served certificate file's end date (null without TLS) and the service watch's record (null for a controller
   // without the installation's state directory); undefined from an older server.
@@ -328,7 +337,7 @@ export type ServiceRecovery = { noticed_at: string; found: string[]; unit_result
   finished_at: string | null; running_again_at: string | null; detail: string | null };
 export type SelfRecovery = { recoveries: ServiceRecovery[]; operator_stop: { at: string; by: string } | null;
   gave_up: { at: string; reason: string; attempts: number } | null; record_unreadable: boolean };
-export type ServiceSettingsPatch = Partial<Pick<ServiceSettings, 'others_model_review' | 'others_build_scripts' | 'schedule_skip_unchanged' | 'schedule_skip_max_age_hours'>>;
+export type ServiceSettingsPatch = Partial<Pick<ServiceSettings, 'others_model_review' | 'others_build_scripts' | 'schedule_skip_unchanged' | 'schedule_skip_max_age_hours'>> & Partial<AgentLimits>;
 export const runtimeTools = ['python', 'java', 'go', 'cargo', 'node'] as const;
 export type RuntimeTool = typeof runtimeTools[number];
 export type RuntimePaths = Partial<Record<RuntimeTool, string>>;
@@ -834,6 +843,19 @@ function parseSetupGitHub(v: unknown): SetupGitHub {
   const g = rec(v);
   return { enabled: bool(g.enabled), host: str(g.host), token: bool(g.token), account: nullableStr(g.account), source: nullableStr(g.source), reason: nullableStr(g.reason) };
 }
+function parseAgentCounts(v: unknown): AgentCounts {
+  const o = rec(v);
+  const active = int(o.active), queued = int(o.queued), finished = int(o.finished), failed = int(o.failed);
+  const waiting = counts(o.waiting);
+  if (failed > finished || Object.values(waiting).reduce((sum, n) => sum + n, 0) !== queued) throw new TypeError('agent counts');
+  return { active, queued, finished, failed, recovery_required: int(o.recovery_required), work_ms: int(o.work_ms), wait_ms: int(o.wait_ms),
+    waiting, resources: counts(o.resources), active_roles: counts(o.active_roles) };
+}
+function parseAgentQueue(v: unknown): AgentQueue {
+  const o = rec(v);
+  return { ...parseAgentCounts(o), max_active_agents: int(o.max_active_agents), max_model_requests: int(o.max_model_requests),
+    review_workflow: bool(o.review_workflow), nodes: list(x => ({ ...parseAgentCounts(x), id: str(rec(x).id), name: str(rec(x).name) }))(o.nodes) };
+}
 function parseSettings(v: unknown): ServiceSettings {
   const o = rec(v);
   return { others_model_review: bool(o.others_model_review), others_build_scripts: bool(o.others_build_scripts),
@@ -842,6 +864,7 @@ function parseSettings(v: unknown): ServiceSettings {
     updated_at: date(o.updated_at), service_origin: nullableStr(o.service_origin),
     service_addresses: list(parseServiceAddress)(o.service_addresses ?? []),
     ...(o.tls === undefined ? {} : { tls: o.tls === null ? null : parseCertificate(o.tls) }),
+    ...(o.agent_queue === undefined ? {} : { agent_queue: parseAgentQueue(o.agent_queue) }),
     ...(o.self_recovery === undefined ? {} : { self_recovery: o.self_recovery === null ? null : parseSelfRecovery(o.self_recovery) }) };
 }
 function parseCertificate(v: unknown): CertificateStatus {
@@ -973,6 +996,7 @@ function parseStageFacts(o: Record<string, unknown>): Omit<StageSummary, 'detail
   return {
     stages,
     ...(phases && { phases }),
+    ...(o.agents === undefined ? {} : { agents: parseAgentCounts(o.agents) }),
     last_event_at: nullableDate(o.last_event_at),
     checked_at: nullableDate(o.checked_at),
   };

@@ -193,6 +193,19 @@ def check_schedule_contracts() -> None:
     staged_run = json_file(ROOT / "examples/run-stages.json")
     order = stage_vocabulary()[0]
     check_stage_records(api)
+    queue = json_file(ROOT / "examples/agent-queue.json")
+    api_validator("AgentQueue").validate(queue)
+    ensure(sum(queue["waiting"].values()) == queue["queued"], "Agent waiting reasons disagree")
+    for stat in ("active", "queued", "recovery_required"):
+        ensure(sum(node[stat] for node in queue["nodes"]) == queue[stat], "Agent node counts disagree")
+    work = {"id": staged_run["id"], "task_id": staged_run["project_id"], "operation": "acquire",
+            "key": "documents.source.1", "role": "documents", "predecessors": [], "resource": "read",
+            "input_sha256": "1" * 64, "scope_sha256": "2" * 64, "connection_sha256": "3" * 64}
+    validate = api_validator("AgentWork")
+    validate.validate(work)
+    validate.validate(dict(work, operation="finish", outcome="succeeded", result_sha256="4" * 64))
+    expect_invalid("unconfirmed agent result", validate.validate, dict(work, operation="finish", outcome="succeeded"))
+    expect_invalid("model endpoint in agent queue", validate.validate, dict(work, endpoint="invalid"))
 
     def check_schedules(doc: dict) -> None:
         ensure(set(doc) == {"items", "can_manage"} and isinstance(doc["can_manage"], bool), "Schedule list shape")

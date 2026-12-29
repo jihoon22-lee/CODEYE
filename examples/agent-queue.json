@@ -1,0 +1,16 @@
+{
+  "max_active_agents": 4, "max_model_requests": 2, "review_workflow": true,
+  "active": 2, "queued": 1, "finished": 0, "failed": 0, "recovery_required": 0,
+  "wait_ms": 1300, "work_ms": 14702,
+  "waiting": {"model_capacity": 1},
+  "active_roles": {"documents": 1, "environment": 1},
+  "resources": {"read": 2},
+  "nodes": [
+    {
+      "id": "0de1f738-4e2e-4f9f-a19b-f002554b2219", "name": "분석 노드",
+      "active": 2, "queued": 1, "finished": 0, "failed": 0, "recovery_required": 0,
+      "wait_ms": 1300, "work_ms": 14702, "waiting": {"model_capacity": 1},
+      "active_roles": {"documents": 1, "environment": 1}, "resources": {"read": 2}
+    }
+  ]
+}

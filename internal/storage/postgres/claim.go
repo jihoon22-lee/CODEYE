@@ -64,7 +64,7 @@ func freshGitAllowed(ctx context.Context, host string) bool {
 // projectID before the offer, source and pin are added: the reserved
 // resources and every record shape this controller reads (the job's flags).
 func claimedJob(c *candidate, projectID string) nodeproto.Job {
-	return nodeproto.Job{Profile: c.request.Profile, Scope: c.request.Scope, Analysis: &c.analysis,
+	return nodeproto.Job{Revision: c.revision, Profile: c.request.Profile, Scope: c.request.Scope, Analysis: &c.analysis,
 		Resources:             nodeproto.Resources{CPUMillis: ReserveCPUMillis, MemoryBytes: ReserveMemoryBytes, DiskBytes: ReserveDiskBytes},
 		SourceExcerptEditions: slices.Clone(sourceexcerpt.ReadableEditions), ProjectID: projectID, RepositorySettings: true, ToolSettings: true, ToolOptions: true, LimitStops: true, StageProgress: true, ExcludedModules: true}
 }
@@ -75,6 +75,7 @@ type candidate struct {
 	// dispatchedAt is the project's last claim time (-infinity if never):
 	// the first key of the round-robin order (fairness).
 	dispatchedAt pgtype.Timestamptz
+	revision     *domain.AnalysisRevision
 	request      domain.RunRequest
 	// pullRequest is the pin of a pull-request run, nil otherwise.
 	pullRequest *domain.PullRequest
@@ -121,7 +122,7 @@ type nodeView struct {
 }
 
 func (n nodeView) eligible(c candidate) bool {
-	if !n.caps[nodeproto.AnalysisCapability(c.request.Profile)] {
+	if !n.caps[nodeproto.AnalysisCapability(c.request.Profile)] || (c.revision != nil && !n.caps[nodeproto.AgentCapability(*c.revision)]) {
 		return false
 	}
 	// A node on the controller's machine takes every approved root and host.
@@ -237,7 +238,7 @@ func lookupSet(values []string) map[string]bool {
 }
 
 const candidateSQL = `SELECT r.id::text,r.project_id::text,r.actor_id::text,r.request,pr.config->'source',pr.config->'analysis',r.snapshot_id::text,s.manifest_digest,r.created_at,
-	coalesce(pd.last_dispatched_at,'-infinity'::timestamptz),r.pull_request,
+	coalesce(pd.last_dispatched_at,'-infinity'::timestamptz),r.pull_request,r.analysis_revision,
 	(SELECT coalesce(array_agg(g.host),'{}') FROM user_git_credentials g WHERE g.user_id=p.owner_id)
 	FROM runs r
 	JOIN projects p ON p.id=r.project_id AND p.deleted_at IS NULL
@@ -257,7 +258,7 @@ func scanCandidate(row pgx.Row) (candidate, bool, error) {
 	var req, src, analysis, pin []byte
 	var manifest *string
 	var ownerTokens []string
-	if err := row.Scan(&c.runID, &c.projectID, &c.actorID, &req, &src, &analysis, &c.snapshotID, &manifest, &c.createdAt, &c.dispatchedAt, &pin, &ownerTokens); err != nil {
+	if err := row.Scan(&c.runID, &c.projectID, &c.actorID, &req, &src, &analysis, &c.snapshotID, &manifest, &c.createdAt, &c.dispatchedAt, &pin, &c.revision, &ownerTokens); err != nil {
 		return c, false, err
 	}
 	// A pull-request run without a pin that decodes (or a pin without the
@@ -376,7 +377,8 @@ func (s *Store) ClaimAttempt(ctx context.Context, node, worker, key string) (Cla
 		if err != nil {
 			return ClaimResult{}, err
 		}
-		if active.global >= limit {
+		filter.legacyFull = active.global >= limit
+		if filter.legacyFull && !filter.hasPeer {
 			return none()
 		}
 		// Storage quota (docs/OPERATIONS.md#저장-영역과-상한): admission only. New attempts are
@@ -446,7 +448,7 @@ func fairPage(ctx context.Context, tx pgx.Tx, filter candidateFilter, after *can
 		afterKey, afterTime, afterID = after.dispatchedAt, &after.createdAt, &after.runID
 	}
 	rows, err := tx.Query(ctx, candidateSQL+"AND ($1::timestamptz IS NULL OR "+fairKey+">($4::timestamptz,$1::timestamptz,$2::uuid)) "+candidateFilterSQL+" ORDER BY "+fairKey+" LIMIT $3",
-		afterTime, afterID, candidatePage, afterKey, filter.full, filter.controllers, domain.ProfileStages, filter.sources, filter.offlineHosts, filter.personal)
+		afterTime, afterID, candidatePage, afterKey, filter.full, filter.controllers, domain.ProfileStages, filter.sources, filter.offlineHosts, filter.personal, filter.legacyFull, filter.hasPeer)
 	if err != nil {
 		return nil, nil, err
 	}

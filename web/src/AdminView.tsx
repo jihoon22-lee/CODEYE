@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { AgentQueuePanel } from './AgentQueuePanel';
 import { ErrorNote, LoadError, Skeleton } from './LoadState';
 import { userLabel, type AdminProvider, type UserView } from './accounts';
 import { AdminUsers } from './AdminUsers';
 import { ServiceHealth } from './ServiceHealth';
-import { ApiError, type Api, type ServiceAddress, type ServiceAddressKind, type ServiceSettings } from './api';
+import { ApiError, type Api, type ServiceAddress, type ServiceAddressKind, type ServiceSettings, type ServiceSettingsPatch } from './api';
 import { CopyText } from './CopyText';
 import { AuditLog, type ActorOption } from './AuditLog';
 import { describeError, shorten, type ErrorText } from './format';
@@ -155,16 +156,21 @@ function ServiceSwitches({ api, settings, error, loading, reload, onSaved, onFor
   const s = t.accounts.admin;
   if (error) return <LoadError error={error} prefix={s.settingsLoadFailed} onRetry={reload} retryLabel={s.reload} />;
   if (!settings) return <Skeleton label={s.loading} shape="block" />;
-  async function change(key: SwitchKey | 'schedule_skip_max_age_hours', value: boolean | number) {
+  function change(key: SwitchKey | 'schedule_skip_max_age_hours', value: boolean | number) {
+    return update(key, { [key]: value });
+  }
+  async function update(key: string, patch: ServiceSettingsPatch) {
     setBusy(key);
     setSaveError(null);
     setDone(false);
     try {
-      onSaved([await api.putSettings({ [key]: value })]);
+      onSaved([await api.putSettings(patch)]);
       setDone(true);
+      return true;
     } catch (e) {
       setSaveError(describeError(e));
       if (e instanceof ApiError && e.status === 403) onForbidden();
+      return false;
     } finally {
       setBusy(null);
     }
@@ -175,6 +181,8 @@ function ServiceSwitches({ api, settings, error, loading, reload, onSaved, onFor
     <small id={`switch-${key}-help`} className="small">{help}</small>
   </div>;
   return <div aria-busy={loading}>
+    {settings.agent_queue && <AgentQueuePanel queue={settings.agent_queue} busy={busy !== null || loading}
+      refresh={reload} save={patch => update('agent_queue', patch)} />}
     <h3>{s.switches}</h3>
     {box('others_model_review', s.othersModelReview, s.othersModelReviewHelp)}
     {box('others_build_scripts', s.othersBuildScripts, s.othersBuildScriptsHelp)}

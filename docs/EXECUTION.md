@@ -1095,7 +1095,8 @@ codeye node token create --pool NAME [--source-root ID[,ID...]] [--output .codey
 codeye node token revoke --id TOKEN_ID
 codeye node list
 codeye node revoke --id NODE_ID
-codeye scheduler set [--global-max-running N] [--project-max-running N] [--artifact-quota-bytes N]
+codeye scheduler set [--max-active-agents N] [--max-model-requests N] [--review-workflow=true|false]
+                     [--global-max-running N] [--project-max-running N] [--artifact-quota-bytes N]
 codeye pool set --name NAME [--min-workers N] [--max-workers N] [--idle-timeout-seconds N]
                 [--scale-up-cooldown-seconds N] [--scale-down-cooldown-seconds N] [--expect-revision R]
 codeye pool list
@@ -1335,13 +1336,23 @@ claim 응답의 job:
 ### 공정 순서
 
 - 전역·프로젝트·pool·노드 상한과 heartbeat 신선도, CPU·RAM·disk, snapshot 위치, 요청자와 노드의 소스 접근을 PostgreSQL 트랜잭션 하나에서 확인한다. 정리 확인 전의 예약도 활성 수에 포함한다.
-- 프로젝트별 동시 실행 기본 상한은 1이다.
+- 기존 방식의 프로젝트별 동시 실행 기본 상한은 1이다. 역할별 대기열을 쓰는 과제는 워커와 노드 자원 한도 안에서 사본을 확보하고, 실제 에이전트 작업마다 자리를 받는다.
 - 순서는 프로젝트의 마지막 배정 시각 오름차순(배정된 적 없는 프로젝트가 먼저) → run 생성 시각 → run ID다. 프로젝트 사이 round-robin이고, 프로젝트 안에서는 오래 기다린 요청부터다.
 - 프로세스 실행 중 DB 행 잠금을 유지하지 않는다.
 - 우선순위 등급, 대기 시간 aging, resource-fit 실패 횟수 노출, 대형 작업의 예약 슬롯은 설계 계약(미구현)이다. PR이 예약 작업을 늘 굶기는 정책을 기본으로 두지 않는다.
 - 한 노드가 함께 실행하는 분석기 슬롯은 많아야 워커 수 × `--analyzer-slots`다([분석기 동시 실행](#분석기-동시-실행)).
-- 한 노드의 동시 모델 요청은 많아야 워커 수다. attempt 하나는 대화를 하나씩 연다.
-- endpoint별 동시 모델 요청 상한(`model_max_inflight`)과 노드·endpoint 전체의 모델 semaphore는 설계 계약(미구현)이다.
+- 기존 방식의 워커는 한 번에 모델 대화를 하나씩 연다. 역할별 대기열은 실행 수와 에이전트 자리를 따로 관리한다.
+
+### 에이전트 작업 배정
+
+관리 화면 서비스 탭에서 동시 실행 설정을 바꾸거나 `codeye scheduler set --review-workflow=true --max-active-agents 4 --max-model-requests 2`로 설정한다. 숫자는 예시다. 배정 방식을 바꾸기 전에는 실험 대상에서 지침 판이 맞는지 확인한다. `--review-workflow=false`는 이후 접수할 과제에 기존 방식을 적용한다.
+
+- 설치를 갱신하면 `max_active_agents`는 당시 `global_max_running` 값을 이어받는다. 범위는 0~10000이다. 0이면 새 모델 작업을 배정하지 않는다. `max_model_requests`는 서버마다 적용하는 공통 상한이며 같은 호스트·포트의 별칭은 한데 센다. 명시한 서버가 없으면 공급자별로 센다. 0이면 전체 상한을 따른다. 상한을 낮춰도 실행 중인 작업은 유지한다.
+- `runs.analysis_revision`에 절차, 결과 양식, 지침 해시를 고정한다. 워커가 알린 능력과 대조하고 실행 직전에 전체 판을 다시 확인한다. 진행 중이던 실행, 과거의 예약과 이미 게시한 문서를 다시 쓰지 않는다. 실행을 새로 접수할 때만 새 판을 적용한다.
+- 준비된 역할이 `agent_work`로 배정을 요청한다. 같은 과제의 워커가 원본과 분리된 작업 사본을 가지고 있다. 저장한 선행 결과를 기다리는 상위 단계는 모델 자리를 쓰지 않는다. 도구만 실행하는 빌드·시험은 해당 노드 자원만 쓴다. 명령을 실행하는 동안 대화를 유지해야 하는 세션은 연결과 노드 자원을 함께 확보한다. 부하 시험은 같은 노드의 다른 명령 작업과 동시에 배정하지 않는다.
+- 현재 배정한 수와 최근 한 시간의 배정 시각을 사용자·프로젝트·과제 순으로 대조한다. 15분 넘게 기다린 작업은 대기 순으로 먼저 배정한다. 자원 조건을 충족하고 최근 5초 안에 신청한 작업끼리 순서를 정하므로 응답하지 않는 워커가 계속 앞을 막지 않는다. 자리가 없으면 잠금을 풀고 대기 이유를 돌려준다.
+- 작업의 소유자와 만료 시각은 참조하는 attempt의 소유자와 기한이다. 작업 키와 입력·대상 해시, 선행 키, 세대, 점유·종료 시각과 결과 해시를 DB에 남긴다. 요청을 다시 받으면 현재 실행 세대를 확인한다. 같은 완료는 한 번만 반영하며 다른 결과나 늦은 완료는 거부한다. 정리 여부가 불확실한 자리는 `recovery_required`로 둔다. 확인이 끝나야 재배정한다.
+
 
 ### 자원 회계
 

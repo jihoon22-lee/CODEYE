@@ -368,8 +368,9 @@ type Resources struct {
 
 // Job is the work description of a lease.
 type Job struct {
-	Profile string       `json:"profile"`
-	Scope   domain.Scope `json:"scope"`
+	Revision *domain.AnalysisRevision `json:"analysis_revision,omitempty"`
+	Profile  string                   `json:"profile"`
+	Scope    domain.Scope             `json:"scope"`
 	// Analysis are the project's analysis choices (defaults applied). A node
 	// started with --project-analysis-policy follows them; other nodes take
 	// their per-source-root grants as the upper bound. Absent from older
@@ -573,11 +574,12 @@ type RunAdvancePayload struct {
 // snapshot_fixed, TaskID and Version (task version) for task_created and
 // Version for task_status.
 type EventResponse struct {
-	Sequence   int64   `json:"sequence"`
-	RunVersion int64   `json:"run_version"`
-	SnapshotID *string `json:"snapshot_id,omitempty"`
-	TaskID     *string `json:"task_id,omitempty"`
-	Version    *int64  `json:"version,omitempty"`
+	Work       *WorkReceipt `json:"agent_work,omitempty"`
+	Sequence   int64        `json:"sequence"`
+	RunVersion int64        `json:"run_version"`
+	SnapshotID *string      `json:"snapshot_id,omitempty"`
+	TaskID     *string      `json:"task_id,omitempty"`
+	Version    *int64       `json:"version,omitempty"`
 	// InputsDecision (inputs_identified) is analyse or skip; on skip
 	// BasisRunID is the run whose report still stands and the worker ends
 	// the attempt with OutcomeSkipped.

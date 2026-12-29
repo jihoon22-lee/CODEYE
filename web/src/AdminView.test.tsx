@@ -4,6 +4,8 @@ import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { backend, flush, renderApp } from './harness';
 import { githubCredentialsKo, githubPermissionsKo } from './locales/github-credentials-ko';
 import { ko as t } from './locales/ko';
+import { agentsKo } from './locales/agents-ko';
+import exampleQueue from '../../examples/agent-queue.json';
 import { SESSION, apiError, inView, json, rateLimited, type Call } from './test-utils';
 
 beforeEach(() => vi.useFakeTimers());
@@ -496,6 +498,31 @@ describe('GitHub permission check', () => {
 });
 
 describe('shared service', () => {
+  it('shows node reservations and saves only the edited agent limits', async () => {
+    const { calls } = await openAdmin({
+      'GET /api/v1/admin/settings': () => json(200, { ...SETTINGS, agent_queue: exampleQueue }),
+      'PUT /api/v1/admin/settings': c => json(200, { ...SETTINGS, agent_queue: { ...exampleQueue, ...(c.body as object) } }),
+    });
+    adminTab(a.tabs.service);
+    await flush();
+    const section = screen.getByRole('region', { name: agentsKo.queue });
+    expect(section.textContent).toContain(agentsKo.seats(4, 2));
+    expect(section.textContent).toContain(agentsKo.waits.model_capacity);
+    expect(section.textContent).toContain(exampleQueue.nodes[0]!.name);
+    const field = within(section).getByRole('spinbutton', { name: agentsKo.limit }) as HTMLInputElement;
+    const save = within(section).getByRole('button', { name: agentsKo.save }) as HTMLButtonElement;
+    fireEvent.change(field, { target: { value: '10001' } });
+    expect(save.disabled).toBe(true);
+    fireEvent.change(field, { target: { value: '1' } });
+    fireEvent.click(screen.getByText(agentsKo.refresh));
+    await flush();
+    expect(field.value).toBe('1');
+    fireEvent.click(save);
+    await flush();
+    expect(calls.filter(c => c.method === 'PUT').map(c => c.body)).toEqual([{ max_active_agents: 1 }]);
+    expect(section.textContent).toContain(agentsKo.draining);
+  });
+
   it('shows the address to share and changes the two switches', async () => {
     const { calls } = await openAdmin({ 'PUT /api/v1/admin/settings': c => json(200, { ...SETTINGS, ...(c.body as object) }) });
     // The addresses belong to the service tab; the users tab opens first and does not show them.

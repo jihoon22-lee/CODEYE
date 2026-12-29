@@ -222,7 +222,8 @@ func reconcilePool(ctx context.Context, tx pgx.Tx, poolID string) (PoolReconcile
 	if err != nil {
 		return out, err
 	}
-	budget := min(global-active.global, int64(pol.MaxWorkers)-active.pool)
+	budget := int64(pol.MaxWorkers) - active.pool
+	legacyLeft := global - active.global
 	freeLeft := map[*scaleNode]int{}
 	var filter candidateFilter
 	for _, n := range nodes {
@@ -232,6 +233,7 @@ func reconcilePool(ctx context.Context, tx pgx.Tx, poolID string) (PoolReconcile
 		filter.add(n.view)
 	}
 	filter.limits(ctx, active, projectLimit)
+	filter.legacyFull = legacyLeft <= 0
 	matched, unplaced := 0, 0
 	if !filter.empty() && budget > 0 {
 		// Demand is a projection for this decision only. The eventual claim
@@ -271,7 +273,7 @@ func reconcilePool(ctx context.Context, tx pgx.Tx, poolID string) (PoolReconcile
 					continue
 				}
 				used := active.projects[c.projectID]
-				if used >= projectLimit {
+				if c.revision == nil && (used >= projectLimit || legacyLeft <= 0) {
 					continue
 				}
 				who := requester{c.projectID, c.actorID}
@@ -308,7 +310,10 @@ func reconcilePool(ctx context.Context, tx pgx.Tx, poolID string) (PoolReconcile
 					unplaced++
 					continue
 				}
-				active.projects[c.projectID] = used + 1
+				if c.revision == nil {
+					active.projects[c.projectID] = used + 1
+					legacyLeft--
+				}
 				matched++
 			}
 			if last == nil {

@@ -123,6 +123,9 @@ func (ag *Agent) capabilities() []string {
 		}
 		if nodeproto.ValidCapability(h.Capability) && strings.HasPrefix(h.Capability, "analysis:") {
 			set[h.Capability] = true
+			if h.Revision != nil {
+				set[nodeproto.AgentCapability(*h.Revision)] = true
+			}
 		}
 	}
 	for _, w := range ag.workers {
@@ -132,6 +135,9 @@ func (ag *Agent) capabilities() []string {
 		for _, h := range w.handlers {
 			if nodeproto.ValidCapability(h.Capability) && strings.HasPrefix(h.Capability, "analysis:") {
 				set[h.Capability] = true
+				if h.Revision != nil {
+					set[nodeproto.AgentCapability(*h.Revision)] = true
+				}
 			}
 		}
 	}

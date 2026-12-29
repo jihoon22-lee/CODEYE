@@ -88,9 +88,10 @@ func waitingReason(ctx context.Context, tx pgx.Tx, runID string) (*string, error
 		(SELECT count(*) FROM capacity_reservations c JOIN nodes n ON n.id=c.node_id
 			WHERE c.released_at IS NULL AND n.pool_id=pools.id),
 		l.global_max_running,l.project_max_running,l.artifact_quota_bytes,
-		(SELECT count(*) FROM capacity_reservations WHERE released_at IS NULL),
 		(SELECT count(*) FROM capacity_reservations c JOIN attempts a ON a.id=c.attempt_id
-			JOIN runs ar ON ar.id=a.run_id WHERE c.released_at IS NULL AND ar.project_id=$1)
+			JOIN runs ar ON ar.id=a.run_id WHERE c.released_at IS NULL AND ar.analysis_revision IS NULL),
+		(SELECT count(*) FROM capacity_reservations c JOIN attempts a ON a.id=c.attempt_id
+			JOIN runs ar ON ar.id=a.run_id WHERE c.released_at IS NULL AND ar.analysis_revision IS NULL AND ar.project_id=$1)
 		FROM scheduler_limits l CROSS JOIN (SELECT DISTINCT unnest($2::uuid[]) AS id) pools
 		LEFT JOIN LATERAL (SELECT max_workers FROM pool_policies WHERE pool_id=pools.id ORDER BY revision DESC LIMIT 1) pol ON true
 		WHERE l.singleton`, c.projectID, ids, DefaultPoolPolicy.MaxWorkers)
@@ -113,7 +114,7 @@ func waitingReason(ctx context.Context, tx pgx.Tx, runID string) (*string, error
 	if len(budgets) == 0 {
 		return nil, pgx.ErrNoRows
 	}
-	if projectActive >= projectLimit {
+	if c.revision == nil && projectActive >= projectLimit {
 		return reason(nodeproto.WaitingProjectLimit)
 	}
 	// Pool budget: a capable node has room only if its pool is below
@@ -133,7 +134,7 @@ func waitingReason(ctx context.Context, tx pgx.Tx, runID string) (*string, error
 	if paused {
 		return reason(nodeproto.WaitingPoolPaused)
 	}
-	if active >= limit {
+	if c.revision == nil && active >= limit {
 		return reason(nodeproto.WaitingCapacityFull)
 	}
 	reached, err := artifactQuotaReached(ctx, tx, artifactQuota)

@@ -199,12 +199,18 @@ func nodeRevoke(ctx context.Context, args []string, out, stderr io.Writer) int {
 }
 
 func schedulerSet(ctx context.Context, args []string, out, stderr io.Writer) int {
-	var global, project *int
+	var global, project, agents, requests *int
+	var review *bool
+	var on bool
+	var a, m int
 	var artifactQuota *int64
 	g, p := -1, -1
 	var aq int64 = -1
 	fs, ok := parseSet("scheduler set", args, stderr, func(fs *flag.FlagSet) {
 		fs.IntVar(&g, "global-max-running", -1, "")
+		fs.IntVar(&a, "max-active-agents", 0, "")
+		fs.IntVar(&m, "max-model-requests", 0, "")
+		fs.BoolVar(&on, "review-workflow", false, "")
 		fs.IntVar(&p, "project-max-running", -1, "")
 		fs.Int64Var(&aq, "artifact-quota-bytes", -1, "")
 	})
@@ -212,25 +218,31 @@ func schedulerSet(ctx context.Context, args []string, out, stderr io.Writer) int
 		switch f.Name {
 		case "global-max-running":
 			global = &g
+		case "max-active-agents":
+			agents = &a
+		case "max-model-requests":
+			requests = &m
+		case "review-workflow":
+			review = &on
 		case "project-max-running":
 			project = &p
 		case "artifact-quota-bytes":
 			artifactQuota = &aq
 		}
 	})
-	if !ok || (global == nil && project == nil && artifactQuota == nil) || (global != nil && (g < 0 || g > 10000)) || (project != nil && (p < 1 || p > 10000)) || (artifactQuota != nil && aq < 0) {
-		fmt.Fprintln(stderr, "--global-max-running N (0..10000), --project-max-running N (1..10000) and/or --artifact-quota-bytes N (0 removes the limit) is required")
+	if !ok || (global == nil && project == nil && agents == nil && requests == nil && review == nil && artifactQuota == nil) || a < 0 || a > 10000 || m < 0 || m > 10000 || (global != nil && (g < 0 || g > 10000)) || (project != nil && (p < 1 || p > 10000)) || (artifactQuota != nil && aq < 0) {
+		fmt.Fprintln(stderr, "--max-active-agents N (0..10000), --max-model-requests N (0 inherits), --review-workflow=true|false, --global-max-running N (0..10000), --project-max-running N (1..10000) and/or --artifact-quota-bytes N (0 removes the limit) is required")
 		return 2
 	}
 	return withStore(ctx, stderr, func(ctx context.Context, s *postgres.Store) int {
-		if global != nil || project != nil {
-			l, err := s.SetSchedulerLimits(ctx, global, project)
+		if global != nil || project != nil || agents != nil || requests != nil || review != nil {
+			l, err := s.ConfigureScheduler(ctx, global, project, agents, requests, review)
 			if err != nil {
 				fmt.Fprintln(stderr, "cannot set scheduler limit:", err)
 				return 1
 			}
 			fmt.Fprintln(out, "scheduler limit updated")
-			printJSON(out, map[string]any{"global_max_running": l.GlobalMaxRunning, "project_max_running": l.ProjectMaxRunning, "revision": l.Revision})
+			printJSON(out, map[string]any{"global_max_running": l.GlobalMaxRunning, "project_max_running": l.ProjectMaxRunning, "max_active_agents": l.MaxActiveAgents, "max_model_requests": l.MaxModelRequests, "review_workflow": l.ReviewWorkflow, "revision": l.Revision})
 		}
 		if artifactQuota != nil {
 			if err := s.SetArtifactQuota(ctx, *artifactQuota); err != nil {

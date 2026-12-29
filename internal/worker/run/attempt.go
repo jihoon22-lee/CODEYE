@@ -328,6 +328,13 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 			w.registry = registry
 		}
 	}
+	if job.Revision != nil {
+		h, ok := w.registry.Lookup(nodeproto.AnalysisCapability(job.Profile))
+		rev := revisionOf(h)
+		if !ok || rev == nil || *rev != *job.Revision {
+			return nodeproto.OutcomeFailed, nodeproto.ReasonHandlerError, nil
+		}
+	}
 	if w.cfg.PrepareAttempt != nil {
 		job.Source.ProtectedDirs = append(job.Source.ProtectedDirs, w.cfg.PrepareAttempt(a.scratch)...)
 	}
@@ -374,7 +381,7 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 	if len(job.Scope) > 0 {
 		_ = json.Unmarshal(job.Scope, &scope)
 	}
-	ajob := analysis.Job{AllowModelReview: job.AllowModelReview, AllowRepositoryCode: job.AllowRepositoryCode, ModelReviewWithheld: job.ModelReviewWithheld, RepositoryCodeWithheld: job.RepositoryCodeWithheld, RepositoryCodeFromFork: job.RepositoryCodeFromFork, AllowDependencyFetch: job.AllowDependencyFetch, RawConfidence: job.ToolSettings, GoModuleFacts: a.goModuleFacts, RunID: job.Attempt.RunID, AttemptID: id, Epoch: job.Attempt.Epoch, Profile: job.Profile, Scope: scope, Snapshot: a.snapshot, Scratch: a.scratch, PullRequest: job.PullRequest}
+	ajob := analysis.Job{Revision: job.Revision, AllowModelReview: job.AllowModelReview, AllowRepositoryCode: job.AllowRepositoryCode, ModelReviewWithheld: job.ModelReviewWithheld, RepositoryCodeWithheld: job.RepositoryCodeWithheld, RepositoryCodeFromFork: job.RepositoryCodeFromFork, AllowDependencyFetch: job.AllowDependencyFetch, RawConfidence: job.ToolSettings, GoModuleFacts: a.goModuleFacts, RunID: job.Attempt.RunID, AttemptID: id, Epoch: job.Attempt.Epoch, Profile: job.Profile, Scope: scope, Snapshot: a.snapshot, Scratch: a.scratch, PullRequest: job.PullRequest}
 	ajob.ProjectName, ajob.Checklist = projectName(job.Source), resp.Checklist
 	if job.ToolSettings {
 		rec := toolsettings.Make(a.snapshot, job.ToolOptions)
@@ -636,6 +643,9 @@ func (w *worker) runTaskRestoring(ctx context.Context, a *attempt, h analysis.Ha
 	}
 	t.started = true
 	runner := &journalRunner{w: w, a: a, task: t.spec.Key, taskID: t.taskID}
+	if a.job.Revision != nil {
+		job.TakeWork = w.takeWork(a, t.taskID)
+	}
 	if a.job.StageProgress {
 		job.Conversation = func(number, total int) {
 			// Only the display reads it: the stage goes on without.

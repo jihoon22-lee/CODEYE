@@ -171,6 +171,11 @@ for (const width of [390, 1440]) {
     test('the service tab names its saved notice apart from the copy button of the address', async ({ page }) => {
       await open(page, '#/admin/service');
       await expect(page.locator('#service-address-value')).toContainText('codeye.example.com');
+      const queue = page.getByRole('region', { name: '에이전트 대기열' });
+      await expect(queue).toContainText('전체 4자리 중 2자리 사용');
+      await expect(queue).toContainText('모델 연결 대기');
+      await expect(queue).toContainText('분석 노드');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
       // The copy button carries an empty live region of its own: an unfiltered status locator would
       // match it (and pass on it) before the switch is saved.
       await expect(page.getByRole('status')).toHaveCount(1);

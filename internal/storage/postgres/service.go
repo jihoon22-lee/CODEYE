@@ -195,6 +195,8 @@ const (
 
 // ServiceSettingsPatch changes the given switches (nil keeps a value).
 type ServiceSettingsPatch struct {
+	MaxActiveAgents, MaxModelRequests     *int
+	ReviewWorkflow                        *bool
 	OthersModelReview, OthersBuildScripts *bool
 	ScheduleSkipUnchanged                 *bool
 	ScheduleSkipMaxAgeHours               *int
@@ -233,6 +235,16 @@ func (s *Store) SetServiceSettings(ctx context.Context, by Principal, p ServiceS
 		}
 		next := cur
 		detail := map[string]any{}
+		if p.MaxActiveAgents != nil || p.MaxModelRequests != nil || p.ReviewWorkflow != nil {
+			for _, n := range []*int{p.MaxActiveAgents, p.MaxModelRequests} {
+				if n != nil && (*n < 0 || *n > 10000) {
+					return cur, domain.ErrInvalid
+				}
+			}
+			if _, err = changeScheduler(ctx, tx, nil, nil, p.MaxActiveAgents, p.MaxModelRequests, p.ReviewWorkflow, detail); err != nil {
+				return cur, err
+			}
+		}
 		if p.OthersModelReview != nil && *p.OthersModelReview != cur.OthersModelReview {
 			next.OthersModelReview = *p.OthersModelReview
 			detail["others_model_review"] = next.OthersModelReview

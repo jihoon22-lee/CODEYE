@@ -18,7 +18,7 @@ type reservationCounts struct {
 
 func countReservations(ctx context.Context, tx pgx.Tx, poolID string) (reservationCounts, error) {
 	c := reservationCounts{projects: make(map[string]int64)}
-	rows, err := tx.Query(ctx, `SELECT r.project_id::text,count(*),count(*) FILTER(WHERE n.pool_id=$1)
+	rows, err := tx.Query(ctx, `SELECT r.project_id::text,count(*) FILTER (WHERE r.analysis_revision IS NULL),count(*) FILTER(WHERE n.pool_id=$1)
 		FROM capacity_reservations c JOIN nodes n ON n.id=c.node_id
 		JOIN attempts a ON a.id=c.attempt_id JOIN runs r ON r.id=a.run_id
 		WHERE c.released_at IS NULL GROUP BY r.project_id`, poolID)
@@ -43,11 +43,12 @@ func countReservations(ctx context.Context, tx pgx.Tx, poolID string) (reservati
 // The database can rule out a project revision once, before joining its
 // queued runs. A pinned run needs the matching grant on the holder itself.
 type candidateFilter struct {
-	sources      map[string][]string
-	controllers  []string
-	personal     bool
-	full         []string
-	offlineHosts []string // nil allows all; empty permits no fresh Git fetch
+	legacyFull, hasPeer bool
+	sources             map[string][]string
+	controllers         []string
+	personal            bool
+	full                []string
+	offlineHosts        []string // nil allows all; empty permits no fresh Git fetch
 }
 
 func (f candidateFilter) empty() bool {
@@ -57,6 +58,12 @@ func (f candidateFilter) empty() bool {
 func (f *candidateFilter) add(n nodeView) {
 	if !n.caps[nodeproto.AnalysisCapability(domain.ProfileStages)] {
 		return
+	}
+	for capability, ok := range n.caps {
+		if ok && strings.HasPrefix(capability, "analysis:peer-") {
+			f.hasPeer = true
+			break
+		}
 	}
 	if n.caps[nodeproto.ControllerSourcesCapability] {
 		f.controllers = append(f.controllers, n.id)
@@ -104,7 +111,8 @@ const candidateSourceSQL = `
 		END AS capability) grant_key
 	`
 
-const candidateFilterSQL = `AND r.project_id<>ALL($5::uuid[])
+const candidateFilterSQL = `AND ((r.analysis_revision IS NULL AND NOT $11 AND r.project_id<>ALL($5::uuid[]))
+	OR (r.analysis_revision IS NOT NULL AND $12))
 	AND COALESCE(r.request->>'profile',$7::text)=$7
 	AND (grant_key.capability IS NULL OR cardinality($6::uuid[])>0 OR $8::jsonb ? grant_key.capability)
 	AND CASE
