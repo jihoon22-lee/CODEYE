@@ -3,6 +3,7 @@ package stagedoc
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -16,10 +17,21 @@ type Trial struct {
 	Control         string    `json:"control"`
 	ControlExpected string    `json:"control_expected"`
 	PlannedAt       time.Time `json:"planned_at"`
+	CommandsAtPlan  int       `json:"commands_at_plan,omitempty"`
 	Experiment      string    `json:"experiment,omitempty"`
 	Actual          string    `json:"actual,omitempty"`
 	Normal          string    `json:"normal,omitempty"`
 	ControlActual   string    `json:"control_actual,omitempty"`
+}
+
+// AfterPlan checks both clocks. A coarse wall clock can give a command
+// and a subsequent plan the same timestamp. The attempt allocates IDs
+// in insertion order before the command starts.
+func (t Trial) AfterPlan(id string, start time.Time) bool {
+	digits, ok := strings.CutPrefix(id, "C")
+	n, err := strconv.Atoi(digits)
+	return ok && err == nil && strconv.Itoa(n) == digits && t.CommandsAtPlan >= 0 &&
+		n > t.CommandsAtPlan && !start.Before(t.PlannedAt)
 }
 
 func (t Trial) Observed() bool {
@@ -51,7 +63,7 @@ func (d Document) checkTrials() error {
 		}
 		seen := map[string]bool{}
 		for _, t := range c.Trials {
-			if seen[t.ProblemID] || t.ProblemID == "" || t.PlannedAt.IsZero() || t.PlannedAt.Before(c.StartedAt) || t.PlannedAt.After(c.EndedAt) ||
+			if seen[t.ProblemID] || t.ProblemID == "" || t.CommandsAtPlan < 0 || t.PlannedAt.IsZero() || t.PlannedAt.Before(c.StartedAt) || t.PlannedAt.After(c.EndedAt) ||
 				!TrialText(t.Condition) || !TrialText(t.Expected) || !TrialText(t.Control) || !TrialText(t.ControlExpected) || t.Condition == t.Control {
 				return errors.New("invalid planned trial")
 			}
@@ -64,7 +76,7 @@ func (d Document) checkTrials() error {
 			}
 			for _, id := range []string{t.Normal, t.Experiment} {
 				cmd, ok := commands[id]
-				if !ok || cmd.Conversation != c.Number || cmd.StartedAt.Before(t.PlannedAt) || cmd.EndedAt == nil || cmd.EndedAt.Before(cmd.StartedAt) || cmd.EndedAt.After(c.EndedAt) ||
+				if !ok || cmd.Conversation != c.Number || !t.AfterPlan(cmd.ID, cmd.StartedAt) || cmd.EndedAt == nil || cmd.EndedAt.Before(cmd.StartedAt) || cmd.EndedAt.After(c.EndedAt) ||
 					cmd.State != "exited" || cmd.ExitCode == nil || *cmd.ExitCode != 0 || cmd.Output == nil || cmd.Output.Cut || cmd.Output.NotSaved != "" || cmd.Output.SavedBytes <= 0 {
 					return errors.New("trial has no completed observation in its conversation")
 				}
