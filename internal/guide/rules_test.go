@@ -262,8 +262,14 @@ func TestDiscardedConversationLeavesNoRecord(t *testing.T) {
 	if _, faults, err := h.Record("items", raw(t, items[2])); err != nil || faults != nil {
 		t.Fatal(faults, err)
 	}
+	if len(b.Submitted("items")) != 2 || len(b.Submitted("removed")) != 1 {
+		t.Fatal("missing accepted entries")
+	}
 	if err := h.Discard(); err != nil {
 		t.Fatal(err)
+	}
+	if len(b.Submitted("items")) != 0 || len(b.Submitted("removed")) != 0 {
+		t.Fatal("preset or discarded entry credited to the reader")
 	}
 	want := map[string][]Entry{"items": items[:2], "removed": {}}
 	if got := b.Lists(); !reflect.DeepEqual(got, want) || !reflect.DeepEqual(saved, want) || h.Count() != 0 {

@@ -254,12 +254,29 @@ func (a *attempt) joinReaders(st *guide.Stage, f facts, results []submission, li
 	}
 	if len(incomplete) > 0 && out.Status != guide.StatusNotDone {
 		out.Status, out.Why = guide.StatusPartial, guide.WhyIncomplete
-		if out.Reason != "" && !slices.Contains(incomplete, out.Reason) {
-			incomplete = append([]string{out.Reason}, incomplete...)
-		}
-		out.Reason = strings.Join(incomplete, ". ")
+		out.Reason = coverageReason(out.Reason, incomplete)
 	}
 	return out
+}
+
+// Settle may already have joined several readers' reasons. Keep the
+// platform's explanation and each reader's additional detail once.
+func coverageReason(combined string, readers []string) string {
+	const sep = " / "
+	contains := func(group, reason string) bool {
+		return strings.Contains(sep+group+sep, sep+reason+sep)
+	}
+	var parts []string
+	for _, reason := range append([]string{combined}, readers...) {
+		reason = strings.TrimSpace(reason)
+		if reason == "" || slices.ContainsFunc(parts, func(p string) bool { return contains(p, reason) }) {
+			continue
+		}
+		// Do not split a reader's own text (e.g. a quantity like 10 / 10).
+		parts = slices.DeleteFunc(parts, func(p string) bool { return contains(reason, p) })
+		parts = append(parts, reason)
+	}
+	return short(strings.Join(parts, sep), 1200)
 }
 
 // Distinct records must not replace one another when independent authors

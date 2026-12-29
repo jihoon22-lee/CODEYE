@@ -166,6 +166,7 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 		pen.direct = true
 	}
 	if judges {
+		pen.referee = t.role == "referee"
 		pen.subjects = map[string]guide.Entry{}
 		pen.causes = map[string]stagedoc.Cause{}
 		pen.observations = t.observations
