@@ -612,7 +612,11 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			}
 		}
 		assigned := a.checklistContext(st, share)
-		t := talk{targets: targets, observations: observations, role: a.role, citations: a.citations, review: review, number: len(out.talks) + 1, stage: assigned, share: share, book: book, source: a.view, mask: a.mask, commands: commands,
+		var terms map[string]usageDocument
+		if a.role == "usage" {
+			terms = usageDocuments(before, share)
+		}
+		t := talk{terms: terms, targets: targets, observations: observations, role: a.role, citations: a.citations, review: review, number: len(out.talks) + 1, stage: assigned, share: share, book: book, source: a.view, mask: a.mask, commands: commands,
 			packages: st.ID == string(domain.StageBuild), database: st.ID == string(domain.StageApp), evidence: a.evidence, spaces: a.evidence.spaces, model: a.h.cfg.Model,
 			scratch: a.job.Scratch, protect: []string{a.job.Snapshot.SnapshotDir},
 			limit: within, deadline: deadline, hold: a.limits.Hold, once: a.failures > 0 && !a.answered || rest != nil, pictures: pictures, taskID: a.currentTask, epoch: a.job.Epoch,
@@ -624,7 +628,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			prompt: func(tools []string, minutes int) (string, error) {
 				in := promptInput{peer: a.job.Revision != nil, review: review, pack: a.guide, stage: assigned, before: before, facts: a.earlier.known(st, share, a.earlier.missed(st.ID, share, book.Lists(), data)), share: a.reviewQuestions(st, share), tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
 				if a.role == "usage" {
-					return usagePrompt(in, observations)
+					return usagePrompt(in, observations, terms)
 				}
 				if (i > 0 || rest != nil) && st.Per != guide.PerProblem && !(a.initial != nil && st.ID == "test") {
 					// Problems are argued again independently of each other.

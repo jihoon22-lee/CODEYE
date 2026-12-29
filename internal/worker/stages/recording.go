@@ -63,6 +63,7 @@ type pen struct {
 	recordMu     sync.Mutex
 	direct       bool
 	usage        *documentReader
+	terms        map[string]usageDocument
 	read         *reviewEvidence
 	citations    *documentReader
 	review       *reviewEvidence
@@ -135,14 +136,24 @@ func (p *pen) Definitions() []stagetools.Definition {
 		record["needs_trial"] = map[string]any{"type": "boolean", "description": "Execution is needed to settle this condition, for example a restart, competing updates or an observed user action."}
 	}
 	if p.usage != nil {
-		record["use"] = schema([]string{"basis", "condition", "location", "quote", "rule_location", "rule_quote"}, map[string]any{
+		fields := map[string]any{
 			"basis":         map[string]any{"type": "string", "enum": []string{"caller", "contract", "example", "entry"}},
 			"condition":     map[string]any{"type": "string", "enum": []string{"ordinary", "exception"}},
 			"location":      text("One location from entry.locations showing that the application or its callers support this input and order."),
 			"quote":         text("Exact contiguous source showing how this input can arise. A helper signature does not establish that."),
 			"rule_location": text("Location from entry.locations for the behavior the product should guarantee in this case."),
 			"rule_quote":    text("A distinct excerpt read there showing the expected behavior. Use a documented rule, existing test, caller or necessary invariant, never the expectation of the generated trial."),
-		})
+		}
+		for _, term := range p.terms {
+			if term.kind != "setup" {
+				continue
+			}
+			fields["setup"] = map[string]any{"type": "string", "enum": []string{"stated", "prepared"}, "description": "For a setup promise only. Use stated for an expressly supported starting environment, prepared only if it fails even after preparation."}
+			fields["scope_location"] = text("For stated, a location in the original document that explicitly specifies the starting environment.")
+			fields["scope_quote"] = text("For stated, the exact text supporting that environment. A command alone does not establish a prerequisite.")
+			break
+		}
+		record["use"] = schema([]string{"basis", "condition", "location", "quote", "rule_location", "rule_quote"}, fields)
 	} else if p.subjects != nil {
 		record["common_cause"] = schema([]string{"location", "cause", "trigger", "effect"}, map[string]any{
 			"location": text("One source line in both the original claim and the verdict, in file:line form."),
@@ -268,6 +279,9 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 		if in.List != listVerdicts || json.Unmarshal(in.Entry, &v) != nil || p.subjects[v.Str("problem_id")] == nil ||
 			in.Cause != nil || in.NeedsTrial || in.TrialStage != "" || !useDecision(v) {
 			return refusedText(refuseEntry, "배정된 사용 경로만 confirmed_by_code 또는 unconfirmed로 대조한다. 심각도, 명령, 추가 시험이나 제외 여부를 정하지 않는다.")
+		}
+		if doc, ok := p.terms[v.Str("problem_id")]; ok && v.Str("verdict") == guide.VerdictByCode && !p.usage.supportsDocument(v, in.Use, doc) {
+			return refusedText(refuseEntry, "문서 차이는 document.location 안의 약속을 rule_location과 rule_quote로 인용한다. setup이면 명시된 시작 조건(stated)과 준비 후에도 발생하는 문제(prepared)를 구분한다. 필요한 도구가 없을 때만 실패하고 그 환경을 보장하지 않았다면 unconfirmed로 남긴다.")
 		}
 		if v.Str("verdict") == guide.VerdictByCode && !p.usage.supportsUse(v, in.Use) {
 			return refusedText(refuseEntry, "entry 옆의 use에 basis, condition과 두 근거를 적는다. location과 quote에는 그 입력이 가능하다는 원문, rule_location과 rule_quote에는 지켜야 하는 동작을 뒷받침하는 별도 원문을 넣는다. 두 위치를 직접 읽고 entry.locations에도 쓴다. 하나라도 부족하면 unconfirmed로 남긴다.")

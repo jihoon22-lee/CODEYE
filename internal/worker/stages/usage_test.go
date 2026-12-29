@@ -119,6 +119,106 @@ func TestUsePathRequiresIndependentEvidenceAndAcceptedReceipt(t *testing.T) {
 	}
 }
 
+// The same build command can be an example for a configured checkout,
+// or an explicit guarantee for a fresh environment.
+func TestDocumentedStartAndPromisedResultAreSeparate(t *testing.T) {
+	const rule = "검사 명령을 실행하면 사용량을 표시합니다."
+	const environment = "추가 설치 없이 기본 환경에서 이 명령이 동작합니다."
+	const source = "from report import counter"
+	const reason = "검사 모듈을 불러올 수 없어 실행되지 않는다."
+	for _, mode := range []string{"stated", "prepared", "missing", "feature", "unknown"} {
+		t.Run(mode, func(t *testing.T) {
+			r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+				text := c.texts[0]
+				if strings.Contains(text, "첫 검토자의 해석") || strings.Contains(text, "선행 제목") || !strings.Contains(text, `"document"`) || !strings.Contains(text, "연결된 문서의 약속과 전제") {
+					t.Fatal("the document review revealed a conclusion or lacked an independent reading assignment")
+				}
+				c.use("read_file", object{"path": "app/main.py", "start_line": 1, "end_line": 4})
+				c.use("read_file", object{"path": "README.md", "start_line": 1, "end_line": 5})
+				e := object{"problem_id": "case-0", "verdict": "confirmed_by_code", "occurs": "usual", "reason": reason, "broken_promise": rule, "user_harm": "사용량을 조회하지 못한다.",
+					"locations": []string{"README.md:1", "README.md:2", "README.md:3", "app/main.py:1", "app/main.py:2"}}
+				proof := func(fields object) object {
+					use := object{"condition": "ordinary", "basis": "contract", "location": "app/main.py:1", "quote": source,
+						"rule_location": "README.md:2", "rule_quote": rule}
+					maps.Copy(use, fields)
+					return object{"list": "verdicts", "entry": e, "use": use}
+				}
+				for _, wrong := range []object{
+					{"setup": "prepared", "rule_location": "app/main.py:2"},
+					{"setup": "prepared", "rule_location": "README.md:3"},
+					{"setup": "prepared", "rule_location": "README.md:1-3"},
+				} {
+					if _, blocked := c.try("record", proof(wrong)); !blocked {
+						t.Fatalf("accepted unlinked rule %v", wrong)
+					}
+				}
+				if mode == "feature" {
+					c.use("record", proof(nil))
+					return c.finish("done", "", "")
+				}
+				for _, wrong := range []object{
+					{}, {"setup": "stated"}, {"setup": "stated", "scope_location": "app/main.py:2", "scope_quote": rule},
+					{"setup": "stated", "scope_location": "README.md:1", "scope_quote": "준비 없이 사용합니다."},
+					{"setup": "stated", "scope_location": "README.md:4", "scope_quote": environment},
+					{"setup": "prepared", "location": "README.md:1", "quote": environment},
+				} {
+					if _, blocked := c.try("record", proof(wrong)); !blocked {
+						t.Fatalf("accepted unsupported prerequisites %v", wrong)
+					}
+				}
+				switch mode {
+				case "stated":
+					c.use("record", proof(object{"setup": "stated", "scope_location": "README.md:1", "scope_quote": environment}))
+				case "prepared":
+					e["locations"] = []string{"app/main.py:3", "README.md:2"}
+					c.use("record", proof(object{"setup": "prepared", "location": "app/main.py:3", "quote": "raise ValueError('usage is not implemented')"}))
+				default:
+					if mode == "unknown" {
+						if _, blocked := c.try("record", proof(object{"setup": "prepared"})); !blocked {
+							t.Fatal("accepted a missing promise")
+						}
+					}
+					c.record("verdicts", object{"problem_id": "case-0", "verdict": "unconfirmed", "occurs": "usual", "reason": "시작 조건을 확인하지 못했다."})
+				}
+				return c.finish("done", "", "")
+			})
+			files := maps.Clone(testProject)
+			files["README.md"] = strings.Join([]string{environment, rule, rule, environment, "설명"}, "\n") + "\n"
+			files["app/main.py"] = source + "\n# " + rule + "\nraise ValueError('usage is not implemented')\nrun()\n"
+			r.project(files)
+			r.peer()
+			a := initialCases(r)
+			usageEntry(a)
+			q := a.before.List("code_review.problems")[0]
+			q["result_item"], q["title"], q["promise_id"] = "doc_gap", "선행 제목", "usage"
+			a.before.Stages["code_review"].Lists["problems"] = []guide.Entry{q}
+			kind := "setup"
+			if mode == "feature" {
+				kind = "feature"
+			}
+			if mode != "unknown" {
+				a.before.Stages["documents"] = &guide.StageResult{Status: "done", Lists: map[string][]guide.Entry{"promises": {{"id": "usage", "kind": kind, "location": "README.md:2", "text": "첫 검토자의 해석"}}}}
+			}
+			a.prepare()
+			a.currentTask = "stage.recheck"
+			a.takeWork = r.job.TakeWork
+			initial := guide.Entry{"problem_id": "case-0", "verdict": "confirmed_by_code", "reason": "첫 판단", "occurs": "usual", "broken_promise": rule, "locations": []any{"app/main.py:1"}}
+			out := outcome{lists: map[string][]guide.Entry{listVerdicts: {initial}}, status: domain.TaskSucceeded}
+			out.Status = guide.StatusDone
+			a.checkUse(t.Context(), a.guide.Stage("recheck"), nil, &out)
+			want := guide.VerdictByCode
+			if mode == "missing" || mode == "unknown" {
+				want = guide.VerdictUnconfirmed
+			}
+			got := out.lists[listVerdicts][0]
+			if len(out.talks) != 1 || out.talks[0].Finish == nil || out.talks[0].Finish.Status != "done" || got.Str("verdict") != want ||
+				!strings.Contains(got.Str("reason"), "독립 검토") || out.Status != guide.StatusDone {
+				t.Fatalf("%s: got %v (%s)", mode, got, out.Status)
+			}
+		})
+	}
+}
+
 func TestUsageSeparatesTrialObservationFromExpectedBehavior(t *testing.T) {
 	r := newRig(t, testBase(), Limits{}, analyse)
 	r.peer()
@@ -133,7 +233,7 @@ func TestUsageSeparatesTrialObservationFromExpectedBehavior(t *testing.T) {
 	in := promptInput{pack: a.guide, stage: st, before: a.before, share: guide.Share{st.Each[0]: {item}}, mask: func(s string) string { return s }}
 	trial := stagedoc.Trial{ProblemID: "case-0", Condition: "구매 생성 제약", Control: "정상 구매 조건",
 		Expected: "임의로 상정한 예외", ControlExpected: "가정한 대조값", Actual: "직접 호출 관측값", ControlActual: "기준 호출 관측값"}
-	text, err := usagePrompt(in, []stagedoc.Trial{trial})
+	text, err := usagePrompt(in, []stagedoc.Trial{trial}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +242,7 @@ func TestUsageSeparatesTrialObservationFromExpectedBehavior(t *testing.T) {
 			t.Errorf("missing measured condition %q", value)
 		}
 	}
-	for _, value := range []string{trial.Expected, trial.ControlExpected, item.Str("impact"), "## 문제를 적는 법", "재고가 늘어난다"} {
+	for _, value := range []string{trial.Expected, trial.ControlExpected, item.Str("impact"), "## 문제를 적는 법", "재고가 늘어난다", "연결된 문서의 약속과 전제"} {
 		if strings.Contains(text, value) {
 			t.Errorf("assumption supplied to the reviewer %q", value)
 		}
