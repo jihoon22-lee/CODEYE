@@ -547,8 +547,16 @@ func (p *pen) leftOpen(status string, gaps []guide.Gap, unseen []string, notRun,
 	if len(skipped) > 0 {
 		lines = append(lines, "- not_tried로 적은 것:")
 		lines = append(lines, atMost(skipped, maxNamed)...)
-		lines = append(lines, "  이 컴퓨터에 없는 운영체제, 장치, 브라우저, 권한이나 바깥 계정 때문이 아니면 지금 해 본다. 자료, 로컬 서버, 저장소, 가짜 명령이 없는 것은 이유가 아니다. 만들어서 해 본다. "+
-			"해 본 뒤 같은 "+strings.Join(p.stage.Records[p.stage.Skips[0]], ", ")+"로 다시 기록하면 바뀐다.")
+		key := strings.Join(p.stage.Records[p.stage.Skips[0]], ", ")
+		stage := domain.Stage(p.stage.ID)
+		if p.stage.Commands == guide.CommandsNone && (stage == domain.StageConformance || stage == domain.StageCodeReview) {
+			// A read-only reviewer cannot substitute a test double for the missing implementation.
+			lines = append(lines, "  실제 호출 경로와 최종 결과를 원문, 구현, 기존 시험 기록에서 다시 찾는다. 근거가 있으면 같은 "+key+
+				"로 다시 기록한다. 근거가 없으면 확인한 범위와 필요한 자료를 남기고 not_tried를 유지한다. 중간 값만으로 최종 동작을 추정하지 않는다.")
+		} else {
+			lines = append(lines, "  이 컴퓨터에 없는 운영체제, 장치, 브라우저, 권한이나 바깥 계정 때문이 아니면 지금 해 본다. 자료, 로컬 서버, 저장소, 가짜 명령이 없는 것은 이유가 아니다. 만들어서 해 본다. "+
+				"해 본 뒤 같은 "+key+"로 다시 기록하면 바뀐다.")
+		}
 	}
 	if len(unseen) > 0 {
 		lines = append(lines, "- 저장한 화면이 없는 화면 항목: "+strings.Join(atMost(unseen, maxNamed), ", ")+". 브라우저로 화면을 저장하고, 그 항목의 기록을 screenshot을 넣어 같은 id로 다시 적는다.")

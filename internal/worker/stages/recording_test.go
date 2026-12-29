@@ -33,6 +33,23 @@ func testPen(t *testing.T, stage string, open ...guide.Gap) (*pen, *guide.Book) 
 	return newPen(p.Stage(stage), b.Hand(nil), func() []guide.Gap { return open }, mask, func() time.Duration { return time.Hour }), b
 }
 
+func TestReviewRetryUsesAvailableTools(t *testing.T) {
+	pack := testGuide(t)
+	for _, stage := range []string{"conformance", "code_review"} {
+		gaps := []guide.Gap{{Names: []string{"target"}, Skipped: map[string]string{"target": "표시 코드 없음"}}}
+		spec := *pack.Stage(stage)
+		p := pen{stage: &spec}
+		if text := p.leftOpen(guide.StatusPartial, gaps, nil, nil, nil); !strings.Contains(text, "만들어서 해 본다") {
+			t.Errorf("%s: changed the original retry for a stage with commands", stage)
+		}
+		spec.Commands = guide.CommandsNone
+		text := p.leftOpen(guide.StatusPartial, gaps, nil, nil, nil)
+		if !strings.Contains(text, "target: 표시 코드 없음") || !strings.Contains(text, "not_tried를 유지") || strings.Contains(text, "만들어서 해 본다") {
+			t.Errorf("%s: gave the reader an impossible instruction: %s", stage, text)
+		}
+	}
+}
+
 func call(t *testing.T, s stagetools.Toolset, tool string, args any) stagetools.Result {
 	t.Helper()
 	b, err := json.Marshal(args)
