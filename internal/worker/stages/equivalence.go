@@ -31,7 +31,7 @@ func (a *attempt) reviewedClaims(decisions []guide.Entry) map[string]stagedoc.Re
 		}
 		lines := stagedoc.ImplementationLines(p.Strs("locations"), v.Strs("locations"))
 		if len(lines) > 0 {
-			claims[id] = stagedoc.ReviewedClaim{Standing: at, Lines: lines}
+			claims[id] = stagedoc.ReviewedClaim{Standing: at, Lines: lines, FromQA: a.initial != nil && !a.initial.original[id]}
 		}
 	}
 	return claims
@@ -75,6 +75,28 @@ func (a *attempt) comparisonRows(out outcome) []guide.Entry {
 	if !across {
 		return nil
 	}
+	return a.matchRows(selected, claims)
+}
+
+// Review only overlaps involving newly reported QA claims. The two
+// readers see the prior representative, without the votes or its ranking.
+func (a *attempt) trialComparisons(first map[string]string, claims map[string]stagedoc.ReviewedClaim) []guide.Entry {
+	selected := map[string]bool{}
+	for id, q := range claims {
+		if !q.FromQA {
+			continue
+		}
+		for other, p := range claims {
+			if id == other || (first[other] != "" && first[other] != other) || !q.Overlaps(p) {
+				continue
+			}
+			selected[id], selected[other] = true, true
+		}
+	}
+	return a.matchRows(selected, claims)
+}
+
+func (a *attempt) matchRows(selected map[string]bool, claims map[string]stagedoc.ReviewedClaim) []guide.Entry {
 	var rows []guide.Entry
 	for _, p := range a.guide.Problems(a.before) {
 		id := p.Str("id")
@@ -140,10 +162,16 @@ func (a *attempt) appendReading(out *outcome, r submission) {
 // A missing receipt, disagreement or timeout cannot remove a claim. Only
 // completed annotations are incorporated into the stage document.
 func (a *attempt) compareJudgments(ctx context.Context, st *guide.Stage, runner executor.Runner, out *outcome) {
-	if a.currentTask != stagedoc.JudgmentTask || out.status != domain.TaskSucceeded || a.halted != "" || ctx.Err() != nil {
+	if a.currentTask == stagedoc.JudgmentTask {
+		a.requestAgreement(ctx, st, runner, out, a.comparisonRows(*out))
+	}
+}
+
+func (a *attempt) requestAgreement(ctx context.Context, st *guide.Stage, runner executor.Runner, out *outcome, rows []guide.Entry) {
+	if out.status != domain.TaskSucceeded || a.halted != "" || ctx.Err() != nil {
 		return
 	}
-	jobs := comparisonJobs(a.comparisonRows(*out), a.limits.PromptBytes)
+	jobs := comparisonJobs(rows, a.limits.PromptBytes)
 	if len(jobs) == 0 {
 		return
 	}

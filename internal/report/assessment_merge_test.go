@@ -8,6 +8,64 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
+func TestPostQAComparisonLinksNewEvidenceWithoutChangingTheVerdict(t *testing.T) {
+	for _, mode := range []string{"accepted", "different", "missing", "disputed", "changed-file"} {
+		t.Run(mode, func(t *testing.T) {
+			s := assessmentRun(t)
+			const alias = "qa-borrow-limit"
+			p := maps.Clone(s.entry(t, "code_review", "problems", "id", "loan-limit"))
+			p["id"], p["title"], p["severity"] = alias, "도서 대출 화면에서 한도를 넘을 수 있음", "medium"
+			delete(p, "checklist_id")
+			s.set("app", "problems", []any{p})
+			v := maps.Clone(s.entry(t, "recheck", "verdicts", "problem_id", "loan-limit"))
+			v["problem_id"], v["verdict"] = alias, "confirmed_by_code"
+			delete(v, "evidence")
+			if mode == "disputed" {
+				v["verdict"] = "unconfirmed"
+			}
+			if mode == "changed-file" {
+				v["locations"] = []any{"app/sync.py:18"}
+			}
+			s.set("recheck", "verdicts", append(s.list("recheck", "verdicts"), v))
+			setup := s.amend
+			s.amend = func(d *stagedoc.Document) {
+				setup(d)
+				if d.Stage != "recheck" {
+					return
+				}
+				for _, role := range []string{stagedoc.ByEffect, stagedoc.ByRemedy} {
+					if role == stagedoc.ByEffect && mode == "missing" {
+						continue
+					}
+					c := d.Conversations[0]
+					c.Number, c.Role, c.WorkKey = len(d.Conversations)+1, role, "recheck."+role+".4"
+					c.Share = []string{"loan-limit", alias}
+					c.Equivalence = &stagedoc.Equivalence{Groups: [][]string{c.Share}}
+					if mode == "different" && role == stagedoc.ByRemedy {
+						c.Equivalence.Groups = [][]string{}
+					}
+					d.Conversations = append(d.Conversations, c)
+				}
+			}
+			r := s.build(t)
+			x := r.Analysis.Assessment
+			found := r.finding(t, "problem_loan-limit")
+			if found.Problem.Verdict != "reproduced" || !slices.Contains(found.Problem.Commands, "C2") || len(x.Cases[0].Trials) != 1 {
+				t.Fatal("trial no longer has command evidence")
+			}
+			combined := mode == "accepted"
+			if (len(x.Cases) == 3) != combined || slices.Contains(r.Analysis.Results.Error.FindingIDs, "problem_"+alias) == combined {
+				t.Fatalf("unexpected grouping %v", r.Analysis.Results.Error.FindingIDs)
+			}
+			for _, code := range []bool{true, false} {
+				if err := ValidateStored(Project(r, code)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 func TestAgreedFindingsKeepAllReferencesAfterQA(t *testing.T) {
 	for _, kind := range []string{"same", "split", "missing", "new-place", "unconfirmed"} {
 		t.Run(kind, func(t *testing.T) {

@@ -182,14 +182,25 @@ func dropUnsaved(sessions []stagedoc.Conversation, commands []stagedoc.Command) 
 		saved[c.ID] = c.Output != nil && !c.Output.Cut && c.Output.SavedBytes > 0 && c.Output.NotSaved == ""
 	}
 	lost := false
-	for _, c := range sessions {
+	for index, c := range sessions {
+		kept := c.Trials[:0]
 		for i, t := range c.Trials {
 			if t.Observed() && (!saved[t.Normal] || !saved[t.Experiment]) {
-				t.Normal, t.ControlActual, t.Experiment, t.Actual = "", "", "", ""
-				c.Trials[i] = t
 				lost = true
+				// A missing control cannot establish a failed control in
+				// the stored document. A later identical plan still has its
+				// own timestamp and its own independently saved commands.
+				if slices.ContainsFunc(c.Trials[i+1:], func(next stagedoc.Trial) bool {
+					return next.ProblemID == t.ProblemID && next.Condition == t.Condition && next.Expected == t.Expected &&
+						next.Control == t.Control && next.ControlExpected == t.ControlExpected
+				}) {
+					continue
+				}
+				t.Normal, t.ControlActual, t.Experiment, t.Actual = "", "", "", ""
 			}
+			kept = append(kept, t)
 		}
+		sessions[index].Trials = kept
 	}
 	return lost
 }
@@ -326,7 +337,10 @@ func (a *attempt) afterTrials(ctx context.Context, st *guide.Stage, f facts, run
 		m.omitted++
 	}
 	post.lists = m.book.Lists()
-	h.representatives = stagedoc.Representatives(h.first.talks, a.reviewedClaims(post.lists[listVerdicts]))
+	claims := a.reviewedClaims(post.lists[listVerdicts])
+	first := stagedoc.Representatives(h.first.talks, claims)
+	a.requestAgreement(ctx, st, runner, &post, a.trialComparisons(first, claims))
+	h.representatives = stagedoc.TrialRepresentatives(first, post.talks, claims)
 	post.limitations = uniqueStrings(append(slices.Clone(base.limitations), post.limitations...))
 	var gaps []string
 	for _, r := range []outcome{base, post} {

@@ -471,7 +471,7 @@ func (d Document) check() error {
 		} else if c.Role != "" || c.WorkKey != "" {
 			return errors.New("unversioned assignment")
 		}
-		if c.Equivalence != nil && (!initial || c.Role != ByEffect && c.Role != ByRemedy || c.Finish == nil || c.Finish.Status != guide.StatusDone || c.Discarded || !c.Equivalence.Valid(c.Share)) {
+		if c.Equivalence != nil && (d.Stage != "recheck" || d.Revision == nil || c.Role != ByEffect && c.Role != ByRemedy || c.Finish == nil || c.Finish.Status != guide.StatusDone || c.Discarded || !c.Equivalence.Valid(c.Share)) {
 			return errors.New("invalid cross-batch comparison")
 		}
 		for id, stage := range c.TrialStages {

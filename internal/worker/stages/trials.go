@@ -50,7 +50,7 @@ func (l *trialLog) Definitions() []stagetools.Definition {
 	spec, _ := json.Marshal(map[string]any{
 		"type": "object", "additionalProperties": false, "required": []string{"action", "problem_id"},
 		"properties": map[string]any{
-			"action":           map[string]any{"type": "string", "enum": []string{"plan", "observe"}},
+			"action":           map[string]any{"type": "string", "enum": []string{"plan", "observe", "repeat"}},
 			"problem_id":       text("An assigned problem ID, or a new problem already recorded here."),
 			"expected":         text("Plan only. Exact single output line expected for correct application behaviour under the original condition."),
 			"control":          text("Plan only. The ordinary input on the same path for comparison."),
@@ -60,7 +60,7 @@ func (l *trialLog) Definitions() []stagetools.Definition {
 			"normal":           text("Observe only. A different command ID for the normal control."),
 			"control_actual":   text("Observe only. Exact observed line from the control."),
 		}})
-	return []stagetools.Definition{{Name: "trial", Description: "Plan an experiment before running it. Then attach observed values from two completed commands.", InputSchema: spec}}
+	return []stagetools.Definition{{Name: "trial", Description: "Plan an experiment before running it. Then attach observed values from two completed commands. If the control failed because of an incorrect setup, repeat once with only the same problem_id after correcting setup.", InputSchema: spec}}
 }
 
 func (l *trialLog) source(id string) guide.Entry {
@@ -99,7 +99,12 @@ func (l *trialLog) Call(_ context.Context, name string, raw json.RawMessage) sta
 	if name != "trial" || json.Unmarshal(orEmpty(raw), &in) != nil || in.ProblemID == "" {
 		return refusedText(refuseArguments, "action과 problem_id를 적는다")
 	}
-	i := slices.IndexFunc(l.records, func(q stagedoc.Trial) bool { return q.ProblemID == in.ProblemID })
+	i, attempts := -1, 0
+	for n, q := range l.records {
+		if q.ProblemID == in.ProblemID {
+			i, attempts = n, attempts+1
+		}
+	}
 	switch in.Action {
 	case "plan":
 		p := l.source(in.ProblemID)
@@ -119,6 +124,17 @@ func (l *trialLog) Call(_ context.Context, name string, raw json.RawMessage) sta
 		t.CommandsAtPlan = len(l.evidence.commands())
 		l.records = append(l.records, t)
 		return stagetools.Result{Text: "계획을 저장했다. 원래 조건과 정상 입력을 각각 실행하고 출력 한 줄씩을 그대로 연결한다."}
+	case "repeat":
+		var fields map[string]json.RawMessage
+		if attempts != 1 || json.Unmarshal(raw, &fields) != nil || len(fields) != 2 || fields["action"] == nil || fields["problem_id"] == nil {
+			return refusedText(refuseEntry, "정상 대조가 어긋난 시험만 같은 기대값과 조건으로 한 번 더 계획한다. action과 problem_id만 보낸다")
+		}
+		t, ok := l.records[i].Repeat(time.Now().UTC(), len(l.evidence.commands()))
+		if !ok {
+			return refusedText(refuseEntry, "완료된 정상 대조가 예상과 다를 때만 다시 계획한다")
+		}
+		l.records = append(l.records, t)
+		return stagetools.Result{Text: "앞선 기대값과 조건을 유지했다. 같은 두 입력으로 명령을 새로 실행하고 관측한다."}
 	case "observe":
 		if i < 0 || l.records[i].Observed() || in.Expected != "" || in.Control != "" || in.ControlExpected != "" || in.Experiment == in.Normal {
 			return refusedText(refuseEntry, "먼저 계획하고 서로 다른 두 명령의 관측값만 기록한다. 계획과 관측은 바꿀 수 없다")
@@ -128,7 +144,13 @@ func (l *trialLog) Call(_ context.Context, name string, raw json.RawMessage) sta
 			return refusedText(refuseEntry, "계획 뒤 이 대화에서 정상 종료한 두 명령과 대조한다. 실패한 시험 장치의 오류는 근거로 쓸 수 없다. 판정 대신 결과 값을 한 줄로 출력하고 그대로 인용한다")
 		}
 		t.Experiment, t.Actual, t.Normal, t.ControlActual = in.Experiment, in.Actual, in.Normal, in.ControlActual
+		if t.ControlActual != t.ControlExpected {
+			if attempts == 1 {
+				return stagetools.Result{Text: "앞선 두 관측을 저장했다. 정상 대조가 달라 재현 근거에 쓸 수 없다. 시험 준비가 잘못된 경우에만 준비를 바로잡고 action=repeat와 problem_id로 한 번 더 계획할 수 있다. 제품의 동작이나 기대값을 바꾸지 않는다."}
+			}
+			return stagetools.Result{Text: "다시 관측한 정상 대조도 기대와 다르다. 두 기록을 유지하고 확인하지 못한 범위를 남긴다."}
+		}
 		return stagetools.Result{Text: "두 명령에서 관측을 확인했다. 관련 점검 결과에 두 명령 번호와 문제 id를 연결한다."}
 	}
-	return refusedText(refuseArguments, "action은 plan 또는 observe다")
+	return refusedText(refuseArguments, "action은 plan, observe 또는 repeat다")
 }

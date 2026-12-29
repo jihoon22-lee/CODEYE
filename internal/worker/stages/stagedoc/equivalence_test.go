@@ -8,6 +8,58 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
 )
 
+func TestTrialMatchesNeverBridgeEarlierDecisions(t *testing.T) {
+	before := map[string]string{"p": "p", "secondary": "p", "other": "other"}
+	for _, kind := range []string{"extend", "new", "old", "alias", "bridge", "disjoint", "partial", "dispute", "stale"} {
+		t.Run(kind, func(t *testing.T) {
+			c := ReviewedClaim{Standing: guide.Standing{Item: "error", Verdict: guide.VerdictByCode, Severity: "high", Occurs: "usual"}, Lines: []guide.Place{{Path: "app.go", Start: 5, End: 7}}}
+			rows := map[string]ReviewedClaim{"p": c, "secondary": c, "other": c}
+			fresh := c
+			fresh.FromQA = true
+			fresh.Standing.Severity = "critical"
+			rows["new"], rows["next"] = fresh, fresh
+			ids := []string{"p", "new"}
+			switch kind {
+			case "new":
+				ids = []string{"new", "next"}
+			case "old":
+				ids = []string{"other", "p"}
+			case "bridge":
+				ids = []string{"p", "other", "new"}
+			case "alias":
+				ids = []string{"secondary", "new"}
+			case "disjoint":
+				c.Lines = []guide.Place{{Path: "app.go", Start: 5, End: 5}}
+				rows["secondary"] = c
+				fresh.Lines = []guide.Place{{Path: "app.go", Start: 7, End: 7}}
+				rows["new"] = fresh
+			case "stale":
+				delete(rows, "new")
+			}
+			var records []Conversation
+			for _, role := range []string{ByEffect, ByRemedy} {
+				records = append(records, Conversation{Role: role, Share: ids, Finish: &Finish{Status: "done"}, Equivalence: &Equivalence{Groups: [][]string{ids}}})
+			}
+			if kind == "partial" {
+				records[0].Discarded = true
+			}
+			if kind == "dispute" {
+				records[0].Equivalence.Groups = [][]string{}
+			}
+			for range 2 {
+				out := TrialRepresentatives(before, records, rows)
+				if before["secondary"] != "p" || out["other"] != "other" || out["p"] != out["secondary"] {
+					t.Fatalf("changed an earlier link: %v", out)
+				}
+				if (out["p"] == "new") != (kind == "extend") || (out["next"] == "new") != (kind == "new") || kind != "extend" && out["p"] != "p" {
+					t.Fatalf("wrong group: %v", out)
+				}
+				slices.Reverse(records)
+			}
+		})
+	}
+}
+
 func TestEquivalenceIsALocalPartition(t *testing.T) {
 	share := []string{"q", "r", "s", "t"}
 	for _, groups := range [][][]string{nil, {{"q"}}, {{"q", "none"}}, {{"q", "q"}}, {{"q", "r"}, {"r", "s"}}, {{}}} {

@@ -2,6 +2,7 @@ package stagedoc
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 
@@ -88,6 +89,7 @@ func intersect(a, b []guide.Place) []guide.Place {
 }
 
 type ReviewedClaim struct {
+	FromQA   bool
 	Standing guide.Standing
 	Lines    []guide.Place
 }
@@ -150,32 +152,80 @@ func Representatives(sessions []Conversation, claims map[string]ReviewedClaim) m
 		}
 	}
 	for _, ids := range groups {
+		joinClaims(result, ids, claims)
+	}
+	return result
+}
+
+func joinClaims(result map[string]string, ids []string, claims map[string]ReviewedClaim) {
+	if len(ids) < 2 {
+		return
+	}
+	first := claims[ids[0]]
+	lines := first.Lines
+	for _, id := range ids {
+		q, ok := claims[id]
+		if !ok || !q.Standing.Confirmed() || q.Standing.Item == guide.ItemImprovement || q.Standing.Item != first.Standing.Item {
+			return
+		}
+		lines = intersect(lines, q.Lines)
+		if len(lines) == 0 {
+			return
+		}
+	}
+	// Existing priority rules pick the representative. No severity or
+	// occurrence is synthesized from an average or assigned by either reader.
+	head := slices.MinFunc(ids, func(x, y string) int {
+		return cmp.Or(claims[x].Standing.Compare(claims[y].Standing), strings.Compare(x, y))
+	})
+	for _, id := range ids {
+		result[id] = head
+	}
+}
+
+// A QA observation can extend a single accepted group. It cannot act as
+// a bridge between earlier decisions, or detach an individual member from
+// its group. Recheck the shared implementation line across every member.
+func TrialRepresentatives(first map[string]string, sessions []Conversation, claims map[string]ReviewedClaim) map[string]string {
+	later := Representatives(sessions, claims)
+	if len(later) == 0 {
+		return first
+	}
+	result := maps.Clone(first)
+	if result == nil {
+		result = map[string]string{}
+	}
+	prior := map[string][]string{}
+	for id, head := range first {
+		if id != head {
+			prior[head] = append(prior[head], id)
+		}
+	}
+	groups := map[string][]string{}
+	for id, head := range later {
+		if claims[id].FromQA {
+			result[id] = id
+		}
+		groups[head] = append(groups[head], id)
+	}
+	for _, ids := range groups {
 		if len(ids) < 2 {
 			continue
 		}
-		first := claims[ids[0]]
-		lines := first.Lines
+		existing := ""
+		conflict := false
 		for _, id := range ids {
-			q, ok := claims[id]
-			if !ok || !q.Standing.Confirmed() || q.Standing.Item == guide.ItemImprovement || q.Standing.Item != first.Standing.Item {
-				lines = nil
+			if claims[id].FromQA {
+				continue
+			}
+			if existing != "" || (first[id] != "" && first[id] != id) {
+				conflict = true
 				break
 			}
-			lines = intersect(lines, q.Lines)
-			if len(lines) == 0 {
-				break
-			}
+			existing = id
 		}
-		if len(lines) == 0 {
-			continue
-		}
-		// Existing priority rules pick the representative. No severity or
-		// occurrence is synthesized from an average or assigned by either reader.
-		head := slices.MinFunc(ids, func(x, y string) int {
-			return cmp.Or(claims[x].Standing.Compare(claims[y].Standing), strings.Compare(x, y))
-		})
-		for _, id := range ids {
-			result[id] = head
+		if !conflict {
+			joinClaims(result, append(ids, prior[existing]...), claims)
 		}
 	}
 	return result
