@@ -52,17 +52,19 @@ const (
 const failuresInARow = 3
 
 // attempt is what the stages of one attempt share. The stages run one after
-// another; only the tool results are written from several goroutines.
+// another. Independent readers have private copies of the stage state.
 type attempt struct {
-	takeWork analysis.TakeWork
-	work     agentHistory
-	h        *Handler
-	guide    *guide.Pack
-	limits   Limits
-	job      analysis.Job
-	deadline time.Time
-	tools    *toolWork
-	places   *places
+	takeWork  analysis.TakeWork
+	work      *agentHistory
+	role      string
+	citations *documentReader
+	h         *Handler
+	guide     *guide.Pack
+	limits    Limits
+	job       analysis.Job
+	deadline  time.Time
+	tools     *toolWork
+	places    *places
 	// kept is the saved checklist and the recipes the project keeps, earlier
 	// what its last analysis left.
 	kept    *kept
@@ -81,6 +83,7 @@ type attempt struct {
 	secrets  []string
 	screened bool
 
+	prepared *stagedoc.Preparation
 	site     *site
 	evidence *evidence
 	// restored are the project's files that commands changed so far.
@@ -125,8 +128,12 @@ func newAttempt(h *Handler, job analysis.Job) *attempt {
 	if project.Revision == "" {
 		project.Revision = "unknown"
 	}
-	c, e := newChange(job, p), newEarlier(job, p, h.cfg.Guide)
-	return &attempt{h: h, change: c, guide: h.cfg.Guide, limits: h.cfg.Limits, job: job, deadline: time.Now().Add(h.cfg.Limits.Attempt), kept: newKept(job.Checklist, job.Scope, p), earlier: e,
+	pack := h.cfg.Guide
+	if job.Revision != nil {
+		pack = pack.Combined()
+	}
+	c, e := newChange(job, p), newEarlier(job, p, pack)
+	return &attempt{h: h, work: &agentHistory{}, change: c, guide: pack, limits: h.cfg.Limits, job: job, deadline: time.Now().Add(h.cfg.Limits.Attempt), kept: newKept(job.Checklist, job.Scope, p), earlier: e,
 		tools: &toolWork{job: job, change: c, results: map[string]analysis.TaskResult{}}, places: p, held: map[string]string{},
 		before: &guide.Result{Project: project, Stages: map[string]*guide.StageResult{}, Earlier: e.result()}, evidence: newEvidence(nil, "", p.original)}
 }
@@ -214,7 +221,9 @@ func (a *attempt) commands(ctx context.Context, st *guide.Stage) (bool, string) 
 // outcome is what became of one stage.
 type outcome struct {
 	guide.Settled
-	lists map[string][]guide.Entry
+	lists        map[string][]guide.Entry
+	turns        []guide.Turn
+	requirements []stagedoc.RequirementSource
 	// condition is the code of a stage no conversation was held for.
 	condition   string
 	status      domain.TaskStatus
@@ -239,6 +248,7 @@ func (a *attempt) stage(ctx context.Context, order int, spec analysis.TaskSpec, 
 	a.tell = tell
 	a.prepare()
 	f := a.tools.of(st.ID)
+	a.tellPreparation(st.ID, &f)
 	if a.change != nil && domain.Stage(st.ID) == domain.StageChecklist {
 		a.kept = a.change.pick(a.kept, a.tools.goImports())
 		a.kept.tellNone(&f)
@@ -302,6 +312,24 @@ func (a *attempt) decide(ctx context.Context, st *guide.Stage, f facts, runner e
 		shares = []guide.Share{nil}
 	} else if len(shares) == 0 {
 		return a.nothing(st, f)
+	}
+	if a.job.Revision != nil {
+		switch domain.Stage(st.ID) {
+		case domain.StageDocuments:
+			return a.documents(ctx, st, f, runner)
+		case domain.StageEnvironment, domain.StageBuild, domain.StageStaticAnalysis:
+			role := st.ID
+			if role == "static_analysis" {
+				role = "checks"
+			}
+			assigned, ok := a.assignment(st, role)
+			if !ok {
+				return a.without(st, f, conditionOf(ReasonWorkQueue), guide.StatusNotDone)
+			}
+			st = assigned
+			a.role = role
+			defer func() { a.role = "" }()
+		}
 	}
 	return a.hold(ctx, st, f, runner, shares, over, commands, lacking)
 }
@@ -452,7 +480,7 @@ func (a *attempt) without(st *guide.Stage, f facts, c condition, status string) 
 func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner executor.Runner, shares []guide.Share, over []guide.Entry, commands bool, lacking string) outcome {
 	out := outcome{first: len(a.evidence.commands())}
 	before := a.change.before(st.ID, a.before)
-	dir := filepath.Join(a.dir(), st.ID)
+	dir := filepath.Join(a.dir(), st.ID, a.role)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return a.without(st, f, conditionOf(ReasonWorkspace), guide.StatusNotDone)
 	}
@@ -518,7 +546,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			a.tell(i+1, firstTurns)
 		}
 		out.begun = append(out.begun, len(a.evidence.commands()))
-		t := talk{review: review, number: len(out.talks) + 1, stage: st, share: share, book: book, source: a.view, mask: a.mask, commands: commands,
+		t := talk{role: a.role, citations: a.citations, review: review, number: len(out.talks) + 1, stage: st, share: share, book: book, source: a.view, mask: a.mask, commands: commands,
 			packages: st.ID == string(domain.StageBuild), database: st.ID == string(domain.StageApp), evidence: a.evidence, spaces: a.evidence.spaces, model: a.h.cfg.Model,
 			scratch: a.job.Scratch, protect: []string{a.job.Snapshot.SnapshotDir},
 			limit: within, deadline: deadline, hold: a.limits.Hold, once: a.failures > 0 && !a.answered || rest != nil, pictures: pictures, taskID: stagedoc.TaskPrefix + st.ID, epoch: a.job.Epoch,
@@ -528,7 +556,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			unseen:     func() []string { return a.guide.Unseen(st, before, book.Lists(), share) },
 			unanswered: func() []guide.Entry { return a.guide.Unanswered(st, before, book.Lists()) },
 			prompt: func(tools []string, minutes int) (string, error) {
-				in := promptInput{review: review, pack: a.guide, stage: st, before: before, facts: a.earlier.known(st, share, a.earlier.missed(st.ID, share, book.Lists(), f)), share: share, tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
+				in := promptInput{peer: a.job.Revision != nil, review: review, pack: a.guide, stage: st, before: before, facts: a.earlier.known(st, share, a.earlier.missed(st.ID, share, book.Lists(), f)), share: share, tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
 				if (i > 0 || rest != nil) && st.Per != guide.PerProblem {
 					// Problems are argued again independently of each other.
 					in.earlier = book.Lists()
@@ -650,6 +678,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		records.Filled += unsettled
 		records.Fill = strings.TrimSpace(fmt.Sprintf("%s 문제 %d개는 반박을 확인하지 못해 남겼다", records.Fill, unsettled))
 	}
+	out.turns = turns
 	out.Settled = a.guide.Settle(st, before, records)
 	if !own {
 		// What the platform itself adds is no record of the stage.
@@ -821,10 +850,20 @@ func (a *attempt) write(st *guide.Stage, order int, spec analysis.TaskSpec, f fa
 	if err != nil {
 		return nil, err
 	}
-	d := stagedoc.Document{RunID: a.job.RunID, AttemptID: a.job.AttemptID, Snapshot: a.job.Snapshot.Digest, TaskKey: spec.Key, Stage: st.ID, Title: st.Title, Order: order + 1,
-		GuideSHA256: a.guide.SHA256, Project: stagedoc.Project(a.before.Project), Result: part, Why: out.Why, Condition: out.condition, Changes: out.Changes,
+	digest := a.guide.SHA256
+	if a.job.Revision != nil {
+		digest = a.job.Revision.GuideSHA256
+	}
+	d := stagedoc.Document{Revision: a.job.Revision, Requirements: out.requirements, RunID: a.job.RunID, AttemptID: a.job.AttemptID, Snapshot: a.job.Snapshot.Digest, TaskKey: spec.Key, Stage: st.ID, Title: st.Title, Order: order + 1,
+		GuideSHA256: digest, Project: stagedoc.Project(a.before.Project), Result: part, Why: out.Why, Condition: out.condition, Changes: out.Changes,
 		StartedAt: started, EndedAt: time.Now().UTC(), Conversations: out.talks, Commands: commands, ChangedFiles: slices.Clone(out.changed), Findings: f.Findings, Limitations: out.limitations, Saved: a.kept.record(st.ID),
 		Earlier: a.earlier.record(st.ID), Change: a.change.record(st.ID, a.before.Stages[st.ID])}
+	if domain.Stage(st.ID) == domain.StageBuild {
+		a.prepared = a.preparation(commands, out.lists["recipes"])
+		d.Preparation = a.prepared
+	} else if a.prepared != nil && usesPreparation(st.ID) && a.site != nil && a.site.code == "" {
+		d.PreparationID = a.prepared.ID
+	}
 	if a.evidence.spaces != nil {
 		all := a.evidence.spaces.Connections()
 		for _, c := range all[min(a.asked, len(all)):] {

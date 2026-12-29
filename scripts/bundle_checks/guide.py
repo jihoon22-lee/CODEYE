@@ -14,6 +14,13 @@ from .common import ROOT, ensure, json_file
 def check_analysis_guide() -> None:
     """The stage texts, stages.json, the form and the filled example agree with each other
     (check_result.py --self-test), and a standard validator reads the form the same way."""
+    roles = ROOT / "prompts/guide/roles"
+    for name in ("common", "environment", "clauses", "journey", "requirements", "build", "checks"):
+        text = (roles / (name + ".md")).read_text(encoding="utf-8")
+        ensure(bool(text.strip()), f"Empty role guide {name}")
+        if name not in ("common", "requirements"):
+            questions = [s for s in text.splitlines() if s.startswith("- ") and s.endswith("?")]
+            ensure(3 <= len(questions) <= 5, f"Check role questions for {name}")
     run = subprocess.run([sys.executable, "-I", str(ROOT / "prompts/guide/check_result.py"), "--self-test"],
                          capture_output=True, text=True, timeout=60)
     ensure(run.returncode == 0, "analysis guide self-test failed: " + (run.stdout + run.stderr).strip()[-600:])
@@ -22,6 +29,20 @@ def check_analysis_guide() -> None:
     example = json_file(ROOT / "examples/analysis-result.json")
     validator = Draft202012Validator(schema)
     validator.validate(example)
+    merged = json_file(ROOT / "examples/analysis-requirements.json")
+    projected = example | {"schema_version": merged["schema_version"],
+                           "stages": example["stages"] | {"documents": merged["documents"]}}
+    validator.validate(projected)
+    ids = {r["id"] for r in merged["documents"]["promises"]}
+    ensure(ids == set(merged["readers"]["clauses"]) | set(merged["readers"]["journey"]),
+           "Missing independent document requirement")
+    for version, bound in ((1, 60), (2, 120)):
+        expanded = [merged["documents"]["promises"][0] | {"id": f"save-{n}"} for n in range(bound + 1)]
+        projected["schema_version"] = version
+        projected["stages"]["documents"]["promises"] = expanded[:bound]
+        validator.validate(projected)
+        projected["stages"]["documents"]["promises"] = expanded
+        ensure(not validator.is_valid(projected), "Exceeded the number of promises")
     for stage in example["stages"]:
         ensure(not validator.is_valid(example | {"stages": {k: v for k, v in example["stages"].items() if k != stage}}),
                "a result without the stage " + stage + " must not be valid")

@@ -195,6 +195,9 @@ func (w *toolWork) of(stage string) facts {
 		w.build(&f)
 	case domain.StageStaticAnalysis:
 		w.static(&f)
+		if w.job.Revision != nil {
+			w.tests(&f)
+		}
 	case domain.StageStructure:
 		w.structure(&f)
 	case domain.StageTest:
@@ -314,7 +317,7 @@ func (w *toolWork) build(f *facts) {
 // analyzers are the analyzer tasks, whichever stage they are shown under.
 func (w *toolWork) analyzers() []work {
 	return w.all(func(s analysis.TaskSpec) bool {
-		return s.Stage == domain.StageStaticAnalysis || s.Stage == domain.StageStructure
+		return (s.Stage == domain.StageStaticAnalysis && !existingSuite(s)) || s.Stage == domain.StageStructure
 	})
 }
 
@@ -325,9 +328,10 @@ func toolName(key string) string { name, _, _ := strings.Cut(key, "."); return n
 // the platform can make by itself.
 func (w *toolWork) tools() []guide.Entry {
 	type tally struct {
-		ran, all, files int
-		missing         bool
-		why             string
+		ran, all, files  int
+		parsed, findings int
+		missing          bool
+		why              string
 	}
 	by := map[string]*tally{}
 	var names []string
@@ -343,8 +347,19 @@ func (w *toolWork) tools() []guide.Entry {
 		switch t.result.Status {
 		case domain.TaskSucceeded:
 			c.ran++
-			if d, vet, ok := t.observations(); ok && vet == nil {
-				c.files += len(d.Coverage.ProcessedPaths)
+			if d, vet, ok := t.observations(); ok {
+				// Zero needs a complete, successful parse and a matching
+				// exit class. Missing and truncated output carry no count.
+				status, class, partial, parsed, n := d.Outcome.TaskStatus, d.Outcome.ExitClass, d.Outcome.PartialParse, d.Parse.OK, len(d.Observations)
+				if vet == nil {
+					c.files += len(d.Coverage.ProcessedPaths)
+				} else {
+					status, class, partial, parsed, n = vet.Outcome.TaskStatus, vet.Outcome.ExitClass, vet.Outcome.PartialParse, vet.Parse.OK, len(vet.Observations)
+				}
+				if status == domain.TaskSucceeded && !partial && parsed && ((n == 0 && class == obsdoc.ExitSuccessWithoutFindings) || (n > 0 && class == obsdoc.ExitSuccessWithFindings)) {
+					c.parsed++
+					c.findings += n
+				}
 			}
 		case domain.TaskUnsupported, domain.TaskSkippedPolicy:
 			c.missing = true
@@ -365,6 +380,13 @@ func (w *toolWork) tools() []guide.Entry {
 		default:
 			if c.files > 0 {
 				e["note"] = fmt.Sprintf("플랫폼이 돌렸다. 파일 %d개를 보았다", c.files)
+			}
+			if w.job.Revision != nil {
+				if c.parsed == c.ran {
+					e["note"] = fmt.Sprintf("%s. 정상 해석한 작업 %d개에서 진단 %d건", e["note"], c.parsed, c.findings)
+				} else {
+					e["note"] = fmt.Sprintf("%s. 작업 %d개의 결과를 전부 읽지 못해 전체 진단 수 미확인", e["note"], c.ran-c.parsed)
+				}
 			}
 			if c.ran < c.all {
 				e["note"] = fmt.Sprintf("%s. 작업 %d개 가운데 %d개만 돌았다. %s", e["note"], c.all, c.ran, c.why)
@@ -628,6 +650,10 @@ func (w *toolWork) goImports() map[string][]string {
 	return out
 }
 
+func existingSuite(s analysis.TaskSpec) bool {
+	return s.Stage == domain.StageTest || s.Stage == domain.StageStaticAnalysis && strings.HasPrefix(s.Key, "test.")
+}
+
 func testTarget(t work) string {
 	line := t.spec.Key + ": " + whyText(t.result.Status, t.result.Reason)
 	for _, e := range t.result.Executions {
@@ -645,7 +671,7 @@ func testTarget(t work) string {
 func (w *toolWork) appPreparation(f *facts) {
 	f.add("자동 검사의 의존성 준비 결과(앱 실행 공간에서는 별도로 확인)", w.dependencies()...)
 	var lines []string
-	for _, t := range w.all(func(s analysis.TaskSpec) bool { return s.Stage == domain.StageTest }) {
+	for _, t := range w.all(existingSuite) {
 		lines = append(lines, testTarget(t))
 	}
 	f.add("자동 테스트 실행 결과(앱 기동은 별도로 확인)", lines...)
@@ -654,7 +680,7 @@ func (w *toolWork) appPreparation(f *facts) {
 func (w *toolWork) tests(f *facts) {
 	var lines []string
 	var parts report.GoTestParts
-	for _, t := range w.all(func(s analysis.TaskSpec) bool { return s.Stage == domain.StageTest }) {
+	for _, t := range w.all(existingSuite) {
 		line := testTarget(t)
 		var d resultdoc.Document
 		hasCases := t.artifact(resultdoc.MediaType, &d)
@@ -688,5 +714,9 @@ func (w *toolWork) tests(f *facts) {
 	if text := parts.Summary(report.Korean); text != "" {
 		lines = append([]string{text}, lines...)
 	}
-	f.add("플랫폼이 돌려 본 기존 테스트(번호가 없으므로 근거로 쓰려면 다시 돌린다)", lines...)
+	if w.job.Revision != nil {
+		f.add("기존 시험 · 자동 검사 사본에서 관찰한 결과 (명령 번호가 있는 추가 시험과 구분)", lines...)
+	} else {
+		f.add("플랫폼이 돌려 본 기존 테스트(번호가 없으므로 근거로 쓰려면 다시 돌린다)", lines...)
+	}
 }

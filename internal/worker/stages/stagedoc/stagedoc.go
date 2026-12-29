@@ -49,17 +49,23 @@ const (
 
 // Document is the record of one stage.
 type Document struct {
-	SchemaVersion string  `json:"schema_version"`
-	Kind          string  `json:"kind"`
-	RunID         string  `json:"run_id"`
-	AttemptID     string  `json:"attempt_id"`
-	Snapshot      string  `json:"snapshot_manifest_digest"`
-	TaskKey       string  `json:"task_key"`
-	Stage         string  `json:"stage"`
-	Title         string  `json:"title"`
-	Order         int     `json:"order"`
-	GuideSHA256   string  `json:"guide_sha256"`
-	Project       Project `json:"project"`
+	SchemaVersion string                   `json:"schema_version"`
+	Kind          string                   `json:"kind"`
+	RunID         string                   `json:"run_id"`
+	AttemptID     string                   `json:"attempt_id"`
+	Snapshot      string                   `json:"snapshot_manifest_digest"`
+	TaskKey       string                   `json:"task_key"`
+	Stage         string                   `json:"stage"`
+	Title         string                   `json:"title"`
+	Order         int                      `json:"order"`
+	GuideSHA256   string                   `json:"guide_sha256"`
+	Revision      *domain.AnalysisRevision `json:"analysis_revision,omitempty"`
+	Requirements  []RequirementSource      `json:"requirement_sources,omitempty"`
+	Project       Project                  `json:"project"`
+
+	Preparation *Preparation `json:"preparation,omitempty"`
+	// PreparationID is the build workspace handed to this role.
+	PreparationID string `json:"preparation_id,omitempty"`
 
 	// Result is the stage's part of the result form: status, reason,
 	// unblock and its lists.
@@ -152,7 +158,9 @@ func (p Problem) Again() bool {
 }
 
 var (
-	commandID = regexp.MustCompile(`^C[1-9][0-9]*$`)
+	digestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	workName      = regexp.MustCompile(`^[a-z0-9_-]+$`)
+	commandID     = regexp.MustCompile(`^C[1-9][0-9]*$`)
 	// carriedVerdicts are the verdicts a problem still stands with.
 	carriedVerdicts = []string{guide.VerdictReproduced, guide.VerdictByCode, guide.VerdictUnconfirmed}
 )
@@ -217,9 +225,20 @@ type Project struct {
 	Scope    []string `json:"scope"`
 }
 
+// RequirementSource connects an accepted claim to the exact passage
+// inspected by one reader without copying source text into the report.
+type RequirementSource struct {
+	ID          string `json:"id"`
+	Role        string `json:"role"`
+	Location    string `json:"location"`
+	QuoteSHA256 string `json:"quote_sha256"`
+}
+
 // Conversation is one session with the model.
 type Conversation struct {
-	Number int `json:"number"`
+	Role    string `json:"role,omitempty"`
+	WorkKey string `json:"work_key,omitempty"`
+	Number  int    `json:"number"`
 	// Share are the ids it was responsible for; empty for a stage of one
 	// conversation.
 	Share     []string  `json:"share"`
@@ -410,15 +429,42 @@ func (d Document) check() error {
 	if d.Stage == "" || d.TaskKey != TaskPrefix+d.Stage {
 		return errors.New("the stage and its task key differ")
 	}
-	if _, err := ReadPart(d.Result); err != nil {
+	if d.Revision != nil && (*d.Revision != domain.NewAnalysisRevision(d.GuideSHA256) || !digestPattern.MatchString(d.GuideSHA256)) {
+		return errors.New("inconsistent analysis revision")
+	}
+	part, err := ReadPart(d.Result)
+	if err != nil {
 		return err
 	}
+	roles := map[string]bool{}
+	work := map[string]bool{}
 	for i, c := range d.Conversations {
+		if d.Revision != nil {
+			key, ok := strings.CutPrefix(c.WorkKey, d.Stage+"."+c.Role+".")
+			if !workName.MatchString(c.Role) || !ok || key == "" || work[c.WorkKey] {
+				return errors.New("invalid role assignment")
+			}
+			work[c.WorkKey], roles[c.Role] = true, true
+		} else if c.Role != "" || c.WorkKey != "" {
+			return errors.New("unversioned assignment")
+		}
 		if c.Programs != nil && !c.Programs.Valid() {
 			return errors.New("invalid space programs")
 		}
 		if c.Number != i+1 {
 			return errors.New("the conversations are not numbered in order")
+		}
+	}
+	if len(d.Requirements) > 0 {
+		known := map[string]bool{}
+		for _, entry := range part.Lists["promises"] {
+			known[guide.Entry(entry).Str("id")] = true
+		}
+		for _, src := range d.Requirements {
+			at, ok := guide.ParsePlace(src.Location)
+			if d.Stage != "documents" || !roles[src.Role] || !known[src.ID] || !digestPattern.MatchString(src.QuoteSHA256) || !ok || at.Start < 1 || at.End < at.Start {
+				return errors.New("invalid requirement reference")
+			}
 		}
 	}
 	if d.Earlier != nil {
@@ -448,7 +494,10 @@ func (d Document) check() error {
 		}
 		seen[c.ID] = true
 	}
-	return nil
+	if d.PreparationID != "" && (d.Revision == nil || !digestPattern.MatchString(d.PreparationID)) {
+		return errors.New("invalid build link")
+	}
+	return d.checkPreparation()
 }
 
 // DocumentPath reports a file a problem's place is read in as prose, not as

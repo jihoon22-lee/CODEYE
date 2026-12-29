@@ -33,6 +33,7 @@ func invalidf(format string, args ...any) error {
 // finalizing (the builder decides), or the terminal run status (failed,
 // cancelled) for a report-only publication that cannot change the run.
 type RunFacts struct {
+	AnalysisRevision                  *domain.AnalysisRevision
 	ID, ProjectID, Profile, ScopeKind string
 	FinalStatus                       string
 	ScopePaths                        []string
@@ -127,6 +128,9 @@ func InputDigest(in Input) string {
 	}
 	w(BuilderID, BuilderVersion, SchemaVersion)
 	w("run", in.Run.ID, in.Run.Profile, in.Run.ScopeKind, in.Run.FinalStatus)
+	if rev := in.Run.AnalysisRevision; rev != nil {
+		w("analysis_revision", rev.WorkflowVersion, rev.ReportVersion, rev.GuideSHA256)
+	}
 	if len(in.Run.ScopePaths) != 0 {
 		w(append([]string{"scope_paths"}, in.Run.ScopePaths...)...)
 	}
@@ -211,6 +215,7 @@ func (s *SourceIndex) Lookup(path string) (string, bool) {
 
 // DecodeContext is what a decoder may read. It never offers I/O.
 type DecodeContext struct {
+	AnalysisRevision *domain.AnalysisRevision
 	RunID, AttemptID string
 	Snapshot         SnapshotFacts
 	Task             TaskFacts

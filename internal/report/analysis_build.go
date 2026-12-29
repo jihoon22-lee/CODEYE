@@ -38,6 +38,9 @@ func (StageRecordDecoder) Decode(ctx DecodeContext, art ArtifactRef, body []byte
 	if err != nil {
 		return Contribution{}, err
 	}
+	if ctx.AnalysisRevision == nil && d.Revision != nil || ctx.AnalysisRevision != nil && (d.Revision == nil || *d.Revision != *ctx.AnalysisRevision) {
+		return Contribution{}, errors.New("stage record has a different analysis revision")
+	}
 	if art.Role != "other" || ctx.Task.Stage != d.Stage {
 		return Contribution{}, errors.New("the stage record is not where the stage's task leaves it")
 	}
@@ -128,6 +131,20 @@ func (s *stageRecord) check(lookup func(string) (string, bool)) error {
 			return fmt.Errorf("%q is no place in the snapshot", text)
 		}
 		return nil
+	}
+	for _, src := range s.doc.Requirements {
+		if err := place(src.Location); err != nil {
+			return err
+		}
+	}
+	if p := s.doc.Preparation; p != nil {
+		for _, u := range p.Units {
+			for name, want := range u.Manifests {
+				if got, ok := lookup(name); !ok || got != want {
+					return errors.New("invalid preparation digest")
+				}
+			}
+		}
 	}
 	for name, l := range s.part.Lists {
 		for _, raw := range l {

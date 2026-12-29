@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
@@ -16,6 +17,7 @@ import (
 // fakeModel stands in for the model: turn answers each message by calling
 // the conversation's own tool server, as OpenCode does for a model.
 type fakeModel struct {
+	mu     sync.Mutex
 	t      *testing.T
 	reason string
 	rule   string
@@ -31,6 +33,8 @@ type fakeModel struct {
 func (m *fakeModel) ToolSessions(string) (string, string) { return m.reason, m.rule }
 
 func (m *fakeModel) OpenStageSession(executor.Runner, string, []string) (Session, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	c := &chat{model: m, n: len(m.chats) + 1}
 	m.chats = append(m.chats, c)
 	return c, nil

@@ -3,7 +3,6 @@ package report
 import (
 	"slices"
 
-	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/resultdoc"
 )
@@ -24,7 +23,7 @@ func (in Input) testCases(task *taskState, e Execution, arts map[string]Artifact
 		return nil, ""
 	}
 	run := uniqueTestRun(task.manifest.Executions)
-	if !RunsTests(in.Run.Profile) || in.Attempt.Cleanup != "confirmed" || task.facts.Stage != string(domain.StageTest) ||
+	if !RunsTests(in.Run.Profile) || in.Attempt.Cleanup != "confirmed" || !in.testStage(task.facts) ||
 		!testTaskKey(e.TaskKey) || e.Name != "test.run" || !confirmedTestExit(e) || e.StdoutTruncated || e.StderrTruncated ||
 		task.facts.Status != string(task.manifest.Status) || run == nil {
 		return nil, ""

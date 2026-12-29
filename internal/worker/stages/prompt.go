@@ -24,6 +24,7 @@ const (
 
 // promptInput is what one conversation is told.
 type promptInput struct {
+	peer   bool
 	review *refutation
 	pack   *guide.Pack
 	stage  *guide.Stage
@@ -47,7 +48,11 @@ type promptInput struct {
 // guide and the form whole, the tool results and the earlier lists as far as
 // they fit, each cut with its count.
 func prompt(in promptInput) (string, error) {
-	head := []string{in.pack.Common, in.stage.Text,
+	common := in.pack.Common
+	if in.peer {
+		common = in.pack.ReviewCommon
+	}
+	head := []string{common, in.stage.Text,
 		"# 이 단계가 남기는 목록의 양식(JSON schema)\n" + string(in.pack.Form(in.stage.ID)),
 		"# 이 대화의 도구\n쓸 수 있는 도구: " + strings.Join(in.tools, ", ") + in.lacking}
 	var tail []string

@@ -66,10 +66,23 @@ type Stage struct {
 type Pack struct {
 	Common string
 	Stages []Stage
+	// Roles is keyed by the responsibility of the current conversation.
+	ReviewCommon string
+	Roles        map[string]string
+	ReviewSHA256 string
 	// SHA256 identifies the guide and the form together.
 	SHA256 string
 
-	form *form
+	form     *form
+	combined bool
+}
+
+// Combined keeps a separate output bound for independent readers.
+// Each conversation still receives the individual entry limit.
+func (p *Pack) Combined() *Pack {
+	peer := *p
+	peer.combined = true
+	return &peer
 }
 
 // Default is the guide this executable carries.
@@ -134,6 +147,29 @@ func Load(files fs.FS, schema []byte) (*Pack, error) {
 		return nil, errors.New("stages.json and the result form name different stages")
 	}
 	p.SHA256 = hex.EncodeToString(sum.Sum(nil))
+	// Keep the digest used by original jobs stable when a peer role changes.
+	roles, err := fs.Glob(files, "roles/*.md")
+	if err != nil {
+		return nil, err
+	}
+	p.Roles = make(map[string]string, len(roles))
+	for _, name := range roles {
+		text, err := read(name)
+		if err != nil || strings.TrimSpace(text) == "" {
+			return nil, fmt.Errorf("unreadable role %s", name)
+		}
+		p.Roles[strings.TrimSuffix(strings.TrimPrefix(name, "roles/"), ".md")] = text
+	}
+	p.ReviewSHA256 = hex.EncodeToString(sum.Sum(nil))
+	p.ReviewCommon = p.Common
+	if text := p.Roles["common"]; text != "" {
+		prefix, body, ok := strings.Cut(p.Common, "# 모든 단계에 공통인 지침")
+		_, rules, found := strings.Cut(body, "## 지킬 것")
+		if !ok || !found {
+			return nil, errors.New("missing shared guide rules")
+		}
+		p.ReviewCommon = prefix + text + "\n## 지킬 것" + rules
+	}
 	return p, nil
 }
 
@@ -212,6 +248,15 @@ func (p *Pack) Form(stage string) json.RawMessage {
 	node := p.form.root.Properties.parts["stages"].Properties.parts[stage]
 	for name, raw := range node.Properties.raw {
 		if !stageFields[name] {
+			if stage == "documents" && name == "promises" {
+				var one map[string]any
+				if err := json.Unmarshal(raw, &one); err != nil {
+					panic(err)
+				}
+				one["maxItems"] = p.form.mostOf(stage, name)
+				one["description"] = "문서가 사용자에게 한 약속"
+				raw, _ = marshal(one)
+			}
 			lists[name] = raw
 			need(raw)
 		}

@@ -335,7 +335,7 @@ func enqueueTx(ctx context.Context, tx pgx.Tx, actor, project, key string, canon
 	if err != nil {
 		return Run{}, err
 	}
-	revision := domain.NewAnalysisRevision(pack.SHA256)
+	revision := domain.NewAnalysisRevision(pack.ReviewSHA256)
 	r, err := readRun(tx.QueryRow(ctx, insertQueuedRunSQL, id, project, actor, key, digest, p.revision,
 		string(canonical), scheduleID, scheduledFor, pinText, event, audit.kind, audit.action, requestIDFrom(ctx), raw, revision))
 	if err != pgx.ErrNoRows {

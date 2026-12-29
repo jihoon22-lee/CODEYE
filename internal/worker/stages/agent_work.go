@@ -91,6 +91,8 @@ func (a *attempt) converse(ctx context.Context, runner executor.Runner, t talk) 
 	}
 	role := t.stage.ID
 	switch {
+	case t.role != "" && t.review == nil:
+		role = t.role
 	case t.review != nil:
 		role = "verify"
 	case t.stage.ID == "recheck":
@@ -112,6 +114,7 @@ func (a *attempt) converse(ctx context.Context, runner executor.Runner, t talk) 
 	if err != nil {
 		return talked{}, err
 	}
+	t.role, t.key = role, key
 	r := t.run(ctx, runner)
 	status, digest := nodeproto.WorkSucceeded, inputHash(r.record, t.book.Lists())
 	switch {
@@ -148,13 +151,17 @@ func (a *attempt) queueFailure(st *guide.Stage, f facts, r talked, err error) ou
 // Standalone tool execution has no live model. It contends for its node
 // resource only and does not consume an agent seat.
 func (h *Handler) runBase(ctx context.Context, job analysis.Job, t analysis.TaskSpec, runner executor.Runner) analysis.TaskResult {
-	if job.Revision == nil || (t.Stage != domain.StageBuild && t.Stage != domain.StageTest) {
+	resource := t.Stage
+	if t.Stage == domain.StageStaticAnalysis && existingSuite(t) {
+		resource = domain.StageTest
+	}
+	if job.Revision == nil || (resource != domain.StageBuild && resource != domain.StageTest) {
 		return h.cfg.Base.Run(ctx, job, t, runner)
 	}
 	if job.TakeWork == nil {
 		return pack.Failed(ReasonWorkQueue)
 	}
-	spec := nodeproto.AgentWork{Key: "tool." + domain.Digest([]byte(t.Key))[:48], Role: "tool", Resource: string(t.Stage),
+	spec := nodeproto.AgentWork{Key: "tool." + domain.Digest([]byte(t.Key))[:48], Role: "tool", Resource: string(resource),
 		InputSHA256: inputHash(job.Snapshot.Digest, job.Revision, job.Scope, t.Key), ScopeSHA256: inputHash(job.Scope, t.Key)}
 	finish, err := job.TakeWork(ctx, spec)
 	if err != nil {

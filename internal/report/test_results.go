@@ -18,6 +18,12 @@ const (
 	TestPartial = "partial"
 )
 
+// Only versioned runs place an existing suite in basic checks. The
+// stored stage and test key must agree before accepting test evidence.
+func (in Input) testStage(t TaskFacts) bool {
+	return t.Stage == string(domain.StageTest) || in.Run.AnalysisRevision != nil && in.Run.Profile == domain.ProfileStages &&
+		t.Stage == string(domain.StageStaticAnalysis) && testTaskKey(t.Key)
+}
 func testTaskKey(key string) bool { return strings.HasPrefix(key, "test.") }
 
 func testExecutions(executions []Execution) map[string]Execution {

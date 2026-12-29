@@ -141,7 +141,7 @@ func (h *Handler) Unwrap() analysis.Handler { return h.cfg.Base }
 
 // Revision lets the node advertise the precise workflow understood by this handler.
 func (h *Handler) Revision() domain.AnalysisRevision {
-	return domain.NewAnalysisRevision(h.cfg.Guide.SHA256)
+	return domain.NewAnalysisRevision(h.cfg.Guide.ReviewSHA256)
 }
 
 func (h *Handler) Info() analysis.HandlerInfo {
@@ -152,6 +152,9 @@ func (h *Handler) Info() analysis.HandlerInfo {
 // stage's task after its tools. The secrets analysis goes first of all: no
 // model reads the project before it.
 func (h *Handler) Plan(ctx context.Context, job analysis.Job) ([]analysis.TaskSpec, error) {
+	if job.Revision != nil && *job.Revision != h.Revision() {
+		return nil, domain.ErrConflict
+	}
 	base, err := h.cfg.Base.Plan(ctx, job)
 	if err != nil {
 		return nil, err
@@ -163,6 +166,11 @@ func (h *Handler) Plan(ctx context.Context, job analysis.Job) ([]analysis.TaskSp
 			return nil, errors.New("stages: a base task takes a stage's key: " + t.Key)
 		}
 		t.Stage = h.stageOf(t)
+		// Existing suites run after the build, before interpretation.
+		// The test record is reserved for additional functional trials.
+		if job.Revision != nil && t.Stage == domain.StageTest && strings.HasPrefix(t.Key, "test.") {
+			t.Stage = domain.StageStaticAnalysis
+		}
 		if h.purpose(t.Key) == obsdoc.PurposeSecrets {
 			out = append(out, t)
 			continue

@@ -189,7 +189,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 			if st.manifest == nil {
 				continue
 			}
-			ctx := DecodeContext{RunID: in.Run.ID, AttemptID: in.Attempt.ID, Snapshot: in.Snapshot, Task: st.facts, TaskExecutionID: TaskExecutionID(in.Attempt.ID, st.facts.ID, st.facts.ExecutionOrdinal), Executions: map[string]ExecutionRef{}, Source: index}
+			ctx := DecodeContext{AnalysisRevision: in.Run.AnalysisRevision, RunID: in.Run.ID, AttemptID: in.Attempt.ID, Snapshot: in.Snapshot, Task: st.facts, TaskExecutionID: TaskExecutionID(in.Attempt.ID, st.facts.ID, st.facts.ExecutionOrdinal), Executions: map[string]ExecutionRef{}, Source: index}
 			for i, e := range st.manifest.Executions {
 				id := k + "/" + e.Name
 				if e.Name == "unreported" {
@@ -391,7 +391,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 	}
 	for _, k := range keys {
 		st := states[k]
-		if !strings.HasPrefix(k, "review.") && !stageTask(k) && st.facts.Stage != string(domain.StageTest) && !st.decoded {
+		if !strings.HasPrefix(k, "review.") && !stageTask(k) && !in.testStage(st.facts) && !st.decoded {
 			known = false
 		}
 	}
@@ -471,7 +471,7 @@ func Build(in Input, reg *Registry) (Report, error) {
 			!(r.Coverage.AIReview.Status == AIReviewNotRequested && strings.HasPrefix(k, "review.")) {
 			requiredMissing = true
 		}
-		if st.facts.Stage == string(domain.StageTest) && testTaskKey(k) {
+		if in.testStage(st.facts) && testTaskKey(k) {
 			task := Task{Key: k, Status: st.facts.Status, Reason: st.facts.Reason}
 			testTasks = append(testTasks, task)
 			if st.facts.Status == string(domain.TaskSucceeded) && testResult(task, testRuns[k]) != TestPassed && !stagesTest(r, k) {

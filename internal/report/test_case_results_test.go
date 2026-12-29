@@ -56,6 +56,27 @@ func TestSplitCaseDocumentsMatchTheirExecution(t *testing.T) {
 	}
 }
 
+func TestBasicCheckResultsNeedPinnedAnalysis(t *testing.T) {
+	f, doc := caseFixture(t, "test.go")
+	f.in.Run.Profile = domain.ProfileStages
+	f.in.Tasks[0].Stage = string(domain.StageStaticAnalysis)
+	f.bindCases(t, doc)
+	fact := f.in.Tasks[0]
+	if f.in.testStage(fact) {
+		t.Fatal("changed interpretation of legacy task")
+	}
+	rev := domain.NewAnalysisRevision(domain.Digest([]byte("review")))
+	f.in.Run.AnalysisRevision = &rev
+	if !f.in.testStage(fact) {
+		t.Fatal("existing suite lost")
+	}
+	other := fact
+	other.Key = "metrics"
+	if f.in.testStage(other) {
+		t.Fatal("ordinary analyzer treated as a suite")
+	}
+}
+
 func TestCaseResultsRequireMatchingExecutionAndHideNames(t *testing.T) {
 	f, doc := caseFixture(t, "test.go")
 	f.bindCases(t, doc)

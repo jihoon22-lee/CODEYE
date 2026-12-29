@@ -150,6 +150,22 @@ func (b *Book) Preset(list string, entries []Entry) (left int) {
 	return left
 }
 
+// A saved record does not reduce a reader's own allowance on a repeat
+// analysis. The merged result remains bounded by the wire schema.
+func (b *Book) limit(list string, submission bool) int {
+	n := b.pack.form.mostOf(b.stage.ID, list)
+	if b.pack.combined && b.stage.ID == "documents" && list == "promises" {
+		cap := b.pack.form.stage("documents").Properties.parts[list].MaxItems
+		if cap != nil {
+			if submission {
+				return min(*cap, n+len(b.preset[list]))
+			}
+			return *cap
+		}
+	}
+	return n
+}
+
 // Put writes an entry of the platform's own, replacing one of the same name. A
 // list takes no more of them than the form allows either.
 func (b *Book) Put(list string, e Entry) error {
@@ -163,7 +179,7 @@ func (b *Book) Put(list string, e Entry) error {
 		return fmt.Errorf("%s.%s: %s", b.stage.ID, list, faults[0])
 	}
 	keys := b.stage.Records[list]
-	if most := b.pack.form.mostOf(b.stage.ID, list); len(b.lists[list]) >= most && !slices.ContainsFunc(b.lists[list], func(k kept) bool { return k.entry.key(keys) == e.key(keys) }) {
+	if most := b.limit(list, false); len(b.lists[list]) >= most && !slices.ContainsFunc(b.lists[list], func(k kept) bool { return k.entry.key(keys) == e.key(keys) }) {
 		return fmt.Errorf("%s.%s takes no more than %d entries", b.stage.ID, list, most)
 	}
 	b.keep(list, e, 0)
@@ -310,7 +326,7 @@ func (h *Hand) Record(list string, raw json.RawMessage) (Outcome, []Fault, error
 	if at >= 0 && b.lists[list][at].hand != h.n && !b.preset[list][key] {
 		return Outcome{}, []Fault{{keys[0], "다른 대화가 이미 쓴 이름이다. 같은 문제면 그 id를 problem_ids에 적고, 다른 것이면 새 이름으로 기록한다"}}, nil
 	}
-	if most := b.pack.form.mostOf(b.stage.ID, list); at < 0 && len(b.lists[list]) >= most {
+	if most := b.limit(list, true); at < 0 && len(b.lists[list]) >= most {
 		return Outcome{}, []Fault{{"list", fmt.Sprintf("이 목록은 %d개까지다. 같은 대상의 기록에 합쳐 그 id로 다시 기록한다", most)}}, nil
 	}
 	if faults = b.barred(list, entry.Str("id"), at >= 0); len(faults) > 0 {

@@ -51,11 +51,13 @@ const (
 
 // talk is one conversation to hold.
 type talk struct {
-	number int
-	stage  *guide.Stage
-	share  guide.Share
-	book   *guide.Book
-	review *refutation
+	role, key string
+	citations *documentReader
+	number    int
+	stage     *guide.Stage
+	share     guide.Share
+	book      *guide.Book
+	review    *refutation
 	// gaps lists what the records leave open for this conversation.
 	gaps func() []guide.Gap
 	// unseen lists the screens it used and kept no picture of, unanswered what
@@ -123,7 +125,7 @@ type talked struct {
 // its space are closed.
 func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 	begun := time.Now()
-	out.record = stagedoc.Conversation{Number: t.number, StartedAt: begun.UTC(), Share: shareIDs(t.share), Tools: map[string]stagedoc.Calls{}}
+	out.record = stagedoc.Conversation{Role: t.role, WorkKey: t.key, Number: t.number, StartedAt: begun.UTC(), Share: shareIDs(t.share), Tools: map[string]stagedoc.Calls{}}
 	out.turn.Share = t.share
 	hand := t.book.Hand(t.share)
 	files := stagetools.NewReadSet(t.source)
@@ -146,12 +148,18 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 	m.deadline = end
 	pen := newPen(t.stage, hand, t.gaps, t.mask, m.left)
 	pen.unanswered = t.unanswered
+	if t.citations != nil {
+		files.TrackLines = true
+		pen.citations = t.citations
+		pen.read = t.citations.seen
+	}
 	if t.review != nil {
 		files.TrackLines = true
 		pen.review = newReviewEvidence(t.review.problem)
+		pen.read = pen.review
 	}
 	m.over = func() bool { return pen.finished() != nil }
-	sets := []stagetools.Toolset{metered{Toolset: files, meter: m, review: pen.review}}
+	sets := []stagetools.Toolset{metered{Toolset: files, meter: m, review: pen.read}}
 	if t.commands {
 		s, err := t.spaces.Open(ctx, runner, space.Stage{ID: t.stage.ID, Packages: t.packages, KeepDatabase: t.database, Timeout: time.Until(end) + t.hold + spaceMargin, TaskID: t.taskID, AttemptEpoch: t.epoch})
 		if err != nil {

@@ -9,5 +9,5 @@ import "embed"
 // Files holds the guide as it is in the repository. The result checker for
 // use outside the platform (check_result.py) is not part of a prompt.
 //
-//go:embed stages.json *.md
+//go:embed stages.json *.md roles/*.md
 var Files embed.FS

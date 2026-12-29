@@ -131,6 +131,9 @@ func (p *Pack) DecodeStage(id string, raw []byte) (*StageResult, error) {
 	for _, name := range s.Lists {
 		r.Lists[name] = []Entry{}
 		entries, _ := v[name].([]any) // a list the form does not ask for may be left out
+		if !p.combined && id == "documents" && name == "promises" && len(entries) > p.form.mostOf(id, name) {
+			return nil, errors.New("too many promises for one reader")
+		}
 		for _, e := range entries {
 			r.Lists[name] = append(r.Lists[name], Entry(e.(map[string]any)))
 		}
@@ -166,7 +169,11 @@ func (p *Pack) Encode(r *Result) ([]byte, error) {
 		project.Scope = []string{}
 	}
 	o := object{}
-	o.put("schema_version", 1)
+	if p.combined {
+		o.put("schema_version", 2)
+	} else {
+		o.put("schema_version", 1)
+	}
 	o.put("project", project)
 	o.put("stages", inner)
 	return o.bytes()

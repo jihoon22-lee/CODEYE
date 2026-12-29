@@ -46,6 +46,28 @@ func (f facts) text() string {
 	return b.String()
 }
 
+func TestEmptyResultsNeedACompleteParse(t *testing.T) {
+	rev := domain.NewAnalysisRevision(domain.Digest(nil))
+	clean := obsdoc.Document{Analyzer: obsdoc.Analyzer{ID: "python.ruff"}, Outcome: obsdoc.Outcome{TaskStatus: domain.TaskSucceeded, ExitClass: obsdoc.ExitSuccessWithoutFindings}}
+	clean.Parse.OK = true
+	partial := clean
+	partial.Outcome.PartialParse = true
+	bad := clean
+	bad.Parse.OK = false
+	mismatch := clean
+	mismatch.Outcome.ExitClass = obsdoc.ExitSuccessWithFindings
+	for name, result := range map[string]any{"clean": clean, "partial": partial, "broken": bad, "inconsistent": mismatch, "absent": nil} {
+		t.Run(name, func(t *testing.T) {
+			w := &toolWork{job: analysis.Job{Revision: &rev}, results: map[string]analysis.TaskResult{}}
+			putTask(t, w, "ruff", domain.StageStaticAnalysis, domain.TaskSucceeded, "", analysis.MediaObservations, result)
+			note := w.tools()[0].Str("note")
+			if strings.Contains(note, "진단 0건") != (name == "clean") || strings.Contains(note, "진단 수 미확인") != (name != "clean") {
+				t.Fatal(note)
+			}
+		})
+	}
+}
+
 // TC-1708: a stage is handed what the platform's tools found for it: the
 // results the report shows first under ids a judgement names, the rest by
 // counts, and the measurements with the structure.

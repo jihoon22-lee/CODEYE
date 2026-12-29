@@ -194,6 +194,12 @@ func parseForm(raw []byte) (*form, []string, error) {
 			f.names[id] = append(f.names[id], name)
 		}
 	}
+	if cap := root.Defs.parts["reader_limit"]; cap != nil {
+		if cap.MaxItems == nil || *cap.MaxItems < 1 || f.most["documents.promises"] != 2**cap.MaxItems {
+			return nil, nil, errors.New("the combined form must hold both readers' promises")
+		}
+		f.most["documents.promises"] = *cap.MaxItems
+	}
 	return f, stages.Properties.names, nil
 }
 
