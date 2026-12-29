@@ -608,7 +608,8 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 				observations = append(observations, a.initial.observations(e.Str("id"))...)
 			}
 		}
-		t := talk{targets: targets, observations: observations, role: a.role, citations: a.citations, review: review, number: len(out.talks) + 1, stage: st, share: share, book: book, source: a.view, mask: a.mask, commands: commands,
+		assigned := a.checklistContext(st, share)
+		t := talk{targets: targets, observations: observations, role: a.role, citations: a.citations, review: review, number: len(out.talks) + 1, stage: assigned, share: share, book: book, source: a.view, mask: a.mask, commands: commands,
 			packages: st.ID == string(domain.StageBuild), database: st.ID == string(domain.StageApp), evidence: a.evidence, spaces: a.evidence.spaces, model: a.h.cfg.Model,
 			scratch: a.job.Scratch, protect: []string{a.job.Snapshot.SnapshotDir},
 			limit: within, deadline: deadline, hold: a.limits.Hold, once: a.failures > 0 && !a.answered || rest != nil, pictures: pictures, taskID: a.currentTask, epoch: a.job.Epoch,
@@ -618,7 +619,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			unseen:     func() []string { return a.guide.Unseen(st, before, book.Lists(), share) },
 			unanswered: func() []guide.Entry { return a.guide.Unanswered(st, before, book.Lists()) },
 			prompt: func(tools []string, minutes int) (string, error) {
-				in := promptInput{peer: a.job.Revision != nil, review: review, pack: a.guide, stage: st, before: before, facts: a.earlier.known(st, share, a.earlier.missed(st.ID, share, book.Lists(), data)), share: share, tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
+				in := promptInput{peer: a.job.Revision != nil, review: review, pack: a.guide, stage: assigned, before: before, facts: a.earlier.known(st, share, a.earlier.missed(st.ID, share, book.Lists(), data)), share: a.reviewQuestions(st, share), tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
 				if a.role == "usage" {
 					return usagePrompt(in, observations)
 				}
