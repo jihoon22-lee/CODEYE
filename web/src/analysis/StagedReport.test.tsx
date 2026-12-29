@@ -52,6 +52,23 @@ describe('the summary and the details of an assessment', () => {
     expect(document.activeElement).toBe(document.querySelector('[data-summary-id="problem_loan-limit"] .assessment-jump'));
   });
 
+  it('distinguishes an unsuccessful control and a normal result from the cited proof', () => {
+    const d = stagedReport(assessed);
+    const trials = d.analysis.assessment.cases[0].trials;
+    const q = trials[0];
+    trials.unshift({ ...q, control_actual: '정상 대조 실패', actual: '해석할 수 없는 결과' }, { ...q, actual: q.expected });
+    show(d);
+    const jump = document.querySelector('[data-summary-id="problem_loan-limit"]')!;
+    expect(jump.textContent).toContain(q.actual);
+    expect(jump.textContent).not.toContain('해석할 수 없는 결과');
+    fireEvent.click(jump.querySelector('.assessment-jump')!);
+    const cells = document.querySelectorAll('details[data-finding-id="problem_loan-limit"] .assessment-trial');
+    expect(cells).toHaveLength(3);
+    expect(cells[0]?.textContent).toContain('정상 대조가 예상과 달라');
+    expect(cells[1]?.textContent).toContain('기대한 대로');
+    expect(cells[2]?.textContent).toContain('재현 근거로 확인');
+  });
+
   it('shows comparable identities separately and compares the same six phases', async () => {
     open(stagedReport(assessed), { baseline: stagedReport(example, 'baseline') });
     await waitFor(() => expect(document.querySelectorAll('.assessment-delta > div')).toHaveLength(5));

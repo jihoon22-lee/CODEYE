@@ -52,6 +52,12 @@ func TestExistingSuitesUseBasicChecksAndKeepTheirOrigin(t *testing.T) {
 	if !strings.Contains(text, "pytest 통과 3, 실패 1, 건너뜀 2") || !strings.Contains(text, "app/uv.lock") || strings.Contains(text, "other/uv.lock") || strings.Contains(text, "원문과 조항") {
 		t.Errorf("unexpected handoff: %s", text[max(0, len(text)-640):])
 	}
+	for _, id := range []string{"code_review", "conformance"} {
+		text := factsText(a.tools.of(id), minFactBytes)
+		if !strings.Contains(text, "pytest 통과 3, 실패 1, 건너뜀 2") || strings.Contains(text, "다시 돌린다") {
+			t.Errorf("%s did not receive the existing run independently: %q", id, text)
+		}
+	}
 	for _, tool := range a.tools.tools() {
 		if tool.Str("name") == "test" {
 			t.Error("suite counted as analyzer")

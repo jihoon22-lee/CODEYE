@@ -87,12 +87,13 @@ type stagesRun struct {
 	tests *resultdoc.Document
 	// exclude is what the repository's settings file leaves out: the module
 	// in legacy, which has a pyproject.toml and one source file.
-	exclude  []string
-	profile  string
-	peer     bool
-	judgment bool
-	causes   []stagedoc.Cause
-	amend    func(*stagedoc.Document)
+	exclude       []string
+	profile       string
+	peer          bool
+	judgment      bool
+	causes        []stagedoc.Cause
+	amend         func(*stagedoc.Document)
+	amendJudgment func(*stagedoc.Document)
 
 	in Input
 }
@@ -381,6 +382,9 @@ func (s *stagesRun) input(t *testing.T) {
 				GuideSHA256: rev.GuideSHA256, Project: stagedoc.Project{Name: "reading-room", Revision: "unknown"}, Why: "stage_reported", StartedAt: at, EndedAt: at.Add(time.Minute),
 				Result:        json.RawMessage(`{"status":"done","verdicts":[]}`),
 				Conversations: []stagedoc.Conversation{{Number: 1, Role: "verdict", WorkKey: "recheck.verdict.0", StartedAt: at, EndedAt: at.Add(time.Minute), Records: 1, Model: "example/model", Finish: &stagedoc.Finish{Status: "done"}}},
+			}
+			if s.amendJudgment != nil {
+				s.amendJudgment(&doc)
 			}
 			body, err := stagedoc.Encode(doc)
 			if err != nil {

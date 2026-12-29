@@ -202,6 +202,10 @@ func (w *toolWork) of(stage string) facts {
 		w.structure(&f)
 	case domain.StageTest:
 		w.tests(&f)
+	case domain.StageCodeReview, domain.StageConformance:
+		if w.job.Revision != nil {
+			w.tests(&f)
+		}
 	case domain.StageApp:
 		w.appPreparation(&f)
 	}

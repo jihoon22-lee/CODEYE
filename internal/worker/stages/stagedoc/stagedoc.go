@@ -252,6 +252,7 @@ type RequirementSource struct {
 
 // Conversation is one session with the model.
 type Conversation struct {
+	Equivalence *Equivalence      `json:"equivalence,omitempty"`
 	Editorial   *Editorial        `json:"editorial,omitempty"`
 	TrialStages map[string]string `json:"trial_stages,omitempty"`
 	NeedsTrial  []string          `json:"needs_trial,omitempty"`
@@ -469,6 +470,9 @@ func (d Document) check() error {
 			work[c.WorkKey], roles[c.Role] = true, true
 		} else if c.Role != "" || c.WorkKey != "" {
 			return errors.New("unversioned assignment")
+		}
+		if c.Equivalence != nil && (!initial || c.Role != ByEffect && c.Role != ByRemedy || c.Finish == nil || c.Finish.Status != guide.StatusDone || c.Discarded || !c.Equivalence.Valid(c.Share)) {
+			return errors.New("invalid cross-batch comparison")
 		}
 		for id, stage := range c.TrialStages {
 			if !slices.Contains(c.NeedsTrial, id) || !slices.Contains([]string{"test", "app", "load"}, stage) {

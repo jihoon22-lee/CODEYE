@@ -10,7 +10,7 @@ import { analysisStagesKo } from '../locales/analysis-stages-ko';
 import { ReportIcon } from '../ReportLayout';
 import { StageState, stageTitle, useAnalysis } from './context';
 import { EarlierLine } from './Earlier';
-import { PROBLEM_ITEMS } from './model';
+import { PROBLEM_ITEMS, supportsReproduction } from './model';
 import { ReasonLines } from './NotDone';
 import { Place, Severity, Verdict } from './Problems';
 import { ResultCards } from './ResultCards';
@@ -18,12 +18,12 @@ import './assessment.css';
 
 // The same case and links are used on both sides of the summary/detail switch.
 function Action({ id, pending = false }: { id: string; pending?: boolean }) {
-  const { findings, cases, openFinding, statuses } = useAnalysis();
+  const { findings, cases, openFinding, statuses, report } = useAnalysis();
   const f = findings.get(id)!, row = cases.get(id)!;
   const n = row.text;
   const anchor = n ? f.evidence.find(e => e.id === n.evidence) : undefined;
   const location = anchor?.path && anchor.lines ? { path: anchor.path, ...anchor.lines } : f.places?.[0];
-  const trial = row.trials.find(q => q.actual && q.controlActual === q.controlExpected && q.expected !== q.actual);
+  const trial = report.includesCode ? row.trials.find(q => supportsReproduction(f, q, true)) : undefined;
   const title = n?.heading ?? f.title;
   const proof = trial?.actual ?? f.problem?.verdictReason ?? f.conditions[0]?.statement;
   const condition = trial?.condition ?? f.conditions[0]?.statement;
@@ -110,8 +110,7 @@ export function AssessmentSummary({ change, compare, baseline }: { change?: Reac
     return group.findings.slice(group.count - group.folded);
   }));
   const others = x.cases.map(c => c.finding).filter(id => !selected.has(id));
-  const proof = x.cases.filter(c => findings.get(c.finding)?.problem?.verdict === 'reproduced' &&
-    c.trials.some(q => q.experiment && q.normal && q.controlActual === q.controlExpected && q.actual !== q.expected));
+  const proof = x.cases.filter(c => c.trials.some(q => supportsReproduction(findings.get(c.finding)!, q, report.includesCode === true)));
   const incomplete = analysis.results.not_done.count > 0 || x.investigate.length > 0;
   const state = x.actions.length ? k.needsAction : incomplete ? k.needsReview : x.cases.length ? k.improve : k.read;
   const title = x.heading ?? (x.actions.length ? findings.get(x.actions[0]!)?.title : incomplete ? k.noDecision : k.noAction);

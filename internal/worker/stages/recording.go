@@ -53,7 +53,7 @@ const (
 // pen is the recording set of one conversation: what it records goes into
 // the stage's book, and finish is its last word.
 type pen struct {
-	editing      *editorialSheet
+	annotation   annotationSheet
 	trials       *trialLog
 	askedTrials  bool
 	subjects     map[string]guide.Entry
@@ -62,6 +62,7 @@ type pen struct {
 	causes       map[string]stagedoc.Cause
 	recordMu     sync.Mutex
 	direct       bool
+	usage        *documentReader
 	read         *reviewEvidence
 	citations    *documentReader
 	review       *reviewEvidence
@@ -116,8 +117,8 @@ func (p *pen) last() *guide.Proposal {
 }
 
 func (p *pen) Definitions() []stagetools.Definition {
-	if p.editing != nil {
-		return p.editing.definitions()
+	if p.annotation != nil {
+		return p.annotation.definitions()
 	}
 	list := map[string]any{"type": "string", "enum": p.stage.Lists, "description": "The list's name."}
 	text := func(s string) map[string]any { return map[string]any{"type": "string", "description": s} }
@@ -133,7 +134,14 @@ func (p *pen) Definitions() []stagetools.Definition {
 		record["trial_stage"] = map[string]any{"type": "string", "enum": []string{"test", "app", "load"}, "description": "Applicable execution for this claim: a new test, an application journey, or a concurrent/restart check."}
 		record["needs_trial"] = map[string]any{"type": "boolean", "description": "Execution is needed to settle this condition, for example a restart, competing updates or an observed user action."}
 	}
-	if p.subjects != nil {
+	if p.usage != nil {
+		record["use"] = schema([]string{"basis", "condition", "location", "quote"}, map[string]any{
+			"basis":     map[string]any{"type": "string", "enum": []string{"caller", "contract", "example", "entry"}},
+			"condition": map[string]any{"type": "string", "enum": []string{"ordinary", "exception"}},
+			"location":  text("One location from entry.locations showing that the application or its callers support this input and order."),
+			"quote":     text("Exact contiguous excerpt read at that location. The implementation of a helper alone cannot establish that an exceptional order is supported."),
+		})
+	} else if p.subjects != nil {
 		record["common_cause"] = schema([]string{"location", "cause", "trigger", "effect"}, map[string]any{
 			"location": text("One source line in both the original claim and the verdict, in file:line form."),
 			"cause":    text("The exact faulty operation or rule."),
@@ -164,8 +172,8 @@ func (p *pen) Definitions() []stagetools.Definition {
 }
 
 func (p *pen) Call(_ context.Context, name string, args json.RawMessage) stagetools.Result {
-	if p.editing != nil && name != toolFinish {
-		return p.editing.submit(name, args)
+	if p.annotation != nil && name != toolFinish {
+		return p.annotation.submit(name, args)
 	}
 	switch name {
 	case toolRecord:
@@ -248,9 +256,20 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 		Entry      json.RawMessage `json:"entry"`
 		Comparison comparison      `json:"comparison"`
 		Quote      string          `json:"quote"`
+		Use        *usageSource    `json:"use"`
 	}
 	if json.Unmarshal(orEmpty(args), &in) != nil || in.List == "" || len(in.Entry) == 0 {
 		return refusedText(refuseArguments, "list에 목록 이름, entry에 JSON 객체 하나를 준다")
+	}
+	if p.usage != nil {
+		var v guide.Entry
+		if in.List != listVerdicts || json.Unmarshal(in.Entry, &v) != nil || p.subjects[v.Str("problem_id")] == nil ||
+			in.Cause != nil || in.NeedsTrial || in.TrialStage != "" || !useDecision(v) {
+			return refusedText(refuseEntry, "배정된 사용 경로만 confirmed_by_code 또는 unconfirmed로 대조한다. 심각도, 명령, 추가 시험이나 제외 여부를 정하지 않는다.")
+		}
+		if v.Str("verdict") == guide.VerdictByCode && !p.usage.supportsUse(v, in.Use) {
+			return refusedText(refuseEntry, "entry 옆의 use에 basis, condition, locations에 적은 위치 하나를 location으로, 그 자리에서 직접 읽은 원문을 quote로 담는다. 전제나 순서를 어겼다면 그 순서를 실제로 쓰는 호출자나 명시적으로 허용한 근거가 필요하다. 없으면 unconfirmed로 기록한다.")
+		}
 	}
 	if p.trials != nil && p.stage.ID == "test" && in.List == "checks" {
 		var check guide.Entry
@@ -394,7 +413,7 @@ func (p *pen) finish(args json.RawMessage) stagetools.Result {
 // open.
 func (p *pen) refusals(status string) int {
 	switch {
-	case p.editing != nil:
+	case p.annotation != nil:
 		if status == guide.StatusDone && p.left() >= retryTime {
 			return 1
 		}
@@ -436,8 +455,8 @@ func (p *pen) retries(status string) bool {
 
 // leftOpen is what a finish that is sent back is answered with.
 func (p *pen) leftOpen(status string, gaps []guide.Gap, unseen []string, notRun, before []guide.Entry) string {
-	if p.editing != nil && len(gaps) > 0 {
-		return gaps[0].String() + " 아직 제출하지 않은 문단만 적은 뒤 끝낸다. 자료가 모자라면 partial과 이유를 적는다."
+	if p.annotation != nil && len(gaps) > 0 {
+		return gaps[0].String() + " 아직 제출하지 않은 기록만 적은 뒤 끝낸다. 자료가 모자라면 partial과 이유를 적는다."
 	}
 	lines := []string{"done으로 끝내기에는 남은 것이 있다."}
 	if status == guide.StatusPartial {

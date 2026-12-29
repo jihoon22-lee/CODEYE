@@ -10,6 +10,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
 func (a *attempt) assignment(st *guide.Stage, role string) (*guide.Stage, bool) {
@@ -19,7 +20,7 @@ func (a *attempt) assignment(st *guide.Stage, role string) (*guide.Stage, bool) 
 	}
 	copy := *st
 	switch role {
-	case "checks", "architecture", "flow", "recovery", "editor", "writer":
+	case "checks", "architecture", "flow", "recovery", "editor", "writer", stagedoc.ByEffect, stagedoc.ByRemedy:
 		copy.Text = text
 	case "functional", "journey_qa", "resilience":
 		copy.Text = strings.Join([]string{text, a.guide.Roles["experiment"]}, "\n\n")
@@ -34,7 +35,7 @@ func (a *attempt) assignment(st *guide.Stage, role string) (*guide.Stage, bool) 
 			subject = "contract"
 		}
 		copy.Text = strings.Join([]string{text, a.guide.Roles[subject]}, "\n\n")
-	case "verdict":
+	case "verdict", "usage":
 		copy.Text = text
 	case "referee":
 		copy.Text = text + "\n\n" + a.guide.Roles["verdict"]

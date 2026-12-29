@@ -15,11 +15,12 @@ import (
 // The first judgment is a sealed input. QA may contribute observations
 // about it, never edit it in place or reopen every case indiscriminately.
 type assessment struct {
-	first    outcome
-	original map[string]bool
-	requests []trialRequest
-	trials   []stagedoc.Trial
-	causes   map[string]stagedoc.Cause
+	first           outcome
+	original        map[string]bool
+	requests        []trialRequest
+	trials          []stagedoc.Trial
+	causes          map[string]stagedoc.Cause
+	representatives map[string]string
 }
 
 type trialRequest struct {
@@ -46,6 +47,7 @@ func (a *attempt) assess(out outcome) *assessment {
 		decisions[v.Str("problem_id")] = v
 	}
 	h.causes = stagedoc.AcceptedCauses(out.talks)
+	h.representatives = stagedoc.Representatives(out.talks, a.reviewedClaims(out.lists[listVerdicts]))
 	requested := map[string]bool{}
 	stages := map[string]string{}
 	for _, c := range out.talks {
@@ -71,7 +73,12 @@ func (a *attempt) assess(out outcome) *assessment {
 		if len(a.disputes[id]) == 0 && !requested[id] && !high && s.Verdict != guide.VerdictUnconfirmed {
 			continue
 		}
-		if c := h.causes[id]; c.Signature != "" && s.Confirmed() && c.Within(e.Strs("locations")) && c.Within(v.Strs("locations")) {
+		if head, compared := h.representatives[id]; compared {
+			if seen[head] {
+				continue
+			}
+			seen[head] = true
+		} else if c := h.causes[id]; c.Signature != "" && s.Confirmed() && c.Within(e.Strs("locations")) && c.Within(v.Strs("locations")) {
 			key := inputHash(c.Signature, c.Location, s.Severity, s.Occurs, s.Item)
 			if seen[key] {
 				continue
@@ -319,6 +326,7 @@ func (a *attempt) afterTrials(ctx context.Context, st *guide.Stage, f facts, run
 		m.omitted++
 	}
 	post.lists = m.book.Lists()
+	h.representatives = stagedoc.Representatives(h.first.talks, a.reviewedClaims(post.lists[listVerdicts]))
 	post.limitations = uniqueStrings(append(slices.Clone(base.limitations), post.limitations...))
 	var gaps []string
 	for _, r := range []outcome{base, post} {
