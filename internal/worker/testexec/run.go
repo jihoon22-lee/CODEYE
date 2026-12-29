@@ -408,11 +408,15 @@ func missingEnvironment(key, runner string, res executor.Result, results testRes
 		return dependenciesUnavailable
 	case key == "go" && results.counts.Total() == 0 && goToolchainTooOld.Match(res.Stderr.Data):
 		return govet.ReasonToolchain
+	case runner == "node-test" && !results.hasTests() && nodeTestUnsupported.Match(res.Stderr.Data):
+		return toolUnavailable
 	case runner == "playwright" && results.counts.Passed == 0 && playwrightBrowserMissing(res):
 		return toolUnavailable
 	}
 	return ""
 }
+
+var nodeTestUnsupported = regexp.MustCompile(`(?m)^.*node(?:\.exe)?: bad option: --test(?:-reporter=tap|-concurrency=1)?\r?$`)
 
 // goToolchainTooOld is the go command's own refusal to run a module that
 // requires a newer Go while it may not switch toolchains.

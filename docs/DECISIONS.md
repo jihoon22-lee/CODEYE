@@ -291,6 +291,7 @@
 | [A305](decisions/stages.md#분석-단계) | 자체 시험에서 비교할 항목을 실행 전에 정한다 |
 | [A306](decisions/stages.md#분석-단계) | 변경 전 값을 다시 쓰는 경로의 근거를 확인한다 |
 | [A307](decisions/stages.md#분석-단계) | 실모델 평가는 시험 서비스와 별도 검증의 자리를 함께 센다 |
+| [A308](decisions/execution.md#소스와-실행) | 패키지 밖의 Node.js 시험을 명시적으로 선택한다 |
 
 ## 지운 기능의 결정
 

@@ -55,13 +55,18 @@ func (h *Handler) commandWith(goTool *govet.Handler, job analysis.Job, p testPla
 		}
 		return executor.Spec{Executable: goTool.Executable(), Args: goplan.Arguments(p.args, h.tools.GoTestRun, h.tools.GoRace), Env: env}, ""
 	case isJavaScript(key):
-		if h.tools.Node == "" || h.tools.Npm == "" {
+		if h.tools.Node == "" || !p.standaloneNode && h.tools.Npm == "" {
 			return executor.Spec{}, toolUnavailable
 		}
 		if p.dependencies && !javascriptDependencies(job, p.dir) {
 			return executor.Spec{}, dependenciesUnavailable
 		}
 		env := nativeEnv(joinPath([]string{filepath.Dir(h.tools.Node)}, toolPath))
+		if p.standaloneNode {
+			env["CI"] = "true"
+			args := append([]string{"--test", "--test-reporter=tap", "--test-concurrency=1", "--"}, p.args...)
+			return executor.Spec{Executable: h.tools.Node, Args: args, Env: env}, ""
+		}
 		env["npm_config_offline"] = "true"
 		env["npm_config_audit"] = "false"
 		env["npm_config_fund"] = "false"

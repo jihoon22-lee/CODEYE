@@ -359,6 +359,9 @@ func gatherResults(p testPlan, key, scratch string, res executor.Result) (name s
 		}
 	}
 	if name == "node-test" {
+		if p.standaloneNode {
+			return name, nodeResults(res.Stdout.Data, p.args...)
+		}
 		return name, nodeResults(res.Stdout.Data)
 	}
 	root, err := os.OpenRoot(scratch)

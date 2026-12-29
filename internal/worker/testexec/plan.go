@@ -36,8 +36,9 @@ type testPlan struct {
 	pythonSource     bool // import the current module's src layout in an existing suite
 	// nodeReporter: a node-test script names its own --test-reporter, so
 	// the runner's output is whatever that reporter writes.
-	nodeReporter bool
-	cargoHome    string // verified cache for this module, or a fresh scratch home
+	nodeReporter   bool
+	standaloneNode bool
+	cargoHome      string // verified cache for this module, or a fresh scratch home
 }
 
 func task(key, dir, title string, args ...string) testPlan {
@@ -136,6 +137,9 @@ func javascriptPlans(job analysis.Job) ([]testPlan, error) {
 			p.dependencies = pkg.Dependencies
 			out = append(out, p)
 		}
+	}
+	if job.Revision != nil {
+		out = append(out, standaloneNodePlans(job, len(pkgs))...)
 	}
 	return withOmissions(out, "javascript", omitted), nil
 }
