@@ -281,6 +281,7 @@
 | [A295](decisions/execution.md#소스와-실행) | Python 기존 시험에서 같은 모듈의 src 배치를 인식한다 |
 | [A296](decisions/stages.md#분석-단계) | 검토 자료의 범위와 제품의 지원 범위를 구분한다 |
 | [A297](decisions/stages.md#분석-단계) | 점검 방법에 적힌 예상과 제품이 보장하는 결과를 따로 확인한다 |
+| [A298](decisions/stages.md#분석-단계) | 소견에는 살펴본 기능을 밝히고 미확인 문제는 다음 확인 방법으로 안내한다 |
 
 ## 지운 기능의 결정
 

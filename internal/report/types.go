@@ -23,7 +23,7 @@ const (
 	BuilderID     = "codeye-report"
 	// Stored revisions keep their original builder and schema. Bump this
 	// version when the same accepted inputs would produce a different report.
-	BuilderVersion             = "46"
+	BuilderVersion             = "47"
 	TestCaseResultsSince       = 19
 	AnalysisEvidenceSince      = 17
 	GoTestFailureEvidenceSince = 18
@@ -70,7 +70,8 @@ const (
 	// ResultGradeSince (grade.go) is 36, TidyUpSince 37, ToolchainVersionsSince 38,
 	// AIReviewOptionalSince (build_ai_review.go) 39, DirectReviewSince
 	// (review_direct.go) 40, AnalysisSince (analysis.go) 43, SeldomFoldedSince
-	// (analysis.go) 44, SharedPrioritiesSince (analysis.go) 45, AssessmentSince (assessment.go) 46.
+	// (analysis.go) 44, SharedPrioritiesSince (analysis.go) 45, AssessmentSince (assessment.go) 46,
+	// FollowUpSince (render_assessment.go) 47.
 )
 
 // Why a located code or document evidence of a finding has no excerpt

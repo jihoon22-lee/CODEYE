@@ -141,6 +141,44 @@ func (a *attempt) compose(ctx context.Context, st *guide.Stage, runner executor.
 	return a.editReport(ctx, st, runner, cards, writerCount(cards))
 }
 
+// A lead with no confirmed cases still needs the subject of the review.
+// Supply functional descriptions and outstanding checks, never the text
+// of rejected claims, a checkout path, or a transcript of the run.
+func editorialScope(f *facts, before *guide.Result) {
+	var areas, remaining []string
+	seen := make(map[string]bool)
+	for _, id := range []string{"environment", "structure"} {
+		entry := before.Stages[id]
+		if entry == nil || entry.Status != guide.StatusDone && entry.Status != guide.StatusPartial {
+			continue
+		}
+		list := "components"
+		if id == "structure" {
+			list = "modules"
+		}
+		for _, e := range entry.Lists[list] {
+			if role := short(e.Str("role"), 320); role != "" && !seen[role] {
+				areas = append(areas, jsonLine(guide.Entry{"role": role}))
+				seen[role] = true
+			}
+		}
+		if len(areas) > 0 {
+			break
+		}
+	}
+	for _, id := range []string{"build", "static_analysis", "code_review", "conformance", "test", "app", "load", "recheck"} {
+		entry := before.Stages[id]
+		if entry == nil || entry.Status != guide.StatusPartial && entry.Status != guide.StatusNotDone {
+			continue
+		}
+		if note := short(entry.Unblock, 280); note != "" {
+			remaining = append(remaining, jsonLine(guide.Entry{"stage": id, "next": note}))
+		}
+	}
+	f.add("분석 대상의 역할 · 확인한 동작과 구분한다", areas...)
+	f.add("확인하지 못한 범위를 다시 볼 조건", remaining...)
+}
+
 // Writer sessions release their seats before the editor joins. A slow
 // author cannot spend the time reserved for the final overview.
 func (a *attempt) editReport(ctx context.Context, st *guide.Stage, runner executor.Runner, cards []guide.Entry, authors int) outcome {
@@ -186,6 +224,7 @@ func (a *attempt) editReport(ctx context.Context, st *guide.Stage, runner execut
 		work[detailAssignments] = cards
 	}
 	if ctx.Err() == nil {
+		editorialScope(&f, a.before)
 		jobs := []reader{{role: "editor", shares: []guide.Share{work}}}
 		replies = append(replies, a.readers(ctx, st, f, runner, jobs)...)
 	}

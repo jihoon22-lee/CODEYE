@@ -4,7 +4,7 @@ import { label } from '../format';
 import { assessmentKo as k } from '../locales/assessment-ko';
 import { CommandRefs } from './Commands';
 import { useAnalysis } from './context';
-import { supportsReproduction, type AssessmentCase, type CaseTrial } from './model';
+import { followUp, supportsReproduction, type AssessmentCase, type CaseTrial } from './model';
 
 function Pair({ title, children, difference = false }: { title: string; children?: ReactNode; difference?: boolean }) {
   if (!children) return null;
@@ -34,15 +34,15 @@ function Trial({ trial: q, finding }: { trial: CaseTrial; finding: Finding }) {
 }
 
 export function AssessmentDetail({ f, row, children }: { f: Finding; row: AssessmentCase; children: ReactNode }) {
-  const { backToSummary } = useAnalysis();
+  const { backToSummary, report } = useAnalysis();
   const n = row.text;
-  const pending = f.problem?.verdict === 'unconfirmed';
+  const pending = f.problem?.item !== 'improvement' && !['confirmed_by_code', 'reproduced'].includes(f.problem?.verdict ?? '');
   const impact = n?.impact ?? f.impact;
   const verify = n?.verify ?? f.verification.join(' ');
   const action = n?.action ?? f.recommendation;
   const actual = f.problem?.verdictReason;
   return <div className="assessment-case">
-    {impact && <p className="assessment-impact">{impact}</p>}
+    {impact && <p className="assessment-impact">{pending && <b>{k.possibleImpact} </b>}{impact}</p>}
     {row.trials.length === 0 && <div className="assessment-trial">
       <dl>
         <Pair title={k.trigger}>{f.conditions.map(c => c.statement).join(' ')}</Pair>
@@ -52,11 +52,12 @@ export function AssessmentDetail({ f, row, children }: { f: Finding; row: Assess
     </div>}
     {row.trials.map((q, i) => <Trial key={i} trial={q} finding={f} />)}
     {n && <section><h6>{k.cause}</h6><p>{n.cause}</p></section>}
-    {row.trials.length > 0 && actual && <section><h6>{pending ? k.remaining : k.why}</h6><p>{actual}</p></section>}
+    {row.trials.length > 0 && actual && <section><h6>{pending ? k.remaining : k.why}</h6><p className="assessment-reason">{actual}</p></section>}
     {row.dissent.length > 0 && <section><h6>{k.dissent}</h6><ul className="assessment-dissent">
       {row.dissent.map((o, i) => <li key={i}><b>{label(k.statuses, o.result)}</b> {o.note}</li>)}
     </ul></section>}
-    {action && <section><h6>{pending ? k.check : k.remedy}</h6><p>{action}</p></section>}
+    {pending && <section><h6>{k.check}</h6><p>{k[followUp(row, report.includesCode === true)]}</p></section>}
+    {action && <section><h6>{pending ? k.ifConfirmed : k.remedy}</h6><p>{action}</p></section>}
     {verify && <section><h6>{k.verify}</h6><p>{verify}</p></section>}
     <details className="assessment-original"><summary>{k.original}</summary>
       {n && f.title !== n.heading && <p><b>{k.originalName}</b> {f.title}</p>}
