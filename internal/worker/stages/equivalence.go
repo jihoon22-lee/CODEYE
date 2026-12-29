@@ -136,7 +136,7 @@ func (a *attempt) includeSharedCauses(out outcome, selected map[string]bool, cla
 
 // Review only overlaps involving newly reported QA claims. The two
 // readers see the prior representative, without the votes or its ranking.
-func (a *attempt) trialComparisons(first map[string]string, claims map[string]stagedoc.ReviewedClaim) []guide.Entry {
+func (a *attempt) trialComparisons(first map[string]string, claims map[string]stagedoc.ReviewedClaim, sessions []stagedoc.Conversation) []guide.Entry {
 	selected := map[string]bool{}
 	for id, q := range claims {
 		if !q.FromQA {
@@ -147,6 +147,25 @@ func (a *attempt) trialComparisons(first map[string]string, claims map[string]st
 				continue
 			}
 			selected[id], selected[other] = true, true
+		}
+	}
+	if len(selected) == 0 {
+		return nil
+	}
+	notes := stagedoc.TrialSuggestions(first, a.initial.first.talks, sessions, claims)
+	if len(notes) > 0 {
+		for id := range notes {
+			selected[id] = true
+		}
+		rows := a.matchRows(selected, claims)
+		// Additional evidence must never split the original QA comparisons
+		// or leave a new single-record batch with no reader.
+		jobs := comparisonJobs(rows, a.limits.PromptBytes)
+		if len(jobs) > 0 && len(jobs[0].shares) == 1 && len(jobs[0].shares[0][comparisonClaims]) == len(rows) {
+			return rows
+		}
+		for id := range notes {
+			delete(selected, id)
 		}
 	}
 	return a.matchRows(selected, claims)

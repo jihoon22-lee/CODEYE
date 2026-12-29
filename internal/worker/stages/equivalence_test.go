@@ -327,3 +327,49 @@ func TestUnsignedMatchRequiresSeparateBatchesAndConfirmedEvidence(t *testing.T) 
 		t.Error("pending claim grouped")
 	}
 }
+
+func TestTrialReadersSeeTheSuggestionOnlyAfterReproduction(t *testing.T) {
+	r := newRig(t, testBase(), Limits{}, nil)
+	r.peer()
+	a := editorialCases(r, 3)
+	issues := a.before.Stages["code_review"].Lists
+	issues[listProblems][0]["result_item"] = guide.ItemImprovement
+	a.before.Stages["app"] = &guide.StageResult{Lists: map[string][]guide.Entry{listProblems: issues[listProblems][2:]}}
+	issues[listProblems] = issues[listProblems][:2]
+	verdicts := a.before.Stages["recheck"].Lists[listVerdicts]
+	pair := func(left, right string) []stagedoc.Conversation {
+		return []stagedoc.Conversation{{Role: "verdict", Share: []string{left, right}, Finish: &stagedoc.Finish{Status: guide.StatusDone},
+			Causes: []stagedoc.Cause{
+				{ProblemID: left, Location: "app/main.py:4", Signature: left},
+				{ProblemID: right, Location: "app/main.py:4", Signature: left},
+			}}}
+	}
+	a.initial = &assessment{first: outcome{talks: pair("case-0", "case-1")}, original: map[string]bool{"case-0": true, "case-1": true}}
+	late := pair("case-1", "case-2")
+	for _, state := range []string{guide.VerdictByCode, guide.VerdictReproduced} {
+		verdicts[1]["verdict"], verdicts[2]["verdict"] = state, state
+		claims := a.reviewedClaims(verdicts)
+		rows := a.trialComparisons(nil, claims, late)
+		want := []string{"case-1", "case-2"}
+		if state == guide.VerdictReproduced {
+			want = []string{"case-0", "case-1", "case-2"}
+		}
+		var ids []string
+		for _, row := range rows {
+			ids = append(ids, row.Str("id"))
+			if row.Str("verdict") != "" || row.Str("result_item") != "" {
+				t.Error("verdict or category leaked to a comparison reader")
+			}
+		}
+		if !slices.Equal(ids, want) {
+			t.Fatalf("%s: compared %v, want %v", state, ids, want)
+		}
+	}
+	claims := a.reviewedClaims(verdicts)
+	room := a.limits.PromptBytes
+	issues[listProblems][0]["title"] = strings.Repeat("a", room)
+	rows := a.trialComparisons(nil, claims, late)
+	if len(rows) != 2 || rows[0].Str("id") != "case-1" || rows[1].Str("id") != "case-2" || len(comparisonJobs(rows, room)) != 2 {
+		t.Fatal("oversized suggestion displaced the original comparison")
+	}
+}
