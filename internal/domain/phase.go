@@ -29,6 +29,18 @@ var AnalysisPhases = []struct {
 	{PhaseReport, []Stage{StageSummary}},
 }
 
+// InitialJudgmentTask shares the recheck stage with its post-QA decision.
+const InitialJudgmentTask = "stage.judgment"
+
+// InitialJudgmentResult keeps the evidence of an interrupted review without
+// crediting it with a final decision. Other outcomes already say what is missing.
+func InitialJudgmentResult(status string) string {
+	if status == "done" {
+		return "partial"
+	}
+	return status
+}
+
 // PhaseResult summarizes the work recorded, independently of how tasks
 // ended. No result is available while any record is missing. Explicitly
 // inapplicable work is outside the denominator.

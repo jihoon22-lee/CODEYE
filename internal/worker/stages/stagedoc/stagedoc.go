@@ -36,7 +36,7 @@ const (
 	TaskPrefix = "stage."
 	// JudgmentTask records the decisions that directed QA. The recheck record
 	// is their final projection, including only applicable updates from QA.
-	JudgmentTask = TaskPrefix + "judgment"
+	JudgmentTask = domain.InitialJudgmentTask
 
 	// MediaOutput is a command's saved output, MediaScreen a saved screen.
 	MediaOutput = "text/plain"

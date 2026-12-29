@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
@@ -19,8 +20,8 @@ func (s *stagesRead) readJudgments() {
 		// A stopped run may keep its earlier evidence, but the absent
 		// follow-up is visible even if no case would have required it.
 		view := *first
-		if view.part.Status == guide.StatusDone {
-			view.part.Status = guide.StatusPartial
+		if status := domain.InitialJudgmentResult(first.part.Status); status != first.part.Status {
+			view.part.Status = status
 			view.part.Reason = "실행 뒤 최종 판정 기록을 확인하지 못했다"
 		}
 		s.records["recheck"] = &view

@@ -2,7 +2,7 @@
 // from stored, structured facts only. It is pure: the store loads the facts in
 // one statement and both the project list and the run detail call Compute, so
 // the two views cannot disagree about the same facts. Model narratives, worker
-// clocks and task keys are never inputs.
+// clocks and guesses about undeclared stages are never inputs.
 package progress
 
 import (
@@ -69,6 +69,9 @@ type Task struct {
 	// became of the stage; "" until it ended, and from a node that does not
 	// say.
 	RecordStatus string
+	// InitialJudgment identifies the pre-QA decision within a declared recheck
+	// stage. The later decision is authoritative regardless of task ID order.
+	InitialJudgment bool
 	// Conversation is the conversation a running stage task said it holds.
 	Conversation *Conversation
 }
@@ -110,6 +113,11 @@ type Run struct {
 	FinalizingAt *time.Time
 	// ReportAt is when a report revision of the current attempt was published.
 	ReportAt *time.Time
+	// Review marks a run with a pinned review revision. PublishedRecords
+	// contains only the records accepted by the report builder on this
+	// attempt. A nil map means an older publication without that projection.
+	Review           bool
+	PublishedRecords map[string]string
 	// AttemptReason is the current attempt's completion reason ("" if none).
 	AttemptReason string
 	// QueueReason is the controller's reason for ending the run (failed or
@@ -250,6 +258,9 @@ func stagedStages(r Run, byStage map[domain.Stage][]Task, fixed bool) []Stage {
 			s = withReport(s, report(r))
 		}
 		s = withRecord(s, byStage[key])
+		if r.Review && r.ReportAt != nil && r.PublishedRecords != nil {
+			s.RecordStatus = r.PublishedRecords[s.Key]
+		}
 		out = append(out, s)
 	}
 	return out
@@ -258,13 +269,21 @@ func stagedStages(r Run, byStage map[domain.Stage][]Task, fixed bool) []Stage {
 // withRecord adds what the stage's own task told of it: the conversation it
 // holds while it runs, or what its record says once the stage has ended.
 func withRecord(s Stage, tasks []Task) Stage {
+	var first string
 	for _, t := range tasks {
 		switch {
 		case t.Status == domain.TaskRunning && t.Conversation != nil:
 			s.Conversation = t.Conversation
 		case t.Status.Terminal() && s.FinishedAt != nil && t.RecordStatus != "":
-			s.RecordStatus = t.RecordStatus
+			if t.InitialJudgment {
+				first = t.RecordStatus
+			} else {
+				s.RecordStatus = t.RecordStatus
+			}
 		}
+	}
+	if s.RecordStatus == "" {
+		s.RecordStatus = domain.InitialJudgmentResult(first)
 	}
 	return s
 }

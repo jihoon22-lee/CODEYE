@@ -3631,7 +3631,7 @@ components:
           finished: {type: integer, minimum: 0}
           succeeded: {type: integer, minimum: 0}
           record_status:
-            description: 기록이 하나라도 없으면 null. 해당 없음은 분모에서 빼고, 모두 해당 없으면 not_applicable.
+            description: 기록이 하나라도 없으면 null. 현재 시도에 교차 검토 보고서가 게시된 경우에는 누락을 not_done으로 합산한다. 해당 없음은 분모에서 빼고, 모두 해당 없으면 not_applicable.
             oneOf: [{$ref: '#/components/schemas/StageRecordStatus'}, {type: 'null'}]
     StageView:
       type: object
@@ -3672,7 +3672,8 @@ components:
             - {type: 'null'}
           description: >-
             profile이 stages인 실행에서 끝난 단계의 기록이 적은 결과. state는 task가 어떻게 끝났는지이고 이 값은 그 단계가 무엇을 했는지다.
-            끝나지 않은 단계, 기록을 남기지 못한 단계, 결과를 보내지 않는 노드의 단계, 다른 profile에서는 null. summary는 보고서가 게시된 뒤에 준다.
+            끝나지 않은 단계, 기록을 남기지 못한 단계, 다른 profile에서는 null. summary는 보고서가 게시된 뒤에 준다.
+            교차 검토의 recheck는 최종 판정을 사용하고 초기 done만 있으면 partial이다. 게시된 채택 결과가 없으면 노드의 기록 상태를 사용하며 둘 다 없으면 null.
         conversation:
           oneOf:
             - type: object

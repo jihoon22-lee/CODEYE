@@ -550,7 +550,7 @@
 | qa | 실행 QA | test, app, load |
 | report | 보고서 작성 | summary와 게시 상태 |
 
-`planned`, `finished`, `succeeded`는 해당 기록의 task 수다. 계획 전 분모는 null이다. 실행 중인 작업이 없고 미완료 작업이 대기 중이면 `state`는 waiting이다. `record_status`는 하나라도 미기록이면 null이다. 해당 없음은 빼고 모두 했으면 done, 전혀 못 했으면 not_done, 일부만 했으면 partial이다. 모두 해당 없으면 not_applicable이다. 이전 test에 섞인 시험은 분리해 세지 않는다.
+`planned`, `finished`, `succeeded`는 해당 기록의 task 수다. 계획 전 분모는 null이다. 실행 중인 작업이 없고 미완료 작업이 대기 중이면 `state`는 waiting이다. `record_status`는 하나라도 미기록이면 null이다. 다만 현재 시도에 교차 검토 보고서가 게시되면 보고서처럼 누락된 세부 기록을 `not_done`으로 합산한다. 세부 `stages`의 누락 값은 계속 null이다. 해당 없음은 빼고 모두 했으면 done, 전혀 못 했으면 not_done, 일부만 했으면 partial이다. 모두 해당 없으면 not_applicable이다. 이전 test에 섞인 시험은 분리해 세지 않는다.
 
 `GET /runs/{id}`의 문서는 SSE `run.view` 이벤트와 같다. 주요 필드의 의미는 다음과 같다. 형식은 OpenAPI의 `RunView`와 [`examples/run-progress.json`](../examples/run-progress.json)을 따른다. 입력이 같아 생략된 run은 [`examples/run-skipped.json`](../examples/run-skipped.json), 진행 중인 단계별 분석은 [`examples/run-stages.json`](../examples/run-stages.json)이다.
 
@@ -584,7 +584,7 @@
   - `counts`는 0이 아닌 비성공 종료 상태별 건수(`failed`, `timed_out`, `cancelled`, `unsupported`, `skipped_policy`, `budget_exhausted`)다.
   - `reasons`는 종료 task의 사유 코드를 중복 제거·정렬한 목록이다.
   - 시각은 서버가 task 전이를 수용한 DB 시각이다.
-  - `record_status`는 끝난 단계의 기록이 말한 결과 `done`, `partial`, `not_done`, `not_applicable`이다. 작업의 상태인 `state`와 따로다. 앱을 띄우지 못한 단계는 `state`가 `succeeded`이고 `record_status`가 `not_done`이다. 단계별 분석이 아니거나 끝나지 않은 단계, 기록을 남기지 못한 단계, 기록 상태를 보내지 않는 노드에서는 null이다.
+  - `record_status`는 끝난 단계의 기록이 말한 결과 `done`, `partial`, `not_done`, `not_applicable`이다. 작업의 상태인 `state`와 따로다. 앱을 띄우지 못한 단계는 `state`가 `succeeded`이고 `record_status`가 `not_done`이다. 단계별 분석이 아니거나 끝나지 않은 단계와 기록을 남기지 못한 단계에서는 null이다. 교차 검토의 `recheck`는 최종 판정을 사용한다. 초기 판정만 남으면 초기 `done`을 `partial`로 표시한다. 게시 뒤에는 보고서가 채택한 세부 결과를 사용한다. 이 값이 없는 이전 게시나 게시 전에는 노드가 보낸 기록 상태만 읽고 상태가 없으면 null이다.
   - `conversation`은 대화를 여럿 여는 단계가 지금 하는 대화의 `{number, total}`이다. 대화가 하나인 단계와 진행 중이 아닌 단계에서는 null이다.
 - `key`와 `state`는 열린 문자열로 다룬다. 모르는 값을 성공으로 읽지 않는다.
 - 노드 이벤트 `task_created`의 선택 필드 `stage`가 알 수 없는 값이면 422다.

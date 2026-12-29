@@ -10,6 +10,31 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/storage/postgres"
 )
 
+func TestRecordedStagesForReviewProgress(t *testing.T) {
+	if recordedStages(report.Report{}) != nil || recordedStages(stagesReport(t)) != nil {
+		t.Fatal("legacy publication")
+	}
+	raw, err := os.ReadFile("../../examples/report-assessment.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := report.Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Analysis.Stages[0].Recorded = false
+	records := recordedStages(r)
+	if records == nil {
+		t.Fatal("missing projection")
+	}
+	for _, s := range r.Analysis.Stages {
+		v, ok := records[s.ID]
+		if s.Recorded != ok || ok && s.Status != v {
+			t.Fatal(s.ID, s.Recorded, v)
+		}
+	}
+}
+
 func stagesReport(t *testing.T) report.Report {
 	t.Helper()
 	raw, err := os.ReadFile("../../examples/report-stages.json")
