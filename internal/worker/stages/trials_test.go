@@ -34,9 +34,50 @@ func TestNoSavedTrialOutputIsNotAReproduction(t *testing.T) {
 	}
 }
 
+func TestTrialRepeatKeepsIndependentOutputsWhenStorageIsIncomplete(t *testing.T) {
+	for _, lost := range []string{"C2", "C4", "both"} {
+		one := stagedoc.Trial{ProblemID: "old", Expected: "unchanged", Control: "normal", ControlExpected: "ok", Actual: "changed", ControlActual: "error", Normal: "C1", Experiment: "C2"}
+		two := one
+		two.ControlActual, two.Normal, two.Experiment, two.CommandsAtPlan = "ok", "C3", "C4", 2
+		session := []stagedoc.Conversation{{Trials: []stagedoc.Trial{one, two}}}
+		var commands []stagedoc.Command
+		for _, id := range []string{"C1", "C2", "C3", "C4"} {
+			if id == lost || lost == "both" && (id == "C2" || id == "C4") {
+				continue
+			}
+			commands = append(commands, stagedoc.Command{ID: id, Output: &stagedoc.Output{SavedBytes: 4}})
+		}
+		if !dropUnsaved(session, commands) {
+			t.Error("incomplete storage not reported")
+		}
+		rows := session[0].Trials
+		switch lost {
+		case "C2":
+			if len(rows) != 1 || rows[0] != two {
+				t.Errorf("intact observation lost: %v", rows)
+			}
+		case "C4":
+			if len(rows) != 2 || rows[0] != one || rows[1].Observed() {
+				t.Errorf("first observation changed: %v", rows)
+			}
+		case "both":
+			if len(rows) != 1 || rows[0].Observed() || rows[0].Expected != one.Expected {
+				t.Errorf("lost plan: %v", rows)
+			}
+		}
+	}
+}
+
 func TestQAOnlySubmitsTheNewFinding(t *testing.T) {
 	var initial bool
 	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+		if initial && strings.Contains(c.texts[0], "담당 질문 · 같은 문제의") {
+			if slices.Contains(c.tools(), "read_file") || len(c.share()) != 0 || strings.Contains(c.texts[0], "수량 검사를 건너뛴다") {
+				t.Error("comparison exposed the judgment")
+			}
+			c.record("groups", object{"sets": [][]int{}})
+			return c.finish("done", "", "")
+		}
 		if initial && !slices.Equal(c.share(), []string{"from-qa"}) {
 			t.Fatalf("repeated settled issue: %v", c.share())
 		}
@@ -53,7 +94,7 @@ func TestQAOnlySubmitsTheNewFinding(t *testing.T) {
 	fresh := problem("from-qa", "error", "medium", object{"locations": []any{"app/main.py:4"}})
 	a.before.Stages["test"] = &guide.StageResult{Status: "done", Lists: map[string][]guide.Entry{"problems": {guide.Entry(fresh)}}}
 	r.run(stageTask("recheck"))
-	if len(r.parts["recheck"].Lists["verdicts"]) != 4 || len(r.docs["recheck"].Conversations) != 1 || len(r.docs["judgment"].Conversations) != 1 {
+	if len(r.parts["recheck"].Lists["verdicts"]) != 4 || len(r.docs["recheck"].Conversations) != 3 || len(r.docs["judgment"].Conversations) != 1 {
 		t.Fatal("decisions were lost")
 	}
 }
@@ -94,7 +135,7 @@ func TestTrialTargetsDistinguishOperationsOnTheSameLine(t *testing.T) {
 }
 
 func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
-	for _, variant := range []string{"difference", "matched", "bad-control", "interrupted"} {
+	for _, variant := range []string{"difference", "matched", "bad-control", "repeat", "interrupted"} {
 		t.Run(variant, func(t *testing.T) {
 			var follow bool
 			r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
@@ -118,7 +159,11 @@ func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
 						denied("record", object{"list": "verdicts", "entry": v})
 						if follow {
 							v["evidence"] = []string{"C2", "C3"}
-							if variant == "difference" {
+							if variant == "repeat" {
+								denied("record", object{"list": "verdicts", "entry": v})
+								v["evidence"] = []string{"C4", "C5"}
+							}
+							if variant == "difference" || variant == "repeat" {
 								c.record("verdicts", v)
 								continue
 							}
@@ -139,6 +184,8 @@ func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
 					run("earlier")
 					denied("trial", play("case-1"))
 					c.use("trial", play("case-0"))
+					retry := object{"action": "repeat", "problem_id": "case-0"}
+					denied("trial", retry)
 					run("normal")
 					run("experiment")
 					for _, origin := range []string{"new", "existing"} {
@@ -153,7 +200,7 @@ func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
 					denied("trial", observe("C2", "C3", "invented"))
 					row := observe("C2", "C3", "left=4")
 					switch variant {
-					case "bad-control":
+					case "bad-control", "repeat":
 						row["control_actual"] = "left=7"
 					case "matched":
 						row["actual"] = "left=3"
@@ -161,6 +208,18 @@ func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
 					if variant != "interrupted" {
 						c.use("trial", row)
 						denied("trial", row)
+						if variant == "repeat" {
+							denied("trial", object{"action": "repeat", "problem_id": "case-0", "control_expected": "left=7"})
+							c.use("trial", retry)
+							denied("trial", row)
+							run("corrected-setup")
+							run("experiment")
+							denied("trial", observe("C4", "C3", "left=4"))
+							c.use("trial", observe("C4", "C5", "left=4"))
+						}
+						if variant != "bad-control" {
+							denied("trial", retry)
+						}
 					}
 					c.record("checks", object{"checklist_id": "quantity", "result": "no_test", "note": "별도 대조 기록"})
 					if variant == "interrupted" {
@@ -178,7 +237,8 @@ func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
 			if variant == "matched" {
 				r.spaces.answers["experiment"] = "left=3\n"
 			}
-			if variant == "bad-control" {
+			if variant == "bad-control" || variant == "repeat" {
+				r.spaces.answers["corrected-setup"] = "left=2\n"
 				r.spaces.answers["normal"] = "left=7\n"
 			}
 			a := initialCases(r)
@@ -198,7 +258,15 @@ func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
 			if (variant == "interrupted" || variant == "bad-control") && r.parts["test"].Status != "partial" {
 				t.Fatalf("incomplete comparison presented as finished: %s", r.parts["test"].Status)
 			}
-			if len(r.parts["test"].Lists["checks"]) != 2 || len(r.docs["test"].Conversations[0].Trials) != 1 {
+			trials := r.docs["test"].Conversations[0].Trials
+			want := 1
+			if variant == "repeat" {
+				want = 2
+				if len(trials) != 2 || trials[0].ControlActual != "left=7" || trials[1].ControlActual != "left=2" || trials[1].CommandsAtPlan != 3 || trials[0].ControlExpected != trials[1].ControlExpected {
+					t.Fatalf("lost original or reused commands: %+v", trials)
+				}
+			}
+			if len(r.parts["test"].Lists["checks"]) != 2 || len(trials) != want {
 				t.Fatal("missing trial or unselected scope")
 			}
 			follow = true
@@ -211,7 +279,7 @@ func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
 				t.Error("unneeded or missing follow-up")
 			}
 			for _, v := range final {
-				if (v["verdict"] == "reproduced") != (variant == "difference" && v["problem_id"] == "case-0") {
+				if (v["verdict"] == "reproduced") != ((variant == "difference" || variant == "repeat") && v["problem_id"] == "case-0") {
 					t.Errorf("unsupported verdict %+v", v)
 				}
 			}

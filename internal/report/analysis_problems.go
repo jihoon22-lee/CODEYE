@@ -68,9 +68,19 @@ func (s *stagesRead) matchedProblems() map[string]string {
 		}
 		claims[p.e.str("id")] = stagedoc.ReviewedClaim{
 			Standing: standingOf(p.f), Lines: stagedoc.ImplementationLines(p.e.strs("locations"), p.verdict.strs("locations")),
+			FromQA: p.stage == "test" || p.stage == "app" || p.stage == "load",
 		}
 	}
-	return stagedoc.Representatives(record.doc.Conversations, claims)
+	source := s.states[stagedoc.JudgmentTask]
+	if source == nil || source.rejected || source.stage == nil || source.stage.doc.Revision == nil {
+		return nil
+	}
+	first := stagedoc.Representatives(source.stage.doc.Conversations, claims)
+	final := s.states[stagedoc.TaskPrefix+"recheck"]
+	if final == nil || final.rejected || final.stage == nil {
+		return first
+	}
+	return stagedoc.TrialRepresentatives(first, final.stage.doc.Conversations, claims)
 }
 
 // Keep one finding and all the records that led to it, in stage order.

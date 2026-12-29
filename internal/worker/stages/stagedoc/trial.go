@@ -38,6 +38,19 @@ func (t Trial) Observed() bool {
 	return t.Experiment != "" && t.Normal != "" && t.Experiment != t.Normal && t.Actual != "" && t.ControlActual != ""
 }
 
+// A failed control can signal bad setup. A repeat keeps both inputs
+// and expected outputs, and must be followed by two new observations.
+func (t Trial) Repeat(at time.Time, n int) (Trial, bool) {
+	if !t.Observed() || t.ControlActual == t.ControlExpected || at.Before(t.PlannedAt) || n <= t.CommandsAtPlan {
+		return Trial{}, false
+	}
+	next := Trial{ProblemID: t.ProblemID, Condition: t.Condition, Expected: t.Expected, Control: t.Control, ControlExpected: t.ControlExpected, PlannedAt: at, CommandsAtPlan: n}
+	if next.AfterPlan(t.Normal, at) || next.AfterPlan(t.Experiment, at) {
+		return Trial{}, false
+	}
+	return next, true
+}
+
 // Supports requires the passing control and the failing condition, joined
 // to the two observed commands on the actual verdict.
 func (t Trial) Supports(id string, evidence []string) bool {
@@ -61,13 +74,22 @@ func (d Document) checkTrials() error {
 		if d.Revision == nil || c.Discarded || !slices.Contains([]string{"test", "app", "load"}, d.Stage) {
 			return errors.New("trial outside a QA conversation")
 		}
-		seen := map[string]bool{}
+		seen := map[string]Trial{}
 		for _, t := range c.Trials {
-			if seen[t.ProblemID] || t.ProblemID == "" || t.CommandsAtPlan < 0 || t.PlannedAt.IsZero() || t.PlannedAt.Before(c.StartedAt) || t.PlannedAt.After(c.EndedAt) ||
+			if t.ProblemID == "" || t.CommandsAtPlan < 0 || t.PlannedAt.IsZero() || t.PlannedAt.Before(c.StartedAt) || t.PlannedAt.After(c.EndedAt) ||
 				!TrialText(t.Condition) || !TrialText(t.Expected) || !TrialText(t.Control) || !TrialText(t.ControlExpected) || t.Condition == t.Control {
 				return errors.New("invalid planned trial")
 			}
-			seen[t.ProblemID] = true
+			if first, exists := seen[t.ProblemID]; exists {
+				plan, ok := first.Repeat(t.PlannedAt, t.CommandsAtPlan)
+				if !ok || plan.Condition != t.Condition || plan.Expected != t.Expected || plan.Control != t.Control || plan.ControlExpected != t.ControlExpected ||
+					t.PlannedAt.Before(*commands[first.Experiment].EndedAt) || t.PlannedAt.Before(*commands[first.Normal].EndedAt) {
+					return errors.New("invalid repeated trial")
+				}
+				seen[t.ProblemID] = Trial{} // no further repeats
+			} else {
+				seen[t.ProblemID] = t
+			}
 			if t.Normal == "" && t.ControlActual == "" && t.Experiment == "" && t.Actual == "" {
 				continue
 			}

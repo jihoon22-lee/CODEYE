@@ -8,6 +8,62 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 )
 
+func TestTrialRepeatRequiresUnchangedPlanAfterFailedControl(t *testing.T) {
+	for _, kind := range []string{"new", "pending", "too-early", "changed", "changed-control", "first-missing", "missing", "match", "stale-number", "reused", "third"} {
+		t.Run(kind, func(t *testing.T) {
+			d := sample()
+			d.Stage, d.TaskKey = "test", "stage.test"
+			rev := domain.NewAnalysisRevision(strings.Repeat("a", 64))
+			d.Revision = &rev
+			c := &d.Conversations[0]
+			c.StartedAt = d.StartedAt
+			first := Trial{ProblemID: "item", Condition: "초과", Control: "이내", Expected: "rejected", ControlExpected: "saved", Actual: "saved", ControlActual: "missing", Experiment: "C1", Normal: "C2", PlannedAt: d.StartedAt}
+			next, ok := first.Repeat(d.StartedAt.Add(5*time.Second), 2)
+			if !ok {
+				t.Fatal("setup correction refused")
+			}
+			next.Actual, next.ControlActual, next.Experiment, next.Normal = "saved", "saved", "C3", "C4"
+			original := d.Commands[0]
+			d.Commands = nil
+			for i, id := range []string{"C1", "C2", "C3", "C4"} {
+				cmd := original
+				end := d.StartedAt.Add(time.Duration(2+2*i) * time.Second)
+				cmd.ID, cmd.StartedAt, cmd.EndedAt = id, end.Add(-time.Second), &end
+				d.Commands = append(d.Commands, cmd)
+			}
+			switch kind {
+			case "pending":
+				next.Actual, next.ControlActual, next.Experiment, next.Normal = "", "", "", ""
+			case "too-early":
+				next.PlannedAt = d.StartedAt.Add(time.Second)
+			case "changed":
+				next.Expected = "saved"
+			case "changed-control":
+				next.Control = "다른 주문"
+			case "first-missing":
+				first.Actual, first.ControlActual, first.Experiment, first.Normal = "", "", "", ""
+			case "missing":
+				d.Commands[1].EndedAt = nil
+			case "match":
+				first.ControlActual = first.ControlExpected
+			case "stale-number":
+				next.CommandsAtPlan = 1
+			case "reused":
+				next.Normal = "C1"
+			case "third":
+				next.ControlActual = "missing"
+			}
+			c.Trials = []Trial{first, next}
+			if kind == "third" {
+				c.Trials = append(c.Trials, next)
+			}
+			if err := d.checkTrials(); (err == nil) != (kind == "new" || kind == "pending") {
+				t.Fatalf("unexpected result: %v", err)
+			}
+		})
+	}
+}
+
 func TestTrialFollowsRecordedCommandOrder(t *testing.T) {
 	now := time.Unix(18000, 0).UTC()
 	plan := Trial{PlannedAt: now, CommandsAtPlan: 9}
