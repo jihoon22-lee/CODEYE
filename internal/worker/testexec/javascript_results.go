@@ -1,7 +1,6 @@
 package testexec
 
 import (
-	"bytes"
 	"encoding/json"
 	"regexp"
 	"strconv"
@@ -91,12 +90,14 @@ func playwrightResults(body []byte) (out testResults) {
 }
 
 var (
+	tapHeader    = regexp.MustCompile(`(?m)^TAP version 13\r?$`)
 	tapStatistic = regexp.MustCompile(`(?m)^# (tests|pass|fail|cancelled|skipped|todo) ([0-9]+)\r?$`)
+	tapSuite     = regexp.MustCompile(`^\n +---\r?\n(?: +duration_ms: [^\n]*\n)? +type: (?:'suite'|"suite"|suite)\r?\n`)
 	tapCase      = regexp.MustCompile(`(?m)^ *(ok|not ok) [1-9][0-9]* - ([^\r\n]{1,512})\r?$`)
 )
 
-func nodeResults(stdout []byte) (out testResults) {
-	if !bytes.Contains(stdout, []byte("\nTAP version 13\n")) && !bytes.HasPrefix(stdout, []byte("TAP version 13\n")) {
+func nodeResults(stdout []byte, files ...string) (out testResults) {
+	if !tapHeader.Match(stdout) {
 		return out
 	}
 	stats := map[string]int{}
@@ -113,17 +114,41 @@ func nodeResults(stdout []byte) (out testResults) {
 	}
 	out.counts = resultdoc.Counts{Passed: stats["pass"], Failed: stats["fail"] + stats["cancelled"], Skipped: stats["skipped"] + stats["todo"]}
 	out.confirmed = true
+	// When no test is registered at runtime, Node can report the file
+	// itself as a pass. Only direct invocations have a known file list.
+	targets := make(map[string]bool, len(files))
+	for _, file := range files {
+		targets[strings.TrimPrefix(file, "./")] = true
+	}
 	var examples testResults
-	for _, m := range tapCase.FindAllSubmatch(stdout, resultdoc.MaxCases) {
-		name := string(m[2])
+	for len(targets) > 0 || len(examples.cases) < resultdoc.MaxCases {
+		m := tapCase.FindSubmatchIndex(stdout)
+		if m == nil {
+			break
+		}
+		line := stdout[:m[1]]
+		stdout = stdout[m[1]:]
+		// Nested tests and their suites both have an ok/not ok line.
+		// Only the suite diagnostic is absent from the final test counts.
+		if tapSuite.Match(stdout) {
+			continue
+		}
+		name := string(line[m[4]:m[5]])
 		status := resultdoc.Passed
-		if string(m[1]) == "not ok" {
+		if string(line[m[2]:m[3]]) == "not ok" {
 			status = resultdoc.Failed
 		}
 		for _, marker := range []string{" # SKIP", " # TODO"} {
 			if cut, _, ok := strings.Cut(name, marker); ok {
 				name, status = cut, resultdoc.Skipped
 			}
+		}
+		if status == resultdoc.Passed && line[m[0]] != ' ' && targets[strings.TrimPrefix(name, "./")] {
+			if out.counts.Passed == 0 {
+				return testResults{}
+			}
+			out.counts.Passed--
+			continue
 		}
 		examples.add(resultdoc.Case{Name: name, Status: status})
 	}
