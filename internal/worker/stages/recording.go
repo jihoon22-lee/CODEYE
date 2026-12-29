@@ -137,12 +137,16 @@ func (p *pen) Definitions() []stagetools.Definition {
 	}
 	if p.usage != nil {
 		fields := map[string]any{
-			"basis":         map[string]any{"type": "string", "enum": []string{"caller", "contract", "example", "entry"}},
-			"condition":     map[string]any{"type": "string", "enum": []string{"ordinary", "exception"}},
-			"location":      text("One location from entry.locations showing that the application or its callers support this input and order."),
-			"quote":         text("Exact contiguous source showing how this input can arise. A helper signature does not establish that."),
-			"rule_location": text("Location from entry.locations for the behavior the product should guarantee in this case."),
-			"rule_quote":    text("A distinct excerpt read there showing the expected behavior. Use a documented rule, existing test, caller or necessary invariant, never the expectation of the generated trial."),
+			"basis":           map[string]any{"type": "string", "enum": []string{"caller", "contract", "example", "entry"}},
+			"condition":       map[string]any{"type": "string", "enum": []string{"ordinary", "exception", "prior_read"}, "description": "Use prior_read whenever the claimed outcome depends on using a value read before a later change."},
+			"location":        text("One location from entry.locations showing that the application or its callers support this input and order."),
+			"quote":           text("Exact contiguous source showing how this input can arise. A helper signature does not establish that."),
+			"read_location":   text("For prior_read only. Where the earlier value is read and kept."),
+			"read_quote":      text("For prior_read only. Source showing that original read."),
+			"change_location": text("For prior_read only. Where that state can change before use."),
+			"change_quote":    text("For prior_read only. Source showing that intervening change. Use location and quote for the actual subsequent use of the old value."),
+			"rule_location":   text("Location from entry.locations for the behavior the product should guarantee in this case."),
+			"rule_quote":      text("A distinct excerpt read there showing the expected behavior. Use a documented rule, existing test, caller or necessary invariant, never the expectation of the generated trial."),
 		}
 		for _, term := range p.terms {
 			if term.kind != "setup" {
@@ -284,7 +288,7 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 			return refusedText(refuseEntry, "문서 차이는 document.location 안의 약속을 rule_location과 rule_quote로 인용한다. setup이면 명시된 시작 조건(stated)과 준비 후에도 발생하는 문제(prepared)를 구분한다. 필요한 도구가 없을 때만 실패하고 그 환경을 보장하지 않았다면 unconfirmed로 남긴다.")
 		}
 		if v.Str("verdict") == guide.VerdictByCode && !p.usage.supportsUse(v, in.Use) {
-			return refusedText(refuseEntry, "entry 옆의 use에 basis, condition과 두 근거를 적는다. location과 quote에는 그 입력이 가능하다는 원문, rule_location과 rule_quote에는 지켜야 하는 동작을 뒷받침하는 별도 원문을 넣는다. 두 위치를 직접 읽고 entry.locations에도 쓴다. 하나라도 부족하면 unconfirmed로 남긴다.")
+			return refusedText(refuseEntry, "entry 옆의 use에 basis, condition과 두 근거를 적는다. location과 quote에는 그 입력이 가능하다는 원문, rule_location과 rule_quote에는 지켜야 하는 동작을 뒷받침하는 별도 원문을 넣는다. 변경 전 값을 다시 쓰는 조건이면 prior_read로 적고 read_location·read_quote에 처음 읽는 곳, change_location·change_quote에 중간 변경, location·quote에 이전 값의 실제 사용을 따로 인용한다. 모든 위치를 직접 읽고 entry.locations에도 쓴다. 하나라도 부족하면 unconfirmed로 남긴다.")
 		}
 	}
 	if p.trials != nil && p.stage.ID == "test" && in.List == "checks" {

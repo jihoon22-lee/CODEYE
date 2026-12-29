@@ -99,23 +99,31 @@ func usagePrompt(in promptInput, observations []stagedoc.Trial, documents map[st
 // Independently locate support for the input and for the expected outcome.
 // Both passages are read from the snapshot. Neither quote is persisted.
 type usageSource struct {
-	Basis         string `json:"basis"`
-	Condition     string `json:"condition"`
-	Location      string `json:"location"`
-	Quote         string `json:"quote"`
-	RuleLocation  string `json:"rule_location"`
-	RuleQuote     string `json:"rule_quote"`
-	Setup         string `json:"setup,omitempty"`
-	ScopeLocation string `json:"scope_location,omitempty"`
-	ScopeQuote    string `json:"scope_quote,omitempty"`
+	Basis          string `json:"basis"`
+	Condition      string `json:"condition"`
+	Location       string `json:"location"`
+	Quote          string `json:"quote"`
+	RuleLocation   string `json:"rule_location"`
+	RuleQuote      string `json:"rule_quote"`
+	ReadLocation   string `json:"read_location,omitempty"`
+	ReadQuote      string `json:"read_quote,omitempty"`
+	ChangeLocation string `json:"change_location,omitempty"`
+	ChangeQuote    string `json:"change_quote,omitempty"`
+	Setup          string `json:"setup,omitempty"`
+	ScopeLocation  string `json:"scope_location,omitempty"`
+	ScopeQuote     string `json:"scope_quote,omitempty"`
+}
+
+func overlappingQuotes(a, b string) bool {
+	return strings.Contains(a, b) || strings.Contains(b, a)
 }
 
 func (d *documentReader) supportsUse(v guide.Entry, s *usageSource) bool {
 	locations := v.Strs("locations")
 	if s == nil || !slices.Contains(locations, s.Location) || !slices.Contains(locations, s.RuleLocation) ||
 		!slices.Contains([]string{"caller", "example", "contract", "entry"}, s.Basis) ||
-		(s.Condition != "ordinary" && s.Condition != "exception") ||
-		(s.Condition == "exception" && s.Basis == "entry") {
+		!slices.Contains([]string{"ordinary", "exception", "prior_read"}, s.Condition) ||
+		(s.Condition != "ordinary" && s.Basis == "entry") {
 		return false
 	}
 	if normalized(v.Str("broken_promise")) == "" && normalized(v.Str("user_harm")) == "" {
@@ -124,7 +132,25 @@ func (d *documentReader) supportsUse(v guide.Entry, s *usageSource) bool {
 	// A caller and its contract may be in a single file, even on the
 	// same line. Repeating a quote, including just a subset, adds no proof.
 	path, rule := comparableQuote(s.Quote), comparableQuote(s.RuleQuote)
-	if strings.Contains(path, rule) || strings.Contains(rule, path) {
+	if overlappingQuotes(path, rule) {
+		return false
+	}
+	if s.Condition == "prior_read" {
+		// Seeing a reader and a writer is insufficient. Require the earlier
+		// read, the intervening change and the use of the retained value.
+		// The reviewer checks how the three operations are connected.
+		read, change := comparableQuote(s.ReadQuote), comparableQuote(s.ChangeQuote)
+		if !slices.Contains(locations, s.ReadLocation) || !slices.Contains(locations, s.ChangeLocation) ||
+			overlappingQuotes(path, read) || overlappingQuotes(path, change) || overlappingQuotes(read, change) {
+			return false
+		}
+		if _, ok := d.verifiedQuote(s.ReadLocation, s.ReadQuote); !ok {
+			return false
+		}
+		if _, ok := d.verifiedQuote(s.ChangeLocation, s.ChangeQuote); !ok {
+			return false
+		}
+	} else if s.ReadLocation != "" || s.ReadQuote != "" || s.ChangeLocation != "" || s.ChangeQuote != "" {
 		return false
 	}
 	if _, ok := d.verifiedQuote(s.Location, s.Quote); !ok {

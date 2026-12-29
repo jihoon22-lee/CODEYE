@@ -267,6 +267,63 @@ func TestUsageWithoutDiscoveryResultsCannotConfirmUncheckedClaims(t *testing.T) 
 	}
 }
 
+func TestEarlierValueNeedsEvidenceOfReadChangeAndReuse(t *testing.T) {
+	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+		useReview := strings.Contains(c.texts[0], "담당 질문 · 실제 사용 경로 대조")
+		c.use("read_file", object{"path": "app/main.py", "start_line": 1, "end_line": 4})
+		for _, id := range c.share() {
+			locations := []string{"app/main.py:1", "app/main.py:2", "app/main.py:3", "app/main.py:4"}
+			e := object{"problem_id": id, "verdict": "confirmed_by_code", "occurs": "usual", "locations": locations, "reason": "변경한 가격을 저장 전에 읽은 값으로 덮어쓴다", "user_harm": "바꾼 값이 사라진다", "broken_promise": "저장 전에 최신 값을 확인한다"}
+			if !useReview {
+				c.record("verdicts", e)
+				continue
+			}
+			source := object{
+				"condition": "prior_read", "basis": "caller", "location": locations[3], "quote": "save(original)",
+				"read_location": locations[1], "read_quote": "original = read_price()",
+				"change_location": locations[2], "change_quote": "set_price(new_price)",
+				"rule_location": locations[0], "rule_quote": "저장 전에 최신 가격을 확인한다",
+			}
+			for _, patch := range []object{
+				{"basis": "entry"},
+				{"condition": "ordinary"},
+				{"read_location": ""},
+				{"read_quote": "earlier = read_price()"},
+				{"change_location": locations[1]},
+				{"change_quote": "", "change_location": ""},
+				{"read_location": locations[3], "read_quote": "original"},
+				{"change_location": locations[1], "change_quote": "read_price()"},
+				{"change_location": "app/main.py:5", "change_quote": "set_price(another_price)"},
+			} {
+				bad := maps.Clone(source)
+				maps.Copy(bad, patch)
+				if _, refused := c.try("record", object{"list": "verdicts", "entry": e, "use": bad}); !refused {
+					t.Fatalf("accepted an incomplete timeline: %v", patch)
+				}
+			}
+			short := maps.Clone(e)
+			short["locations"] = []string{locations[0], locations[1], locations[3]}
+			if _, refused := c.try("record", object{"list": "verdicts", "entry": short, "use": source}); !refused {
+				t.Fatal("missing change in cited locations")
+			}
+			c.use("record", object{"list": "verdicts", "entry": e, "use": source})
+		}
+		return c.finish("done", "", "")
+	})
+	files := maps.Clone(testProject)
+	files["app/main.py"] = "# 저장 전에 최신 가격을 확인한다\noriginal = read_price()\nset_price(new_price)\nsave(original)\nset_price(another_price)\n"
+	r.project(files)
+	r.peer()
+	a := initialCases(r)
+	usageEntry(a)
+	r.run(preliminary())
+	for _, v := range a.initial.first.lists[listVerdicts] {
+		if v.Str("verdict") != guide.VerdictByCode {
+			t.Error("lost the supported condition", v)
+		}
+	}
+}
+
 func TestUsageCanVerifyDistinctClausesOnOneLine(t *testing.T) {
 	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
 		isUse := strings.Contains(c.texts[0], "담당 질문 · 실제 사용 경로 대조")
