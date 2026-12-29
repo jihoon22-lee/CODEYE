@@ -124,7 +124,20 @@
 .assessment-report .assessment-hero h2 { color: inherit; margin: .72rem 0; font-size: clamp(1.34rem, 2.9cqi, 1.9rem); line-height: 1.45; letter-spacing: -.028em; }
 .assessment-report .assessment-hero p { margin: .5rem 0 0; color: #f0faf8; font-size: 1rem; max-width: 59rem; white-space: pre-wrap; }
 .assessment-report .assessment-hero .assessment-fallback { color: #d2e9e6; font-size: .9rem; }
-.assessment-tally { display: flex; flex-wrap: wrap; gap: .3rem 1.6rem; font-size: .85rem; color: #bbe5df; margin-top: 1.05rem; }
+.assessment-tally {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1.4rem;
+  font-size: .875rem;
+  color: #bbe5df;
+  margin: .75rem 0 0;
+}
+.assessment-report .assessment-tally + p {
+  border-top: 1px solid #47716c;
+  margin-top: 1rem;
+  padding-top: 1rem;
+}
+.assessment-report .assessment-hero p + p { margin-top: .75rem; }
 .assessment-sources {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
