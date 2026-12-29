@@ -53,8 +53,8 @@ CREATE TABLE agent_work (
     finished_at timestamptz,
     result_sha256 text CHECK (result_sha256 ~ '^[a-f0-9]{64}$'),
     UNIQUE (attempt_id,work_key),
-    FOREIGN KEY (run_id,attempt_id) REFERENCES attempts(run_id,id) ON DELETE CASCADE,
-    FOREIGN KEY (run_id,task_id) REFERENCES tasks(run_id,id) ON DELETE CASCADE,
+    FOREIGN KEY (run_id,attempt_id) REFERENCES attempts(run_id,id) ON DELETE RESTRICT,
+    FOREIGN KEY (run_id,task_id) REFERENCES tasks(run_id,id) ON DELETE RESTRICT,
     CHECK ((state IN ('succeeded','failed','cancelled')) = (finished_at IS NOT NULL)),
     CHECK (state<>'succeeded' OR result_sha256 IS NOT NULL),
     CHECK (state NOT IN ('running','recovery_required') OR started_at IS NOT NULL)
@@ -70,11 +70,13 @@ CREATE FUNCTION codeye_close_agent_work() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
     IF NEW.status = 'released' OR NEW.status = 'recovery_required' THEN
-        UPDATE agent_work SET
-            state = CASE WHEN NEW.status = 'released' OR state='queued' THEN 'cancelled' ELSE 'recovery_required' END,
-            reason = CASE WHEN NEW.status = 'released' THEN 'released' ELSE 'recovery_required' END,
-            finished_at = CASE WHEN NEW.status = 'released' OR state='queued' THEN clock_timestamp() END
-        WHERE attempt_id=NEW.id AND state IN ('queued','running','recovery_required');
+        EXECUTE format($statement$
+        UPDATE %I.agent_work SET
+            state = CASE WHEN $1 = 'released' OR state='queued' THEN 'cancelled' ELSE 'recovery_required' END,
+            reason = CASE WHEN $1 = 'released' THEN 'released' ELSE 'recovery_required' END,
+            finished_at = CASE WHEN $1 = 'released' OR state='queued' THEN clock_timestamp() END
+        WHERE attempt_id=$2 AND state IN ('queued','running','recovery_required')
+        $statement$, TG_TABLE_SCHEMA) USING NEW.status, NEW.id;
     END IF;
     RETURN NEW;
 END;

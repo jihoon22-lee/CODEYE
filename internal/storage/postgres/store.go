@@ -33,6 +33,9 @@ type Store struct {
 	kdf     chan struct{}
 	kdfWait time.Duration
 
+	pollOnce sync.Once
+	pollSlot chan struct{}
+
 	// languages remembers the languages decoded from immutable reports (ProjectLanguages).
 	languages languageCache
 }

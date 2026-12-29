@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"testing"
@@ -169,6 +170,10 @@ func TestAgentQueueContendedCapacity(t *testing.T) {
 			e.enqueue("one", fullRun)
 			e.enqueue("two", fullRun)
 			runs := []activeReview{e.beginReview(n, 0), e.beginReview(n, 1)}
+			// Independent controllers contend on the same database.
+			other := *e
+			other.s = &Store{pool: e.s.pool}
+			runs[1].nodeEnv = &other
 			var wg sync.WaitGroup
 			start := make(chan struct{})
 			for i := range 24 {
@@ -201,6 +206,29 @@ func TestAgentQueueContendedCapacity(t *testing.T) {
 				t.Fatal("reservation leak")
 			}
 		})
+	}
+}
+
+func TestAgentQueueBackpressureLeavesRoomForHeartbeatAndCompletion(t *testing.T) {
+	e := newNodeEnv(t)
+	e.reviewLimits(1, 0)
+	n := e.reviewNode()
+	e.enqueue("one", fullRun)
+	a := e.beginReview(n, 0)
+	p := a.work("first")
+	a.want(p, "running", "")
+	e.s.pollSlot <- struct{}{}
+	defer func() { <-e.s.pollSlot }()
+	ctx, cancel := context.WithCancel(e.ctx)
+	cancel()
+	_, err := e.s.agentWork(ctx, n.id, a.o, a.work("late"))
+	expect(t, err, context.Canceled)
+	if _, err := e.s.RenewAttempt(e.ctx, n.id, a.o); err != nil {
+		t.Fatal(err)
+	}
+	a.want(finishWork(p), "succeeded", "")
+	if e.count("SELECT count(*) FROM agent_work WHERE finished_at IS NULL") != 0 {
+		t.Fatal("queued poll took a seat")
 	}
 }
 

@@ -35,6 +35,8 @@ func TestNodeAdminDispatchAndValidation(t *testing.T) {
 		{"node", "token", "revoke"},
 		{"scheduler", "set"},
 		{"scheduler", "set", "--project-max-running", "0"},
+		{"scheduler", "set", "--max-active-agents", "-1"},
+		{"scheduler", "set", "--max-model-requests", "10001"},
 		{"scheduler", "set", "--global-max-running", "-1"},
 		{"pool", "set"},
 		{"pool", "set", "--min-workers", "1"},
@@ -126,6 +128,9 @@ func TestNodeTokenCreateWritesPrivateFile(t *testing.T) {
 	}
 	// The per-project limit alone; the global limit is kept.
 	if code, _, out, stderr := admin(t, "scheduler", "set", "--project-max-running", "2"); code != 0 || !strings.Contains(out, `"project_max_running":2`) || !strings.Contains(out, `"global_max_running":3`) {
+		t.Fatal(out, stderr)
+	}
+	if code, _, out, stderr := admin(t, "scheduler", "set", "--review-workflow=true", "--max-active-agents", "8", "--max-model-requests", "4"); code != 0 || !strings.Contains(out, `"max_active_agents":8`) || !strings.Contains(out, `"max_model_requests":4`) || !strings.Contains(out, `"review_workflow":true`) {
 		t.Fatal(out, stderr)
 	}
 	// Pool policy: unspecified fields keep their value; min>max refused;

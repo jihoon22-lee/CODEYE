@@ -17,6 +17,18 @@ func (s *Store) agentWork(ctx context.Context, node string, o Ownership, p nodep
 	if !validAgentWork(p) {
 		return nodeproto.EventResponse{}, domain.ErrInvalid
 	}
+	// Admission has to serialize on one database row across controllers.
+	// Wait for our turn before checking out a connection. Leave the rest of
+	// the pool available to heartbeats, completion and cancellation.
+	if p.Operation == nodeproto.AcquireWork {
+		s.pollOnce.Do(func() { s.pollSlot = make(chan struct{}, 1) })
+		select {
+		case s.pollSlot <- struct{}{}:
+			defer func() { <-s.pollSlot }()
+		case <-ctx.Done():
+			return nodeproto.EventResponse{}, ctx.Err()
+		}
+	}
 	return transaction(ctx, s, func(tx pgx.Tx) (nodeproto.EventResponse, error) {
 		var out nodeproto.EventResponse
 		var maxAgents, maxRequests int
