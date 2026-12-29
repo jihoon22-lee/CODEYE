@@ -13,9 +13,36 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
+// Only the location and the type of the extracted promise go to the
+// reviewer. The original passage must be read independently, including
+// any prerequisites missing from the first reviewer's paraphrase.
+type usageDocument struct{ kind, location string }
+
+func usageDocuments(before *guide.Result, share guide.Share) map[string]usageDocument {
+	var documents, byID map[string]usageDocument
+	for _, subjects := range share {
+		for _, subject := range subjects {
+			if subject.Str("result_item") != "doc_gap" {
+				continue
+			}
+			if documents == nil {
+				documents = map[string]usageDocument{}
+				byID = map[string]usageDocument{}
+				for _, promise := range before.List("documents.promises") {
+					byID[promise.Str("id")] = usageDocument{kind: promise.Str("kind"), location: promise.Str("location")}
+				}
+			}
+			// Keep an unresolved document reference distinct from a code
+			// claim, for which the contract can also come from its callers.
+			documents[subject.Str("id")] = byID[subject.Str("promise_id")]
+		}
+	}
+	return documents
+}
+
 // Independently reconstruct the promised behavior. A trial's expected
 // values are hypotheses from the QA author, never application requirements.
-func usagePrompt(in promptInput, observations []stagedoc.Trial) (string, error) {
+func usagePrompt(in promptInput, observations []stagedoc.Trial, documents map[string]usageDocument) (string, error) {
 	common := in.pack.ReviewCommon
 	// This reviewer cannot submit new problems. A worked example for a
 	// different task can supply the very behavior they must verify.
@@ -25,12 +52,22 @@ func usagePrompt(in promptInput, observations []stagedoc.Trial) (string, error) 
 			common = prior + finish + end
 		}
 	}
-	parts := []string{common, in.stage.Text, "사용할 도구 · " + strings.Join(in.tools, ", "),
+	role := in.stage.Text
+	if len(documents) > 0 {
+		role += "\n\n" + in.pack.Roles["document_rule"]
+	}
+	parts := []string{common, role, "사용할 도구 · " + strings.Join(in.tools, ", "),
 		"codeye_record의 list는 verdicts다. entry에는 problem_id, verdict, reason, occurs(usual, sometimes, rare, none), locations(직접 읽은 파일:줄의 배열)를 적는다. confirmed_by_code에는 원인과 사용 경로, 지켜야 할 동작의 근거를 모두 남기고 broken_promise(명시된 약속)와 user_harm(사용자 영향) 두 문자열을 포함한다. 해당하지 않는 값은 빈 문자열이다. 심각도와 재현 여부는 판단하지 않는다.",
 		"이 대화는 다음만 맡는다: " + strings.Join(shareIDs(in.share), ", ")}
 	for _, p := range in.share[in.stage.Each[0]] {
-		parts = append(parts, in.mask(jsonLine(guide.Entry{"id": p.Str("id"), "title": p.Str("title"),
-			"condition": p.Str("condition"), "locations": p.Strs("locations")})))
+		id := p.Str("id")
+		question := guide.Entry{"id": id, "condition": p.Str("condition"), "locations": p.Strs("locations")}
+		if doc, ok := documents[id]; ok {
+			question["document"] = guide.Entry{"kind": doc.kind, "location": doc.location}
+		} else {
+			question["title"] = p.Str("title")
+		}
+		parts = append(parts, in.mask(jsonLine(question)))
 	}
 	for _, t := range observations {
 		parts = append(parts, "시험 사본에서 관측한 값 · "+in.mask(jsonLine(guide.Entry{
@@ -62,12 +99,15 @@ func usagePrompt(in promptInput, observations []stagedoc.Trial) (string, error) 
 // Independently locate support for the input and for the expected outcome.
 // Both passages are read from the snapshot. Neither quote is persisted.
 type usageSource struct {
-	Basis        string `json:"basis"`
-	Condition    string `json:"condition"`
-	Location     string `json:"location"`
-	Quote        string `json:"quote"`
-	RuleLocation string `json:"rule_location"`
-	RuleQuote    string `json:"rule_quote"`
+	Basis         string `json:"basis"`
+	Condition     string `json:"condition"`
+	Location      string `json:"location"`
+	Quote         string `json:"quote"`
+	RuleLocation  string `json:"rule_location"`
+	RuleQuote     string `json:"rule_quote"`
+	Setup         string `json:"setup,omitempty"`
+	ScopeLocation string `json:"scope_location,omitempty"`
+	ScopeQuote    string `json:"scope_quote,omitempty"`
 }
 
 func (d *documentReader) supportsUse(v guide.Entry, s *usageSource) bool {
@@ -92,6 +132,37 @@ func (d *documentReader) supportsUse(v guide.Entry, s *usageSource) bool {
 	}
 	_, ok := d.verifiedQuote(s.RuleLocation, s.RuleQuote)
 	return ok
+}
+
+// A reference to a dependency proves it is used. It does not promise
+// that a fresh environment already contains it.
+func (d *documentReader) supportsDocument(v guide.Entry, s *usageSource, doc usageDocument) bool {
+	if s == nil || normalized(v.Str("broken_promise")) == "" {
+		return false
+	}
+	term, ok := guide.ParsePlace(doc.location)
+	at, located := guide.ParsePlace(s.RuleLocation)
+	if !ok || !located || term.Start < 1 || at.Path != term.Path || at.Start < term.Start || at.End > term.End {
+		return false
+	}
+	if doc.kind != "setup" {
+		return true
+	}
+	switch s.Setup {
+	case "prepared":
+		// A documented operation that fails even on the configured system
+		// needs a separate implementation-side observation.
+		operation, ok := guide.ParsePlace(s.Location)
+		return ok && !stagedoc.DocumentPath(operation.Path)
+	case "stated":
+		scope, ok := guide.ParsePlace(s.ScopeLocation)
+		if !ok || scope.Path != term.Path || !slices.Contains(v.Strs("locations"), s.ScopeLocation) {
+			return false
+		}
+		_, ok = d.verifiedQuote(s.ScopeLocation, s.ScopeQuote)
+		return ok
+	}
+	return false
 }
 
 func useDecision(v guide.Entry) bool {

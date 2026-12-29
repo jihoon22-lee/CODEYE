@@ -53,6 +53,7 @@ const (
 type talk struct {
 	role, key    string
 	targets      map[string]guide.Entry
+	terms        map[string]usageDocument
 	observations []stagedoc.Trial
 	citations    *documentReader
 	number       int
@@ -157,6 +158,7 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 		files.TrackLines = true
 		if t.role == "usage" {
 			pen.usage = newDocumentReader(t.role, t.source)
+			pen.terms = t.terms
 			pen.read = pen.usage.seen
 		} else {
 			pen.read = newReviewEvidence(nil)
