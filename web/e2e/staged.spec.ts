@@ -59,6 +59,30 @@ for (const width of [390, 1440]) {
       expect(await sideways(page)).toBeLessThanOrEqual(1);
     });
 
+    // TC-1974
+    test('a citation opens its folded evidence and returns to the selected link', async ({ page }) => {
+      const article = await report(page, 'run-folded-source');
+      const citation = article.getByRole('navigation', { name: '소견의 근거 보기' }).getByRole('button');
+      const row = article.locator('[data-summary-id="problem_extend-closed"] .assessment-jump');
+      const card = article.locator('details[data-finding-id="problem_extend-closed"]');
+      await expect(row).toBeHidden();
+      await expect(article.locator('[data-summary-id]')).toHaveCount(3);
+      await expect(article.locator('.assessment-tally')).toContainText('접힌 항목 1건');
+      await citation.press('Enter');
+      await expect(card).toHaveAttribute('open', '');
+      await expect(card.locator(':scope > summary')).toBeFocused();
+      await card.locator('.assessment-return').press('Enter');
+      await expect(citation).toBeFocused();
+      await expect(citation).toBeInViewport();
+      await expect(row).toBeHidden();
+      await article.locator('details.assessment-more > summary').filter({ hasText: '드물게' }).click();
+      await row.press('Enter');
+      await card.locator('.assessment-return').click();
+      await expect(row).toBeFocused();
+      await expect(row).toBeInViewport();
+      expect(await sideways(page)).toBeLessThanOrEqual(1);
+    });
+
     test('a shared assessment opens the exact problem and keeps its basis', async ({ page }) => {
       await openStubbed(page, '#/projects/p1/runs/run-assessment/findings/problem_branch-delay');
       const detail = page.locator('details[data-finding-id="problem_branch-delay"]');
@@ -232,7 +256,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     test.use({ viewport: { width: 1440, height: 900 }, colorScheme });
 
     test('assessment summary and controlled observations are readable in both themes', async ({ page }) => {
-      const a = await report(page, 'run-assessment');
+      const a = await report(page, 'run-folded-source');
       const inspect = async (selectors: string[]) => {
         for (const selector of selectors) {
           const el = a.locator(selector).first();
@@ -241,7 +265,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
         }
       };
       await inspect(['.assessment-hero h2', '.assessment-hero p', '.assessment-hero > span', '.assessment-topic',
-        '.assessment-action blockquote', '.assessment-jump', '.assessment-tabs [aria-selected="true"]']);
+        '.assessment-sources strong', '[data-lead-finding]', '.assessment-action blockquote', '.assessment-action .assessment-jump',
+        '.assessment-tabs [aria-selected="true"]']);
       await a.locator('[data-summary-id="problem_loan-limit"] .assessment-jump').click();
       await inspect(['.assessment-trial dt', '.assessment-trial [data-difference] dd', '.assessment-case p',
         '.assessment-return', '.assessment-original > summary', '.assessment-dissent li']);

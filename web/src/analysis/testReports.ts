@@ -17,6 +17,25 @@ export function stagedReport(example: Json, runID = 'run-staged'): Json {
   return d;
 }
 
+// One confirmed issue cited in the lead is outside the priority cards.
+export function reportWithFoldedSource(example: Json): Json {
+  const d = stagedReport(example, 'run-folded-source');
+  const x = d.analysis.assessment;
+  const id = 'problem_extend-closed';
+  const finding = d.findings.find((f: Json) => f.id === id);
+  finding.severity = 'medium';
+  finding.problem.occurs = 'rare';
+  d.analysis.priorities = d.analysis.priorities.filter((p: Json) => p.finding_id !== id);
+  x.actions = x.actions.filter((key: string) => key !== id);
+  d.summary.priorities = [...x.actions];
+  d.overview.opening.actions = [...x.actions];
+  const group = d.analysis.results.error;
+  group.folded = 1;
+  group.finding_ids = [...x.actions, ...x.investigate, id];
+  x.cases = group.finding_ids.map((key: string) => x.cases.find((c: Json) => c.finding_id === key));
+  return d;
+}
+
 // Every stage ran and nothing was found: every item says what was looked at.
 export function reportWithoutProblems(example: Json, runID = 'run-clean'): Json {
   const d = stagedReport(example, runID);

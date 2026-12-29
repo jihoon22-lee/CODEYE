@@ -294,6 +294,7 @@
 | [A308](decisions/execution.md#소스와-실행) | 패키지 밖의 Node.js 시험을 명시적으로 선택한다 |
 | [A309](decisions/stages.md#분석-단계) | 게시한 교차 검토의 진행 결과는 보고서가 채택한 기록으로 계산한다 |
 | [A310](decisions/stages.md#분석-단계) | 독립 재검토의 제출 여부는 항목별로 판정한다 |
+| [A311](decisions/stages.md#분석-단계) | 소견에서 인용한 접힌 문제는 근거로 바로 연결한다 |
 
 ## 지운 기능의 결정
 

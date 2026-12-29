@@ -52,10 +52,15 @@ export function StagedReport({ report, analysis, history, links, comparison = fa
 
   const detailFirst = assessment?.cases[0]?.finding;
   const defaultTab = (detailFirst && placeOf(detailFirst)?.item) || 'implementation';
-  const returnPoint = useRef<{ id: string; top: number } | null>(null);
+  const returnPoint = useRef<{ id: string; top: number; fromLead: boolean } | null>(null);
   const lastDetail = useRef<Tab>(defaultTab);
-  const summaryButton = (id: string) => {
+  const summaryButton = (id: string, fromLead = false) => {
     const panel = document.getElementById(panelID('overview'));
+    if (fromLead) {
+      const link = [...panel?.querySelectorAll<HTMLButtonElement>('[data-lead-finding]') ?? []]
+        .find(button => button.dataset.leadFinding === id);
+      if (link) return link;
+    }
     return [...panel?.querySelectorAll<HTMLElement>('[data-summary-id]') ?? []]
       .find(item => item.dataset.summaryId === id)?.querySelector<HTMLButtonElement>('.assessment-jump');
   };
@@ -73,10 +78,11 @@ export function StagedReport({ report, analysis, history, links, comparison = fa
     setTarget({ kind: 'stage', id: stage });
   };
   // A problem opens in the list of its item, a tool finding in the results of the static analysis stage.
-  const openFinding = (finding: string) => {
+  const openFinding: AnalysisView['openFinding'] = (finding, from) => {
     if (assessment && tab === 'overview') {
-      const button = summaryButton(finding);
-      returnPoint.current = button ? { id: finding, top: button.getBoundingClientRect().top } : null;
+      const fromLead = from === 'lead';
+      const button = summaryButton(finding, fromLead);
+      returnPoint.current = button ? { id: finding, top: button.getBoundingClientRect().top, fromLead } : null;
     }
     const place = placeOf(finding);
     if (place) setTab(place.item);
@@ -108,8 +114,8 @@ export function StagedReport({ report, analysis, history, links, comparison = fa
     if (!target) return;
     const panel = document.getElementById(panelID(tab));
     if (target.kind === 'summary') {
-      const node = summaryButton(target.id);
       const ref = returnPoint.current;
+      const node = summaryButton(target.id, ref?.id === target.id && ref.fromLead);
       focusReportSearchLocation(node ?? document.getElementById(tabID('overview')));
       if (node && ref?.id === target.id && ref.top > 0 && ref.top < window.innerHeight) {
         window.scrollBy(0, node.getBoundingClientRect().top - ref.top);

@@ -1,6 +1,6 @@
 export const assessmentKo = {
   switch: '보고서 보기', summary: '요약 결과', detail: '상세 결과',
-  lead: '전체 소견', needsAction: '조치 필요', needsReview: '추가 확인 필요', read: '확인한 범위',
+  lead: '전체 소견', leadSources: '소견의 근거 보기', needsAction: '조치 필요', needsReview: '추가 확인 필요', read: '확인한 범위',
   improve: '개선 검토', noAction: '확인한 범위에서 우선 조치할 문제가 발견되지 않았습니다.',
   noDecision: '먼저 확인하지 못한 범위를 살펴보세요.',
   fallback: '편집을 마치지 못한 부분은 분석 기록을 그대로 보여 드립니다.',

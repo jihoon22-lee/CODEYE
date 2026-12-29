@@ -17,7 +17,7 @@ import { parseAnalysisReport } from '../analysisReport';
 import { ReportDocument, ReportPanel } from '../ReportPanel';
 import { apiError, inView, json, mockFetch, storedReport, type Handler } from '../test-utils';
 import { followUp, type AssessmentCase } from './model';
-import { SAVED_OUTPUT, reportOfTools, reportWithoutProblems, stagedComparison, stagedReport } from './testReports';
+import { SAVED_OUTPUT, reportOfTools, reportWithFoldedSource, reportWithoutProblems, stagedComparison, stagedReport } from './testReports';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 afterEach(cleanup);
@@ -51,6 +51,36 @@ describe('the summary and the details of an assessment', () => {
     expect(finding.querySelector('.assessment-trial')?.textContent).toContain('C2');
     fireEvent.click(finding.querySelector('.assessment-return')!);
     expect(document.activeElement).toBe(document.querySelector('[data-summary-id="problem_loan-limit"] .assessment-jump'));
+  });
+
+  it('links a folded source without promoting it or changing the return point of its usual link', () => {
+    const d = reportWithFoldedSource(assessed);
+    const id = 'problem_extend-closed';
+    const source = () => document.querySelector<HTMLButtonElement>('[data-lead-finding="problem_extend-closed"]')!;
+    const row = () => document.querySelector<HTMLButtonElement>('[data-summary-id="problem_extend-closed"] .assessment-jump')!;
+    show(d);
+    const nav = screen.getByRole('navigation', { name: '소견의 근거 보기' });
+    expect(within(nav).getAllByRole('button')).toEqual([source()]);
+    expect(source().textContent).toContain(row().textContent);
+    expect(document.querySelectorAll('[data-summary-id]')).toHaveLength(3);
+    expect(document.querySelectorAll('.assessment-action')).toHaveLength(2);
+    expect(row().closest('details')!.open).toBe(false);
+    for (const origin of [source, row]) {
+      if (origin === row) row().closest('details')!.open = true;
+      fireEvent.click(origin());
+      const card = document.querySelector<HTMLDetailsElement>(`details[data-finding-id="${id}"]`)!;
+      expect(card.open).toBe(true);
+      fireEvent.click(card.querySelector('.assessment-return')!);
+      expect(document.activeElement).toBe(origin());
+      expect(row().closest('details')!.open).toBe(origin === row);
+    }
+  });
+
+  it('does not list a priority twice or link to a folded issue the lead did not cite', () => {
+    const d = reportWithFoldedSource(assessed);
+    d.analysis.assessment.sources = [...d.analysis.assessment.actions];
+    show(d);
+    expect(document.querySelector('.assessment-sources')).toBeNull();
   });
 
   it('counts pending verdicts on folded rows and opens the missing checks without changing the phase states', async () => {
