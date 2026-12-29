@@ -8,6 +8,8 @@ from pathlib import Path
 import re
 from urllib.parse import unquote, urldefrag
 
+from .phases import PHASES
+
 try:
     from jsonschema import Draft202012Validator, FormatChecker
 except ImportError as exc:
@@ -117,9 +119,8 @@ def check_phases(view: dict, order: list[str]) -> None:
     phases = view["phases"]
     records = {s["key"]: s for s in view["stages"] if s["key"] != "source"}
     ensure(list(records) == order, "Phase projection requires complete stage references")
-    expected = ["understanding", "preparation", "structure", "analysis", "qa", "report"]
-    ensure([p["key"] for p in phases] == expected, "Unexpected analysis phase order")
-    ensure(sorted(k for p in phases for k in p["stages"]) == sorted(order), "Duplicate or missing phase reference")
+    ensure([p["key"] for p in phases] == list(PHASES), "Unexpected analysis phase order")
+    ensure(all(tuple(p["stages"]) == PHASES[p["key"]] for p in phases), "Unexpected phase membership")
     for phase in phases:
         members = [records[k] for k in phase["stages"]]
         for name in ("planned", "finished", "succeeded"):

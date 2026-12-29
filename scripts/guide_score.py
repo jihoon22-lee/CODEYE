@@ -117,6 +117,14 @@ def observed(command):
             and kind in ("app", "database") and command.get("ready") is True)
 
 
+def peer_review(report):
+    """The first paired runs had a separate judgment task but no assessment yet."""
+    version = report["analysis"].get("assessment", {}).get("revision", {}).get("workflow_version")
+    if version is not None:
+        return version == "peer-review/1"
+    return any(task.get("key") == "stage.judgment" for task in report.get("tasks", []))
+
+
 def mismatches_of(report):
     """Where a stage says more than its record holds. The service applies its own rules when a stage ends;
     these read only what the report shows."""
@@ -156,11 +164,14 @@ def mismatches_of(report):
         if stages[stage]["status"] == "done":
             add(kind, stage, at)
 
+    # The two readers independently inspect the same functional question.
+    # A retained field outside their assignment is not a submitted answer.
+    required = ("errors",) if peer_review(report) else ("errors", "security")
     for item in analysis["checklist"]:
         test, tries = item["test"], item["app"]["checks"]
         if test["result"] == "not_tried" and not test.get("note"):
             gap("test", item["id"])
-        if any(item["code_review"][focus]["result"] == "not_tried" for focus in ("errors", "security")):
+        if any(item["code_review"][focus]["result"] == "not_tried" for focus in required):
             gap("code_review", item["id"])
         if (not tries and item["kind"] != "risky_code") or any(t["result"] == "not_tried" for t in tries):
             gap("app", item["id"])
