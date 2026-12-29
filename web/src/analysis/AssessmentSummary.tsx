@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { phaseRecords, type PhaseKey } from '../analysisPhases';
 import { label } from '../format';
 import type { Comparison } from '../comparison';
@@ -143,6 +143,25 @@ function Scope() {
   </>;
 }
 
+// Make long editorial text easier to scan without rewriting or dropping a
+// character. Keep authored line breaks and never split a single sentence.
+function overviewParagraphs(text: string) {
+  const measure = 180;
+  if (text.length <= measure || /[\r\n]/.test(text) || typeof Intl.Segmenter !== 'function') return [text];
+  const target = text.length / Math.ceil(text.length / measure);
+  const blocks: string[] = [];
+  let start = 0;
+  for (const { index, segment } of new Intl.Segmenter('ko-KR', { granularity: 'sentence' }).segment(text)) {
+    // Break at the nearer sentence boundary, leaving room for a final paragraph.
+    if (index > start && index - start + segment.length / 2 > target && text.length - index >= target / 2) {
+      blocks.push(text.slice(start, index));
+      start = index;
+    }
+  }
+  blocks.push(text.slice(start));
+  return blocks;
+}
+
 export function AssessmentSummary({ change, compare, baseline }: { change?: ReactNode; compare?: () => void; baseline?: Comparison }) {
   const { analysis, findings, report } = useAnalysis();
   const x = analysis.assessment!;
@@ -162,15 +181,17 @@ export function AssessmentSummary({ change, compare, baseline }: { change?: Reac
   const incomplete = analysis.results.not_done.count > 0 || pending > 0 || gaps > 0;
   const state = x.actions.length ? k.needsAction : incomplete ? k.needsReview : x.cases.length ? k.improve : k.read;
   const title = x.heading ?? (x.actions.length ? findings.get(x.actions[0]!)?.title : incomplete ? k.noDecision : k.noAction);
+  const overview = report.includesCode ? analysis.overview : undefined;
+  const paragraphs = useMemo(() => overview ? overviewParagraphs(overview) : [], [overview]);
   return <div className="assessment-summary">
     <section className="assessment-hero">
       <span>{k.lead}　·　{state}</span>
       <h2>{title}</h2>
-      {report.includesCode && analysis.overview && <p>{analysis.overview}</p>}
-      {x.editing !== 'complete' && <p className="assessment-fallback">{k.fallback}</p>}
       <div className="assessment-tally"><span>{k.total(x.cases.length, rare.size)}</span>
         {pending > 0 && <span>{k.pending(pending)}</span>}
         {proof.length > 0 && <span>{k.proof(proof.length)}</span>}</div>
+      {x.editing !== 'complete' && <p className="assessment-fallback">{k.fallback}</p>}
+      {paragraphs.map((text, i) => <p key={i}>{text}</p>)}
       <LeadReferences ids={references} />
     </section>
     {gaps > 0 && report.sections && <details className="assessment-more assessment-gaps" onToggle={e => setShowGaps(e.currentTarget.open)}>

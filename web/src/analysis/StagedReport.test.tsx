@@ -38,6 +38,43 @@ function open(d: any, { baseline = null, files, runs, finding = null, comparison
 }
 const show = (d: any) => render(<ReportDocument report={parseAnalysisReport(d, d.run_id)} />);
 describe('the summary and the details of an assessment', () => {
+  it('puts counts first and preserves every sentence and space in a long editorial lead', () => {
+    const d = stagedReport(assessed);
+    const sentence = '반납이 끝난 대출은 이전 화면에서도 바뀌지 않아야 합니다.';
+    d.analysis.overview = (sentence + '  ').repeat(10) + '반납 뒤 다시 확인하세요.';
+    show(d);
+    const hero = document.querySelector('.assessment-hero')!;
+    const paragraphs = [...hero.querySelectorAll('p')];
+    expect(paragraphs.length).toBeGreaterThan(1);
+    expect(paragraphs.map(p => p.textContent).join('')).toBe(d.analysis.overview);
+    expect(paragraphs.every(p => p.textContent?.trim().endsWith('.'))).toBe(true);
+    expect(hero.querySelector('.assessment-tally')?.nextElementSibling).toBe(paragraphs[0]);
+  });
+
+  it('leaves short text, an unbroken sentence and explicit line breaks intact', () => {
+    for (const text of [assessed.analysis.overview, '기한을 '.repeat(90) + '확인해 주세요.', '대출을 마쳤습니다.\n반납도 확인했습니다. '.repeat(10).trim()]) {
+      const d = stagedReport(assessed);
+      d.analysis.overview = text;
+      show(d);
+      const parts = document.querySelectorAll('.assessment-hero p');
+      expect(parts).toHaveLength(1);
+      expect(parts[0]?.textContent).toBe(text);
+      cleanup();
+    }
+  });
+
+  it('can read a long lead without sentence segmentation', () => {
+    const d = stagedReport(assessed);
+    d.analysis.overview = '이전 화면에서는 연장이 가능합니다. '.repeat(20).trim();
+    vi.stubGlobal('Intl', Object.create(Intl, { Segmenter: { value: undefined } }));
+    try {
+      show(d);
+      expect(document.querySelector('.assessment-hero p')?.textContent).toBe(d.analysis.overview);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('keeps the source finding, reasons, opposing opinions, command references and question', () => {
     show(stagedReport(assessed));
     expect(screen.getByRole('tab', { name: '요약 결과' }).getAttribute('aria-selected')).toBe('true');

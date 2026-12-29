@@ -18,6 +18,22 @@ for (const width of [390, 1440]) {
   test.describe(`${width}px`, () => {
     test.use({ viewport: { width, height: 900 } });
 
+    // TC-1980
+    test('a long overview keeps the counts in view and the full text above the action list', async ({ page }) => {
+      if (width === 390) await page.setViewportSize({ width: 320, height: 640 });
+      const article = await report(page, 'run-long-overview');
+      const hero = article.locator('.assessment-hero');
+      const tally = hero.locator('.assessment-tally');
+      await expect(tally).toBeInViewport({ ratio: 1 });
+      const summary = hero.locator('p');
+      expect(await summary.count()).toBeGreaterThan(1);
+      expect(await summary.last().evaluate(p => p.getBoundingClientRect().bottom)).toBeLessThanOrEqual(
+        await article.locator('.assessment-action').first().evaluate(a => a.getBoundingClientRect().top));
+      expect(await tally.evaluate(row => row.getBoundingClientRect().bottom)).toBeLessThanOrEqual(
+        await summary.first().evaluate(p => p.getBoundingClientRect().top));
+      expect(await sideways(page)).toBeLessThanOrEqual(1);
+    });
+
     // TC-1955
     test('assessment keeps the decision, both observations, keyboard focus and the search query', async ({ page }) => {
       test.setTimeout(60_000);
