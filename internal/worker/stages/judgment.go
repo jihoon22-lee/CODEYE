@@ -19,6 +19,7 @@ func (a *attempt) judge(ctx context.Context, st *guide.Stage, f facts, runner ex
 	a.disputeNotes(st, jobs)
 	replies := a.readers(ctx, st, f, runner, jobs)
 	out := a.settleJudgments(ctx, st, f, runner, shares, over, replies)
+	a.checkTrialDecisions(&out, st.Each[0], shares)
 	a.compareJudgments(ctx, st, runner, &out)
 	a.checkUse(ctx, st, runner, &out)
 	return out
