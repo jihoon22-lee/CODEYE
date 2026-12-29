@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
@@ -63,6 +64,9 @@ func TestIndependentDocumentReadersKeepConditionsAndOrigins(t *testing.T) {
 				if clause == strings.Contains(c.texts[0], "사용자가 겪는 과정") {
 					t.Error("assignments mixed")
 				}
+				if !strings.Contains(c.texts[0], "제품의 약속과 자료 설명") {
+					t.Error("missing distinction between project behavior and review scope")
+				}
 				waiting <- struct{}{}
 				if len(waiting) == 2 {
 					once.Do(func() { close(barrier) })
@@ -80,8 +84,12 @@ func TestIndependentDocumentReadersKeepConditionsAndOrigins(t *testing.T) {
 				if _, refused := c.try("record", p); !refused {
 					t.Error("citation before read")
 				}
-				c.use("read_file", object{"path": "README.md", "start_line": 1, "end_line": 3})
-				c.record("files", object{"path": "README.md", "result": "read", "note": "저장 조건"})
+				c.use("read_file", object{"path": "README.md", "start_line": 1, "end_line": 4})
+				note := "이번 검토에서는 인쇄 화면을 다루지 않는다"
+				if clause {
+					note = "저장 조건"
+				}
+				c.record("files", object{"path": "README.md", "result": "read", "note": note})
 				if _, refused := c.try("record", promise(shared, "2", shared)); !refused {
 					t.Error("quote from different line")
 				}
@@ -103,7 +111,7 @@ func TestIndependentDocumentReadersKeepConditionsAndOrigins(t *testing.T) {
 				c.use("record", item)
 				return c.finish("done", "", "")
 			})
-			r.project(map[string]string{"README.md": "다시 열어도 값이 남는다\n저장에 성공하면 새 값이 남는다\n저장에 실패하면 이전 값이 남는다\n", "app/main.py": "1\n2\n3\n"})
+			r.project(map[string]string{"README.md": "다시 열어도 값이 남는다\n저장에 성공하면 새 값이 남는다\n저장에 실패하면 이전 값이 남는다\n이번 검토에서는 인쇄 화면을 다루지 않는다\n", "app/main.py": "1\n2\n3\n"})
 			jobs := r.peer()
 			jobs.decline = decline
 			r.run(stageTask("environment"))
@@ -124,6 +132,10 @@ func TestIndependentDocumentReadersKeepConditionsAndOrigins(t *testing.T) {
 			if len(part.Lists["promises"]) != expect || part.Status != status || len(doc.Requirements) != refs || doc.Revision == nil {
 				t.Fatalf("status %s (%s), promises %+v refs %+v", part.Status, part.Reason, part.Lists["promises"], doc.Requirements)
 			}
+			if files := part.Lists["files"]; len(files) != 1 || strings.Contains(guide.Entry(files[0]).Str("note"), "인쇄") != (decline != "journey") ||
+				strings.Contains(guide.Entry(files[0]).Str("note"), "저장 조건") != (decline != "clauses") {
+				t.Errorf("lost a reading boundary or kept an unacknowledged note: %v", files)
+			}
 			if decline == "" {
 				if doc.Conversations[0].Role != "clauses" || doc.Conversations[1].Role != "journey" || part.Lists["promises"][2]["id"] != "separate-2" {
 					t.Error("completion order affected the record")
@@ -139,6 +151,27 @@ func TestIndependentDocumentReadersKeepConditionsAndOrigins(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDocumentCoverageKeepsScopeAndSkippedReasons(t *testing.T) {
+	read := guide.Entry{"result": "read", "note": "실행 범위"}
+	skip := guide.Entry{"result": "skipped", "note": "번역본"}
+	for _, order := range [][2]guide.Entry{{read, skip}, {skip, read}} {
+		entry := combineReadingNotes(order[0], order[1])
+		if entry.Str("result") != "read" || entry.Str("note") != "실행 범위\n다른 담당자가 건너뛴 이유 · 번역본" {
+			t.Error(entry)
+		}
+	}
+	if got := combineReadingNotes(read, guide.Entry{"result": "read", "note": "실행  범위"}); got.Str("note") != "실행 범위" {
+		t.Error(got)
+	}
+	other := guide.Entry{"result": "skipped", "note": "지난 버전"}
+	if got := combineReadingNotes(skip, other); got.Str("result") != "skipped" || got.Str("note") != "번역본\n지난 버전" {
+		t.Error(got)
+	}
+	if read.Str("note") != "실행 범위" || skip.Str("note") != "번역본" || skip.Str("result") != "skipped" {
+		t.Error("mutated independent submission")
 	}
 }
 

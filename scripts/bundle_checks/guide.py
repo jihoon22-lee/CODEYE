@@ -40,6 +40,20 @@ def check_analysis_guide() -> None:
     ids = {r["id"] for r in merged["documents"]["promises"]}
     ensure(ids == set(merged["readers"]["clauses"]) | set(merged["readers"]["journey"]),
            "Missing independent document requirement")
+    rows = merged["documents"]["promises"]
+    ensure(len(ids) == len(rows), "Duplicate requirement id")
+    ensure({"setup", "limit", "feature"} <= {r["kind"] for r in rows},
+           "The example should retain execution requirements and product limits")
+    # This example has one complete clause per line. Reader contributions
+    # may coincide, but each distinct obligation should appear exactly once.
+    passages = merged["passages"]
+    obligations = [(k, v["promise"]) for k, v in passages.items() if "promise" in v]
+    ensure(sorted(obligations) == sorted((r["location"], r["text"]) for r in rows),
+           "A source clause was lost, altered or listed twice")
+    notes = {f["path"]: f["note"] for f in merged["documents"]["files"]}
+    context = [(k.rsplit(":", 1)[0], v["context"]) for k, v in passages.items() if "context" in v]
+    ensure(context and all(content in notes[path] for path, content in context),
+           "Document the scope of source materials separately from product requirements")
     for version, bound in ((1, 60), (2, 120)):
         expanded = [merged["documents"]["promises"][0] | {"id": f"save-{n}"} for n in range(bound + 1)]
         projected["schema_version"] = version

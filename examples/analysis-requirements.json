@@ -3,17 +3,27 @@
   "documents": {
     "status": "done",
     "files": [
-      {"path": "README.md", "result": "read", "note": "등록, 저장, 재시도"},
+      {"path": "README.md", "result": "read", "note": "검토 자료에 인쇄 화면이 포함되지 않았다. 실행 조건과 등록·저장 절차를 읽었다."},
       {"path": "docs/usage.md", "result": "read", "note": "저장 후 조회"}
     ],
     "promises": [
+      {"id": "run-project", "kind": "setup", "text": "작업 폴더에서 make run 명령으로 실행한다.", "location": "README.md:5"},
+      {"id": "no-print", "kind": "limit", "text": "현재 버전에서는 등록 내역의 인쇄를 지원하지 않는다.", "location": "README.md:7"},
       {"id": "save-success", "kind": "feature", "text": "등록에 성공하면 다음 조회에서 저장한 값이 보인다.", "location": "README.md:8"},
       {"id": "save-failure", "kind": "feature", "text": "등록에 실패하면 직전 값을 유지한다.", "location": "README.md:9"},
       {"id": "retry", "kind": "feature", "text": "다시 열어도 마지막 등록 내용이 남는다.", "location": "docs/usage.md:3"}
     ]
   },
+  "passages": {
+    "README.md:4": {"context": "검토 자료에 인쇄 화면이 포함되지 않았다."},
+    "README.md:5": {"promise": "작업 폴더에서 make run 명령으로 실행한다."},
+    "README.md:7": {"promise": "현재 버전에서는 등록 내역의 인쇄를 지원하지 않는다."},
+    "README.md:8": {"promise": "등록에 성공하면 다음 조회에서 저장한 값이 보인다."},
+    "README.md:9": {"promise": "등록에 실패하면 직전 값을 유지한다."},
+    "docs/usage.md:3": {"promise": "다시 열어도 마지막 등록 내용이 남는다."}
+  },
   "readers": {
-    "clauses": ["save-success", "save-failure"],
-    "journey": ["save-success", "retry"]
+    "clauses": ["run-project", "no-print", "save-success", "save-failure"],
+    "journey": ["run-project", "save-success", "retry"]
   }
 }

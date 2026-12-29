@@ -115,6 +115,24 @@ func (a *attempt) documents(ctx context.Context, st *guide.Stage, f facts, runne
 	return a.combineDocuments(st, f, results)
 }
 
+// The same document can supply a product condition to one reader and
+// explain a scope limit to the other. Keep the latter with the file.
+func combineReadingNotes(first, next guide.Entry) guide.Entry {
+	if first.Str("result") != next.Str("result") {
+		if next.Str("result") == "read" {
+			first, next = next, first
+		}
+		out := maps.Clone(first)
+		out["note"] = first.Str("note") + "\n다른 담당자가 건너뛴 이유 · " + next.Str("note")
+		return out
+	}
+	out := maps.Clone(first)
+	if normalized(first.Str("note")) != normalized(next.Str("note")) {
+		out["note"] = first.Str("note") + "\n" + next.Str("note")
+	}
+	return out
+}
+
 func (a *attempt) combineDocuments(st *guide.Stage, f facts, results []submission) outcome {
 	book := a.guide.NewBook(st, a.before, a.world(f))
 	used := map[string]bool{}
@@ -133,12 +151,13 @@ func (a *attempt) combineDocuments(st *guide.Stage, f facts, results []submissio
 				e := rows[i]
 				path := e.Str("path")
 				prev := files[path]
-				if prev == nil || prev.Str("result") != "read" && e.Str("result") == "read" {
-					if err := book.Put(listFiles, e); err != nil {
-						omitted++
-					} else {
-						files[path] = e
-					}
+				if prev != nil {
+					e = combineReadingNotes(prev, e)
+				}
+				if err := book.Put(listFiles, e); err != nil {
+					omitted++
+				} else {
+					files[path] = e
 				}
 			}
 			rows := r.lists[listPromises]
