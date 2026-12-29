@@ -82,6 +82,47 @@ func TestCrossBatchReviewIsIndependentAndKeepsIndividualClaims(t *testing.T) {
 	}
 }
 
+func TestMatchingSuggestionKeepsIndependentUseReview(t *testing.T) {
+	r := newRig(t, testBase(), Limits{}, nil)
+	r.peer()
+	a := editorialCases(r, 3)
+	a.before.Stages["environment"] = &guide.StageResult{Status: "done"}
+	ps := a.before.Stages["code_review"].Lists[listProblems]
+	ps[0]["result_item"] = guide.ItemImprovement
+	vs := a.before.Stages["recheck"].Lists
+	x := stagedoc.Cause{ProblemID: "case-0", Location: "app/main.py:4", Signature: "same"}
+	y := x
+	y.ProblemID = "case-1"
+	done := &stagedoc.Finish{Status: guide.StatusDone}
+	pair := []string{x.ProblemID, y.ProblemID}
+	first := stagedoc.Conversation{Number: 1, Role: "verdict", Finish: done, Share: []string{"case-0", "case-1", "case-2"}, Causes: []stagedoc.Cause{x, y}}
+	out := outcome{lists: vs, talks: []stagedoc.Conversation{first}}
+	rows := a.comparisonRows(out)
+	if len(rows) != 2 || rows[0].Str("id") != "case-0" || rows[1].Str("id") != "case-1" {
+		t.Fatalf("unexpected scope %v", rows)
+	}
+	for _, role := range []string{stagedoc.ByEffect, stagedoc.ByRemedy} {
+		out.talks = append(out.talks, stagedoc.Conversation{Number: len(out.talks) + 1, Role: role, Share: pair, Finish: done, Equivalence: &stagedoc.Equivalence{Groups: [][]string{pair}}})
+	}
+	pending, checks := a.useCases(out)
+	if pending["case-0"] != "" || pending["case-1"] != "case-1" || len(checks) != 2 {
+		t.Fatalf("usage lost: %v", pending)
+	}
+	a.initial = a.assess(out)
+	articles := a.articles()
+	if len(articles) != 2 || articles[0].Str("id") != "case-1" || len(vs[listVerdicts]) != 3 {
+		t.Fatalf("wrong editorial selection: %v", articles)
+	}
+	vs[listVerdicts][0]["user_harm"] = "다른 사용자 영향"
+	if len(a.comparisonRows(out)) != 0 {
+		t.Fatal("compared different effects")
+	}
+	a.initial = a.assess(out)
+	if len(a.articles()) != 3 {
+		t.Fatal("separate suggestion lost")
+	}
+}
+
 func TestSharedCauseSeeksIndependentReadings(t *testing.T) {
 	r := newRig(t, testBase(), Limits{Batch: 4}, func(c *chat) opencode.Reply {
 		prompt := c.texts[0]

@@ -3,6 +3,7 @@ package report
 import (
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
@@ -56,6 +57,65 @@ func TestPostQAComparisonLinksNewEvidenceWithoutChangingTheVerdict(t *testing.T)
 			combined := mode == "accepted"
 			if (len(x.Cases) == 3) != combined || slices.Contains(r.Analysis.Results.Error.FindingIDs, "problem_"+alias) == combined {
 				t.Fatalf("unexpected grouping %v", r.Analysis.Results.Error.FindingIDs)
+			}
+			for _, code := range []bool{true, false} {
+				if err := ValidateStored(Project(r, code)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestAgreedSuggestionContributesEvidenceToOneError(t *testing.T) {
+	for _, mode := range []string{"agreed", "differentImpact", "missingCause", "rejected", "unconfirmed"} {
+		t.Run(mode, func(t *testing.T) {
+			s := assessmentRun(t)
+			const issue, alias = "extend-closed", "check-before-extension"
+			p := maps.Clone(s.entry(t, "code_review", "problems", "id", issue))
+			p["id"], p["result_item"], p["title"] = alias, ItemImprovement, "연장 전 상태 확인"
+			delete(p, "checklist_id")
+			s.set("structure", "problems", []any{p})
+			v := maps.Clone(s.entry(t, "recheck", "verdicts", "problem_id", issue))
+			v["problem_id"] = alias
+			switch mode {
+			case "differentImpact":
+				v["user_harm"] = "표시하는 기한을 잘못 읽는다"
+			case "unconfirmed":
+				v["verdict"] = "unconfirmed"
+			}
+			s.set("recheck", "verdicts", append(s.list("recheck", "verdicts"), v))
+			s.amendJudgment = func(d *stagedoc.Document) {
+				ids := []string{alias, issue}
+				first := &d.Conversations[0]
+				first.Share = ids
+				if mode != "missingCause" {
+					for _, id := range ids {
+						first.Causes = append(first.Causes, stagedoc.Cause{ProblemID: id, Location: "app/loans.py:56", Signature: strings.Repeat("a", 64)})
+					}
+				}
+				for _, role := range []string{stagedoc.ByEffect, stagedoc.ByRemedy} {
+					c := *first
+					c.Number, c.Role, c.WorkKey = len(d.Conversations)+1, role, "recheck."+role+".1"
+					c.Causes = nil
+					c.Equivalence = &stagedoc.Equivalence{Groups: [][]string{ids}}
+					if role == stagedoc.ByRemedy && mode == "rejected" {
+						c.Equivalence.Groups = [][]string{}
+					}
+					d.Conversations = append(d.Conversations, c)
+				}
+			}
+			r := s.build(t)
+			merged := mode == "agreed"
+			if (len(r.Analysis.Assessment.Cases) == 3) != merged || slices.Contains(r.Analysis.Results.Improvement.FindingIDs, "problem_"+alias) == merged {
+				t.Fatalf("unexpected result categories: %v", r.Analysis.Results.Improvement.FindingIDs)
+			}
+			err := r.finding(t, "problem_"+issue)
+			if err.Problem.ResultItem != ItemError || err.Problem.Verdict != "confirmed_by_code" || err.Severity != "high" {
+				t.Fatal("changed the confirmed error")
+			}
+			if merged && len(err.Claims[0].EvidenceIDs) < 2 {
+				t.Fatal("missing the second source record")
 			}
 			for _, code := range []bool{true, false} {
 				if err := ValidateStored(Project(r, code)); err != nil {

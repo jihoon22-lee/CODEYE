@@ -47,7 +47,7 @@ func (a *attempt) assess(out outcome) *assessment {
 		decisions[v.Str("problem_id")] = v
 	}
 	h.causes = stagedoc.AcceptedCauses(out.talks)
-	h.representatives = stagedoc.Representatives(out.talks, a.reviewedClaims(out.lists[listVerdicts]))
+	h.representatives = stagedoc.CodeRepresentatives(out.talks, a.reviewedClaims(out.lists[listVerdicts]), h.causes)
 	requested := map[string]bool{}
 	stages := map[string]string{}
 	for _, c := range out.talks {
@@ -338,7 +338,7 @@ func (a *attempt) afterTrials(ctx context.Context, st *guide.Stage, f facts, run
 	}
 	post.lists = m.book.Lists()
 	claims := a.reviewedClaims(post.lists[listVerdicts])
-	first := stagedoc.Representatives(h.first.talks, claims)
+	first := stagedoc.CodeRepresentatives(h.first.talks, claims, h.causes)
 	a.requestAgreement(ctx, st, runner, &post, a.trialComparisons(first, claims))
 	h.representatives = stagedoc.TrialRepresentatives(first, post.talks, claims)
 	post.limitations = uniqueStrings(append(slices.Clone(base.limitations), post.limitations...))
