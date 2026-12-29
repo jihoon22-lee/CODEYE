@@ -280,6 +280,7 @@
 | [A294](decisions/stages.md#분석-단계) | 실행 중 다시 찾은 지적을 연결하고 정상 대조 기록을 보존한다 |
 | [A295](decisions/execution.md#소스와-실행) | Python 기존 시험에서 같은 모듈의 src 배치를 인식한다 |
 | [A296](decisions/stages.md#분석-단계) | 검토 자료의 범위와 제품의 지원 범위를 구분한다 |
+| [A297](decisions/stages.md#분석-단계) | 점검 방법에 적힌 예상과 제품이 보장하는 결과를 따로 확인한다 |
 
 ## 지운 기능의 결정
 

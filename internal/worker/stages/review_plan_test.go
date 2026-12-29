@@ -149,14 +149,133 @@ func TestIndependentReviewsRetainLoneEvidenceAndDisagreement(t *testing.T) {
 	}
 }
 
+func TestReviewExpectationsFollowOnlyTheAssignedChecks(t *testing.T) {
+	saved := savedList(func(s *checklist.Saved) {
+		s.Items[0].Origin = checklist.ByUser
+		extra := savedItem("edited", "app/main.py:9")
+		extra.Edited = true
+		s.Items = append(s.Items, extra)
+	})
+	r := savedRig(t, saved, analyse)
+	r.peer()
+	a := r.h.attempt(r.job)
+	for _, id := range []string{"code_review", "test", "app"} {
+		stage := a.guide.Stage(id)
+		share := guide.Share{"checklist.items": {{"id": "item-b"}, {"id": "item-a"}}}
+		human := a.checklistContext(stage, share)
+		if human == stage || !strings.Contains(human.Text, "점검 방법과 기대 결과의 근거") || !strings.HasSuffix(human.Text, "[item-a]") {
+			t.Fatalf("%s: missing user origin or included items not assigned", id)
+		}
+		resumed := a.checklistContext(stage, guide.Share{"checklist.items": {{"id": "edited"}}})
+		if !strings.HasSuffix(resumed.Text, "[edited]") || !strings.HasSuffix(human.Text, "[item-a]") {
+			t.Errorf("%s: missing edit after resuming or changed earlier text", id)
+		}
+		auto := *a
+		auto.kept = nil
+		inferred := auto.checklistContext(stage, share)
+		if !strings.HasSuffix(inferred.Text, "[]") || inputHash(inferred.Text) == inputHash(human.Text) {
+			t.Errorf("%s: same input for automatic and user checks", id)
+		}
+		legacy := *a
+		legacy.job.Revision = nil
+		if legacy.checklistContext(stage, share) != stage {
+			t.Errorf("%s: changed existing procedure", id)
+		}
+	}
+	st := a.guide.Stage("conformance")
+	if a.checklistContext(st, guide.Share{"documents.promises": {{"id": "item-a"}}}) != st {
+		t.Error("a promise with the same id is not a user check")
+	}
+}
+
+func TestIndependentQuestionsDoNotRevealProposedAnswers(t *testing.T) {
+	r := savedRig(t, savedList(func(saved *checklist.Saved) { saved.Items[0].Edited = true }), analyse)
+	r.peer()
+	a := r.h.attempt(r.job)
+	st := a.guide.Stage("code_review")
+	a.role = "trace"
+	method := "기간을 바꾸고 조회한다.\n기대 결과 · 이전 수량이 보인다."
+	entries := []guide.Entry{
+		{"id": "item-a", "how_to_check": method},
+		{"id": "item-b", "how_to_check": method},
+		{"id": "plain", "how_to_check": "기간 변경 후 남은 수량을 대조한다."},
+		{"id": "old", "how_to_check": "조회한다. 기대: 2개"},
+		{"id": "incomplete", "how_to_check": "조회한다. 기대: "},
+		{"id": "ambiguous", "how_to_check": "조회한다. 기대: 2개. 다시 연다. 기대: 3개"},
+		{"id": "mixed", "how_to_check": "조회한다. 기대: 2개. 다시 연다.\n기대 결과 · 3개"},
+		{"id": "one-line", "how_to_check": "재고를 조회한다. 기대 결과 · 2개"},
+	}
+	share := guide.Share{"checklist.items": entries}
+	hash := inputHash(share)
+	blind := a.reviewQuestions(st, share)
+	for i, item := range blind["checklist.items"] {
+		want := entries[i].Str("how_to_check")
+		switch item.Str("id") {
+		case "item-b":
+			want = "기간을 바꾸고 조회한다."
+		case "old":
+			want = "조회한다."
+		case "one-line":
+			want = "재고를 조회한다."
+		}
+		if got := item.Str("how_to_check"); got != want {
+			t.Errorf("%s: got %q, want %q", item.Str("id"), got, want)
+		}
+	}
+	if inputHash(blind) == hash || inputHash(share) != hash {
+		t.Fatal("no independent copy")
+	}
+	for _, id := range []string{"test", "app", "conformance"} {
+		if inputHash(a.reviewQuestions(a.guide.Stage(id), share)) != hash {
+			t.Error("changed", id)
+		}
+	}
+	a.role = "counterexample"
+	if inputHash(a.reviewQuestions(st, share)) != hash {
+		t.Error("second reader lost expected results")
+	}
+	a.role = "trace"
+	a.job.Revision = nil
+	if inputHash(a.reviewQuestions(st, share)) != hash {
+		t.Error("changed earlier workflow")
+	}
+}
+
 func TestIndependentDiscoveryKeepsUserWork(t *testing.T) {
 	saved := savedList(func(s *checklist.Saved) {
 		s.Compared = false
 		s.Items[0].Origin = checklist.ByUser
 		s.Items[0].Name = "직접 입력"
+		s.Items[0].HowToCheck = "수량을 바꾼다. 기대: 사용자가 정한 값"
+		s.Items[1].HowToCheck = "주문을 바꾼다. 기대: 자동 추정 값"
 		s.Removed = []checklist.Removed{{Item: savedItem("dropped", "app/main.py:9"), RemovedBy: checklist.ByUser}}
 	})
 	r := savedRig(t, saved, func(c *chat) opencode.Reply {
+		if c.stage == "code_review" {
+			if len(c.share()) != 1 {
+				t.Errorf("unexpected review group %v", c.share())
+				return c.finish("not_done", "입력이 없다", "다시 읽는다")
+			}
+			id := c.share()[0]
+			marker := "사람이 작성하거나 편집한 항목의 ID · []"
+			if id == "item-a" {
+				marker = "사람이 작성하거나 편집한 항목의 ID · [item-a]"
+			}
+			prompt := c.texts[0]
+			if !strings.Contains(prompt, marker) {
+				t.Errorf("no origin in message for %s", id)
+			}
+			if id == "item-a" && !strings.Contains(prompt, "사용자가 정한 값") {
+				t.Error("human criterion missing")
+			}
+			if id == "item-b" && (!strings.Contains(prompt, "주문을 바꾼다.") ||
+				strings.Contains(prompt, "자동 추정 값") != strings.Contains(prompt, "반례와 예외 경로")) {
+				t.Error("independent reader got proposed result or lost the question")
+			}
+			c.use("read_file", object{"path": "app/main.py", "start_line": 1, "end_line": 4})
+			c.record("checks", object{"checklist_id": id, "focus": "errors", "result": "clear", "files": []string{"app/main.py"}, "note": "저장한 조건과 일치한다"})
+			return c.finish("done", "", "")
+		}
 		if c.stage != "checklist" {
 			return analyse(c)
 		}
@@ -169,6 +288,10 @@ func TestIndependentDiscoveryKeepsUserWork(t *testing.T) {
 	out := r.parts["checklist"].Lists["items"]
 	if len(out) != 2 || out[0]["name"] != "직접 입력" || out[0]["kind"] != "api" {
 		t.Fatalf("lost user edit or resurrected removal %+v", out)
+	}
+	r.run(stageTask("code_review"))
+	if len(r.docs["code_review"].Reviews) != 4 {
+		t.Errorf("both readers should receive each item")
 	}
 }
 

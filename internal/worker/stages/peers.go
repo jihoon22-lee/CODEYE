@@ -3,6 +3,7 @@ package stages
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -45,6 +46,83 @@ func (a *attempt) assignment(st *guide.Stage, role string) (*guide.Stage, bool) 
 		copy.Text = strings.Join([]string{st.Text, text}, "\n\n")
 	}
 	return &copy, true
+}
+
+func (k *kept) userCheck(id string) bool {
+	if k == nil {
+		return false
+	}
+	_, ok := k.start.Own[id]
+	return ok
+}
+
+// Attach provenance only for the current batch. The copied text is part
+// of both the prompt and the work input hash, including on a resumed turn.
+func (a *attempt) checklistContext(st *guide.Stage, share guide.Share) *guide.Stage {
+	if a.job.Revision == nil || st.Per != guide.PerChecklistBatch {
+		return st
+	}
+	var owned []string
+	for _, item := range share["checklist.items"] {
+		if id := item.Str("id"); a.kept.userCheck(id) {
+			owned = append(owned, id)
+		}
+	}
+	copy := *st
+	copy.Text = strings.Join([]string{st.Text, a.guide.Roles["expectations"],
+		"이번 몫에서 사람이 작성하거나 편집한 항목의 ID · [" + strings.Join(owned, ", ") + "]"}, "\n\n")
+	return &copy
+}
+
+// An earlier automatic list may use "기대:" after a sentence. Mixed
+// markers can describe multiple operations. Leave those entries intact.
+func withoutProposedAnswer(method string) (string, bool) {
+	var question string
+	for _, boundary := range []string{"\n기대 결과 · ", ". 기대 결과 · ", ". 기대: "} {
+		start, expected, ok := strings.Cut(method, boundary)
+		if !ok {
+			continue
+		}
+		if question != "" || strings.TrimSpace(start) == "" || strings.TrimSpace(expected) == "" || strings.Contains(expected, boundary) {
+			return "", false
+		}
+		if boundary[0] == '.' {
+			start += "."
+		}
+		question = strings.TrimSpace(start)
+	}
+	return question, question != ""
+}
+
+// One reader derives the expected outcome from the project. Its partner
+// gets the complete proposal. Do not infer a boundary in unstructured prose,
+// or edit the shared assignment used by QA, the saved list and the report.
+func (a *attempt) reviewQuestions(st *guide.Stage, share guide.Share) guide.Share {
+	if a.job.Revision == nil || st.ID != "code_review" || a.role != "trace" {
+		return share
+	}
+	const list = "checklist.items"
+	var questions []guide.Entry
+	for i, item := range share[list] {
+		if a.kept.userCheck(item.Str("id")) {
+			continue
+		}
+		question, ok := withoutProposedAnswer(item.Str("how_to_check"))
+		if !ok {
+			continue
+		}
+		if questions == nil {
+			questions = slices.Clone(share[list])
+		}
+		questions[i] = maps.Clone(item)
+		questions[i]["how_to_check"] = question
+	}
+	if questions == nil {
+		return share
+	}
+	out := maps.Clone(share)
+	out[list] = questions
+	return out
 }
 
 // A round shares the frozen inputs and admission history. Each reader has
