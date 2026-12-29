@@ -33,6 +33,7 @@ type testPlan struct {
 	dependencies     bool
 	unsupportedScope bool
 	runner           string
+	pythonSource     bool // import the current module's src layout in an existing suite
 	// nodeReporter: a node-test script names its own --test-reporter, so
 	// the runner's output is whatever that reporter writes.
 	nodeReporter bool

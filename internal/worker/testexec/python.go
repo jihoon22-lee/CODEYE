@@ -24,33 +24,64 @@ const (
 var rootTestName = regexp.MustCompile(`^test[\pL\pN_]*\.py$`)
 
 type pythonSuite struct {
-	start      string
-	root       []string
-	rootBytes  int
-	pytest     bool
-	candidates []string
+	start        string
+	root         []string
+	rootBytes    int
+	sourceLayout bool
+	pytest       bool
+	candidates   []string
+}
+
+// Manifest paths are slash-separated and already clean. Walk their
+// parents instead of comparing each source file against every module.
+func pythonOwner(file string, modules map[string]*pythonSuite) (string, *pythonSuite, bool) {
+	for {
+		at := strings.LastIndexByte(file, '/')
+		if at < 0 {
+			s, ok := modules["."]
+			return ".", s, ok
+		}
+		file = file[:at]
+		if s, ok := modules[file]; ok {
+			return file, s, true
+		}
+	}
 }
 
 // Assign each candidate to the innermost module once. Omitted modules
 // still own their files, and cannot change the parent module's runner.
-func pythonSuites(dirs []string, files map[string]source.Entry) map[string]*pythonSuite {
-	out := make(map[string]*pythonSuite)
-	for file, entry := range files {
+func pythonSuites(dirs []string, files map[string]source.Entry, peer bool) map[string]*pythonSuite {
+	// A nil value reserves a module boundary without creating a suite.
+	out := make(map[string]*pythonSuite, len(dirs))
+	for _, dir := range dirs {
+		out[dir] = nil
+	}
+	for file := range files {
 		name := path.Base(file)
 		conftest := name == "conftest.py"
 		suffix := strings.HasSuffix(name, "_test.py")
-		if !conftest && !suffix && !(strings.HasPrefix(name, "test") && strings.HasSuffix(name, ".py")) {
+		candidate := conftest || suffix || strings.HasPrefix(name, "test") && strings.HasSuffix(name, ".py")
+		// Only the module that owns a source file may add its import root.
+		// Do not infer a package layout from a test fixture or a stub alone.
+		if !candidate && (!peer || !strings.HasSuffix(name, ".py") || !strings.Contains(file, "src/")) {
 			continue
 		}
-		dir, ok := govet.OwningModule(file, dirs)
-		if !ok || anypack.UnderDataDir(file) {
+		dir, s, ok := pythonOwner(file, out)
+		if !ok || (!candidate && s != nil && s.sourceLayout) || anypack.UnderDataDir(file) {
 			continue
 		}
-		s := out[dir]
 		if s == nil {
 			s = &pythonSuite{}
 			out[dir] = s
 		}
+		rel := pack.RelTo(file, dir)
+		if !candidate {
+			if strings.HasPrefix(rel, "src/") && !strings.HasPrefix(rel, "src/tests/") && !strings.HasPrefix(rel, "src/test/") {
+				s.sourceLayout = true
+			}
+			continue
+		}
+		entry := files[file]
 		if entry.Size != nil && *entry.Size <= 1<<20 {
 			if conftest || suffix {
 				s.pytest = true
@@ -61,7 +92,6 @@ func pythonSuites(dirs []string, files map[string]source.Entry) map[string]*pyth
 		if conftest {
 			continue
 		}
-		rel := pack.RelTo(file, dir)
 		if strings.HasPrefix(rel, "tests/") {
 			s.start = "tests"
 		} else if s.start == "" {
@@ -72,6 +102,11 @@ func pythonSuites(dirs []string, files map[string]source.Entry) map[string]*pyth
 			if s.rootBytes <= maxPythonRootArgs {
 				s.root = append(s.root, name)
 			}
+		}
+	}
+	for dir, s := range out {
+		if s == nil || s.start == "" {
+			delete(out, dir)
 		}
 	}
 	return out
@@ -90,7 +125,7 @@ func pythonPlans(job analysis.Job, files map[string]source.Entry) ([]testPlan, e
 		dirs = append(dirs, m.Dir)
 	}
 	dirs = append(dirs, omitted...)
-	suites := pythonSuites(dirs, files)
+	suites := pythonSuites(dirs, files, job.Revision != nil)
 	var out []testPlan
 	for _, mod := range modules {
 		s := suites[mod.Dir]
@@ -98,6 +133,9 @@ func pythonPlans(job analysis.Job, files map[string]source.Entry) ([]testPlan, e
 			continue
 		}
 		p := task(pythonKey+mod.Suffix, mod.Dir, "Python 테스트")
+		// A package literally named "src" is imported from the module root.
+		_, namedPackage := files[path.Join(mod.Dir, "src", "__init__.py")]
+		p.pythonSource = s.sourceLayout && !namedPackage
 		if s.usesPytest(job, mod.Dir, files) {
 			p.runner = "pytest"
 			for _, nested := range dirs {
@@ -116,6 +154,7 @@ func pythonPlans(job analysis.Job, files map[string]source.Entry) ([]testPlan, e
 		if s.start == "tests" && s.rootBytes > 0 {
 			root := task("test."+pythonRootSuite+mod.Suffix, mod.Dir, "Python 모듈 최상위 테스트")
 			root.runner = "unittest"
+			root.pythonSource = p.pythonSource
 			if s.rootBytes > maxPythonRootArgs {
 				root.unsupportedScope = true
 			} else {

@@ -2,6 +2,8 @@ package testexec
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +15,108 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/resultdoc"
 )
+
+func TestPeerPythonImportsSourcesFromTheOwningModule(t *testing.T) {
+	python := availableTool(t, "python3")
+	files := map[string]string{
+		"pyproject.toml":                    "[project]\nname='parent'\n",
+		"src/checkout_name/label.py":        "LABEL='root'\n",
+		"tests/test_one.py":                 "import unittest\nfrom checkout_name.label import LABEL\nclass Root(unittest.TestCase):\n def test_cart(self):self.assertEqual(LABEL,'root')\n",
+		"test_price.py":                     "import unittest\nfrom checkout_name.label import LABEL\nclass Price(unittest.TestCase):\n def test_value(self):self.assertEqual(LABEL,'root')\n",
+		"addons/pyproject.toml":             "[project]\nname='addon'\n",
+		"addons/src/checkout_name/label.py": "LABEL='addon'\n",
+		"addons/tests/test_two.py":          "import unittest\nfrom checkout_name.label import LABEL\nclass Addon(unittest.TestCase):\n def test_addon(self):self.assertEqual(LABEL,'addon')\n",
+	}
+	job := packtest.NewFixture(t, "", files, domain.Scope{}).Job
+	rev := domain.NewAnalysisRevision(strings.Repeat("a", 64))
+	job.Revision = &rev
+	job.AllowRepositoryCode = true
+	job.RunID, job.AttemptID = domain.NewID(), domain.NewID()
+	list, err := plans(job)
+	if err != nil || len(list) != 3 {
+		t.Fatalf("unexpected test collection: %v %+v", err, list)
+	}
+	for _, p := range list {
+		if !p.pythonSource || p.runner != "unittest" {
+			t.Fatalf("missing local layout: %v", p)
+		}
+		runFrameworkJob(t, Config{Python: python}, job, p.spec.Key, func(doc resultdoc.Document, r analysis.TaskResult) {
+			if r.Status != domain.TaskSucceeded || doc.Counts != (resultdoc.Counts{Passed: 1}) {
+				t.Fatalf("%s: %+v %v %s", p.spec.Key, doc.Counts, r.Status, r.Reason)
+			}
+		})
+	}
+}
+
+func TestPythonSourceLayoutDoesNotCrossPackageBoundaries(t *testing.T) {
+	rev := domain.NewAnalysisRevision(strings.Repeat("a", 64))
+	for _, tc := range []struct {
+		name   string
+		extra  map[string]string
+		source bool
+	}{
+		{"module", map[string]string{"src/cart.py": "flag=True"}, true},
+		{"namespace", map[string]string{"src/cart/item.py": "flag=True"}, true},
+		{"package literally named src", map[string]string{"src/__init__.py": "", "src/cart.py": "flag=True"}, false},
+		{"only tests", map[string]string{"src/tests/helpers.py": "", "src/tests/test_case.py": "def test_value():pass"}, false},
+		{"stub", map[string]string{"src/chart.pyi": ""}, false},
+		{"nested module", map[string]string{"src/inner/pyproject.toml": "[project]\nname='independent'\n", "src/inner/src/cart.py": "flag=True"}, false},
+		{"nested directory", map[string]string{"unrelated/src/value.py": "flag=True"}, false},
+		{"other assets", map[string]string{"src/config.json": "{}"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{"pyproject.toml": "[project]\nname='cart'\n", "tests/test_price.py": "def test_price(): pass\n"}
+			for name, body := range tc.extra {
+				files[name] = body
+			}
+			job := packtest.NewFixture(t, "", files, domain.Scope{}).Job
+			for _, peer := range []bool{false, true} {
+				if peer {
+					job.Revision = &rev
+				}
+				list, err := plans(job)
+				if err != nil || len(list) != 1 || list[0].runner != "pytest" || list[0].pythonSource != (peer && tc.source) {
+					t.Fatalf("peer=%v %v %+v", peer, err, list)
+				}
+			}
+		})
+	}
+}
+
+func TestPythonOwnerSkipsSimilarOrUnrelatedPrefixes(t *testing.T) {
+	modules := map[string]*pythonSuite{"pkg": nil, "pkg/nested": {}, "other": nil}
+	for _, v := range []struct{ file, owner string }{
+		{"pkg/example.py", "pkg"}, {"pkg/nested/src/module.py", "pkg/nested"},
+		{"pkg/nested-tools/example.py", "pkg"}, {"pkg-extra/src/a.py", ""}, {"test_value.py", ""},
+	} {
+		dir, _, ok := pythonOwner(v.file, modules)
+		if ok != (v.owner != "") || ok && dir != v.owner {
+			t.Errorf("unexpected owner for %s: %s %v", v.file, dir, ok)
+		}
+	}
+}
+
+func TestPythonImportsRetainPreparedSite(t *testing.T) {
+	base, site := t.TempDir(), t.TempDir()
+	src := filepath.Join(base, "src")
+	if err := os.Mkdir(src, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		dir    string
+		source bool
+		site   string
+		want   []string
+	}{
+		{base, true, site, []string{src, site}}, {base, true, "", []string{src}}, {base, false, site, []string{site}},
+		{base, false, "", nil}, {t.TempDir(), true, site, []string{site}}, {".", true, site, []string{site}},
+		{base + string(os.PathListSeparator) + t.TempDir(), true, site, []string{site}},
+	} {
+		if value := pythonImports(test.dir, test.source, test.site); !slices.Equal(filepath.SplitList(value), test.want) {
+			t.Errorf("got %q want %q", value, test.want)
+		}
+	}
+}
 
 func TestUnittestIncludesRootFailureNextToTestsDirectory(t *testing.T) {
 	python := availableTool(t, "python3")
@@ -108,6 +212,32 @@ func TestRootSuiteDoesNotRunTruncatedSelection(t *testing.T) {
 	result := New(nil, Config{}).Run(t.Context(), job, list[1].spec, &executor.Executor{})
 	if result.Status != domain.TaskUnsupported || result.Reason != "test_argument_limit" || len(result.Executions) != 0 {
 		t.Fatalf("unverified group: %+v", result)
+	}
+}
+
+func BenchmarkPythonSourcesInTestScope(b *testing.B) {
+	for _, n := range []int{1, 48, 400} {
+		b.Run(fmt.Sprintf("modules=%d", n), func(b *testing.B) {
+			files := map[string]source.Entry{}
+			dirs := []string{"."}
+			for i := range n {
+				dir := fmt.Sprintf("platform/service-%04d", i)
+				dirs = append(dirs, dir)
+				for j := range 64 {
+					name := fmt.Sprintf("%s/src/sample/item%d.py", dir, j)
+					files[name] = source.Entry{Path: name}
+				}
+				name := dir + "/tests/test_orders.py"
+				files[name] = source.Entry{Path: name}
+			}
+			b.ResetTimer()
+			for b.Loop() {
+				suites := pythonSuites(dirs, files, true)
+				if len(suites) != n || !suites[dirs[1]].sourceLayout {
+					b.Fatal("incomplete module selection")
+				}
+			}
+		})
 	}
 }
 
