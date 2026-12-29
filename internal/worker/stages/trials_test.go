@@ -1,6 +1,7 @@
 package stages
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -134,10 +135,50 @@ func TestTrialTargetsDistinguishOperationsOnTheSameLine(t *testing.T) {
 	}
 }
 
+func TestPlanLocksComparisonFieldsBeforeRunning(t *testing.T) {
+	const date = "month=2025-01 days=14"
+	for _, tc := range []struct {
+		format   string
+		expected string
+		normal   string
+		allowed  bool
+	}{
+		{"", date, "month=2025-02 days=7", true},
+		{"fields", "left_2=0 result=거절", "left_2=1 result=ok", true},
+		{"fields", date, "days=14 month=2025-02", false},
+		{"", date, "month=2025-02 days=7 extra=1", false},
+		{"", date, "month=2025-02 days=", false},
+		{"", date, "month=2025-02 days='7'", false},
+		{"", date, "month=2025-02 days=<duration>", false},
+		{"", date, "month=2025-02 days=...", false},
+		{"", date, "month=2025-02  days=7", false},
+		{"", date, "month=2025-02 days=7\tdays=1", false},
+		{"", "days=1 days=2", "days=3 days=4", false},
+		{"", "2025-01 completed", "2025-02 completed", false},
+		{"line", "2025-01 completed", "2025-02 completed", true},
+		{"json", date, date, false},
+	} {
+		l := &trialLog{scope: map[string]guide.Entry{"case": {"condition": "월말 예약"}}, evidence: &evidence{}, mask: func(s string) string { return s }}
+		request := object{"action": "plan", "problem_id": "case", "expected": tc.expected, "control": "월중 예약", "control_expected": tc.normal}
+		if tc.format != "" {
+			request["format"] = tc.format
+		}
+		raw, err := json.Marshal(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := l.Call(t.Context(), "trial", raw)
+		if got.IsError == tc.allowed || (len(l.records) == 1) != tc.allowed || (len(l.fields) > 0) != (tc.allowed && tc.format != "line") {
+			t.Errorf("plan %+v resulted in %q, %d records, %v", tc, got.Text, len(l.records), l.fields)
+		}
+	}
+}
+
 func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
-	for _, variant := range []string{"difference", "matched", "bad-control", "repeat", "interrupted"} {
+	for _, variant := range []string{"difference", "matched", "bad-control", "repeat", "interrupted", "extra-field", "bad-quotes", "line"} {
 		t.Run(variant, func(t *testing.T) {
 			var follow bool
+			pending := variant == "interrupted" || variant == "extra-field" || variant == "bad-quotes"
 			r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
 				denied := func(tool string, data object) {
 					t.Helper()
@@ -163,7 +204,7 @@ func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
 								denied("record", object{"list": "verdicts", "entry": v})
 								v["evidence"] = []string{"C4", "C5"}
 							}
-							if variant == "difference" || variant == "repeat" {
+							if variant == "difference" || variant == "repeat" || variant == "line" {
 								c.record("verdicts", v)
 								continue
 							}
@@ -179,6 +220,9 @@ func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
 					}
 					run := func(command string) { c.use("run", object{"command": command, "purpose": "대조한다"}) }
 					play := func(id string) object {
+						if variant == "line" {
+							return object{"action": "plan", "format": "line", "problem_id": id, "expected": "재고 3개", "control": "양수 수량 주문", "control_expected": "재고 2개"}
+						}
 						return object{"action": "plan", "problem_id": id, "expected": "left=3", "control": "양수 수량 주문", "control_expected": "left=2"}
 					}
 					run("earlier")
@@ -205,7 +249,19 @@ func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
 					case "matched":
 						row["actual"] = "left=3"
 					}
-					if variant != "interrupted" {
+					switch variant {
+					case "extra-field":
+						row["actual"] = "left=3 debug=on"
+						denied("trial", row)
+						row["format"] = "line"
+						denied("trial", row)
+					case "bad-quotes":
+						row["control_actual"] = "left='2'"
+						denied("trial", row)
+					case "line":
+						row["actual"], row["control_actual"] = "재고 4개", "재고 2개"
+					}
+					if !pending {
 						c.use("trial", row)
 						denied("trial", row)
 						if variant == "repeat" {
@@ -215,6 +271,7 @@ func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
 							run("corrected-setup")
 							run("experiment")
 							denied("trial", observe("C4", "C3", "left=4"))
+							denied("trial", observe("C4", "C5", "left=3 debug=on"))
 							c.use("trial", observe("C4", "C5", "left=4"))
 						}
 						if variant != "bad-control" {
@@ -222,7 +279,7 @@ func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
 						}
 					}
 					c.record("checks", object{"checklist_id": "quantity", "result": "no_test", "note": "별도 대조 기록"})
-					if variant == "interrupted" {
+					if pending {
 						denied("finish", object{"status": "done"})
 					}
 				default:
@@ -234,6 +291,17 @@ func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
 			r.spaces.answers["earlier"] = "left=2\n"
 			r.spaces.answers["normal"] = "left=2\n"
 			r.spaces.answers["experiment"] = "left=4\n"
+			switch variant {
+			case "extra-field":
+				r.spaces.answers["experiment"] = "left=3 debug=on\n"
+			case "bad-quotes":
+				r.spaces.answers["normal"] = "left='2'\n"
+			case "line":
+				r.spaces.answers["normal"] = "재고 2개\n"
+				r.spaces.answers["experiment"] = "재고 4개\n"
+			case "repeat":
+				r.spaces.answers["experiment"] = "left=4\nleft=3 debug=on\n"
+			}
 			if variant == "matched" {
 				r.spaces.answers["experiment"] = "left=3\n"
 			}
@@ -255,7 +323,7 @@ func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
 				t.Fatalf("bad first decision: %+v", a.initial.requests)
 			}
 			r.run(stageTask("test"))
-			if (variant == "interrupted" || variant == "bad-control") && r.parts["test"].Status != "partial" {
+			if (pending || variant == "bad-control") && r.parts["test"].Status != "partial" {
 				t.Fatalf("incomplete comparison presented as finished: %s", r.parts["test"].Status)
 			}
 			trials := r.docs["test"].Conversations[0].Trials
@@ -275,11 +343,11 @@ func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
 			if len(final) != 3 || len(r.docs["recheck"].Commands) != 0 {
 				t.Fatalf("incomplete projection: %+v", final)
 			}
-			if (len(r.docs["recheck"].Conversations) == 0) != (variant == "interrupted") {
+			if (len(r.docs["recheck"].Conversations) == 0) != pending {
 				t.Error("unneeded or missing follow-up")
 			}
 			for _, v := range final {
-				if (v["verdict"] == "reproduced") != ((variant == "difference" || variant == "repeat") && v["problem_id"] == "case-0") {
+				if (v["verdict"] == "reproduced") != ((variant == "difference" || variant == "repeat" || variant == "line") && v["problem_id"] == "case-0") {
 					t.Errorf("unsupported verdict %+v", v)
 				}
 			}
