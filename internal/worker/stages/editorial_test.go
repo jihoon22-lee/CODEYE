@@ -157,6 +157,55 @@ func TestWriterAssignmentsAndReceipt(t *testing.T) {
 	}
 }
 
+func TestLeadGetsActualScopeWithoutAnUnconfirmedConclusion(t *testing.T) {
+	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+		text := c.texts[0]
+		for _, s := range []string{"월별 집계와 조회", "다시 열어 조회한다"} {
+			if strings.Count(text, s) != 1 {
+				t.Errorf("expected one mention of %q", s)
+			}
+		}
+		for _, s := range []string{"앱이 항상 실패한다", "비공개 경로", "사용하지 않은 대안", "완료한 검사의 조치"} {
+			if strings.Contains(text, s) {
+				t.Errorf("shared unrelated text %q", s)
+			}
+		}
+		if !strings.Contains(text, "연결할 문제 목록 · []") || strings.Contains(text, "case-0") {
+			t.Error("unexpected issue given to editor")
+		}
+		c.record("lead", inventoryLead(nil))
+		return c.finish("done", "", "")
+	})
+	r.peer()
+	a := editorialCases(r, 1)
+	a.before.Stages["recheck"].Lists["verdicts"][0]["verdict"] = "unconfirmed"
+	a.before.Stages["code_review"].Lists["problems"][0]["title"] = "앱이 항상 실패한다"
+	a.before.Stages["environment"] = &guide.StageResult{Status: guide.StatusPartial, Lists: map[string][]guide.Entry{"components": {
+		{"role": "월별 집계와 조회", "path": "비공개 경로"}, {"role": "월별 집계와 조회"},
+	}}}
+	a.before.Stages["structure"] = &guide.StageResult{Status: guide.StatusDone, Lists: map[string][]guide.Entry{"modules": {{"role": "사용하지 않은 대안"}}}}
+	a.before.Stages["build"] = &guide.StageResult{Status: guide.StatusDone, Unblock: "완료한 검사의 조치"}
+	a.before.Stages["app"] = &guide.StageResult{Status: guide.StatusPartial, Unblock: "다시 열어 조회한다"}
+	r.run(stageTask("summary"))
+	if d := r.docs["summary"]; len(d.Conversations) != 1 || d.Conversations[0].Editorial == nil {
+		t.Fatal("lead not written")
+	}
+}
+
+func TestUnobservedComponentIsNotAnEditorialSource(t *testing.T) {
+	area := strings.Repeat("가", 500)
+	before := &guide.Result{Stages: map[string]*guide.StageResult{
+		"environment": {Status: guide.StatusNotDone, Lists: map[string][]guide.Entry{"components": {{"role": "미완료 기록"}}}},
+		"structure":   {Status: guide.StatusDone, Lists: map[string][]guide.Entry{"modules": {{"role": area}}}},
+	}}
+	var f facts
+	editorialScope(&f, before)
+	text := factsText(f, minFactBytes)
+	if !strings.Contains(text, "가가가") || strings.Contains(text, area) || strings.Contains(text, "미완료 기록") {
+		t.Error(text)
+	}
+}
+
 func TestPublicationWithoutCasesAndWithoutAnEditor(t *testing.T) {
 	for _, decline := range []string{"", "editor"} {
 		r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {

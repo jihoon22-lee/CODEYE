@@ -16,6 +16,7 @@ import { reportKo } from '../locales/report-ko';
 import { parseAnalysisReport } from '../analysisReport';
 import { ReportDocument, ReportPanel } from '../ReportPanel';
 import { apiError, inView, json, mockFetch, storedReport, type Handler } from '../test-utils';
+import { followUp, type AssessmentCase } from './model';
 import { SAVED_OUTPUT, reportOfTools, reportWithoutProblems, stagedComparison, stagedReport } from './testReports';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -50,6 +51,48 @@ describe('the summary and the details of an assessment', () => {
     expect(finding.querySelector('.assessment-trial')?.textContent).toContain('C2');
     fireEvent.click(finding.querySelector('.assessment-return')!);
     expect(document.activeElement).toBe(document.querySelector('[data-summary-id="problem_loan-limit"] .assessment-jump'));
+  });
+
+  it('keeps the whole explanation and conditional remedy in the detail of an uncertain issue', () => {
+    const d = stagedReport(assessed);
+    const id = d.analysis.assessment.investigate[0];
+    const f = d.findings.find((item: { id: string }) => item.id === id);
+    const why = '검토 의견과 정상 실행 조건을 대조한 상세 기록입니다. '.repeat(30).trim();
+    f.problem.verdict_reason = why;
+    const pending = d.analysis.assessment.cases.find((item: { finding_id: string }) => item.finding_id === id);
+    pending.trials = [{ ...d.analysis.assessment.cases[0].trials[0], control_actual: '다른 관측값' }];
+    show(d);
+    const card = document.querySelector(`[data-summary-id="${id}"]`)!;
+    expect(card.textContent).toContain('가능한 영향');
+    expect(card.textContent).toContain('대조 조건과 기대값');
+    expect(card.textContent).toContain(f.conditions[0].statement);
+    expect(card.textContent).not.toContain(why);
+    expect(card.textContent).not.toContain(f.recommendation.summary);
+    fireEvent.click(card.querySelector('.assessment-jump')!);
+    const detail = document.querySelector(`details[data-finding-id="${id}"] .assessment-case`)!;
+    expect(detail.textContent).toContain(why);
+    expect(detail.textContent).toContain('문제가 확인된 경우의 조치');
+    expect(detail.textContent).toContain(f.recommendation.summary);
+    expect(detail.textContent).toContain('다른 관측값');
+  });
+
+  it('selects the next check from the evidence available for this case', () => {
+    const row: AssessmentCase = { finding: 'demo', trials: [], dissent: [] };
+    expect(followUp(row, true)).toBe('checkUsage');
+    row.dissent.push({ stage: 'code_review', result: 'problem', subject: 'a', note: '기록함' },
+      { stage: 'code_review', result: 'clear', subject: 'a', note: '다른 의견' });
+    expect(followUp(row, true)).toBe('checkDispute');
+    const plan = { condition: '해당 입력', control: '다른 입력', expected: '기대', controlExpected: '정상' };
+    row.trials.push(plan);
+    expect(followUp(row, true)).toBe('checkTrial');
+    const measured = { ...plan, experiment: 'C1', normal: 'C2', actual: '차이', controlActual: '다른 결과' };
+    row.trials.push(measured);
+    expect(followUp(row, true)).toBe('checkControl');
+    row.trials.push({ ...measured, actual: plan.expected, controlActual: plan.controlExpected });
+    expect(followUp(row, true)).toBe('checkMatch');
+    row.trials.push({ ...measured, controlActual: plan.controlExpected });
+    expect(followUp(row, true)).toBe('checkDifference');
+    expect(followUp(row, false)).toBe('checkRecord');
   });
 
   it('distinguishes an unsuccessful control and a normal result from the cited proof', () => {

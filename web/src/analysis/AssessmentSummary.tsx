@@ -10,7 +10,7 @@ import { analysisStagesKo } from '../locales/analysis-stages-ko';
 import { ReportIcon } from '../ReportLayout';
 import { StageState, stageTitle, useAnalysis } from './context';
 import { EarlierLine } from './Earlier';
-import { PROBLEM_ITEMS, supportsReproduction } from './model';
+import { followUp, PROBLEM_ITEMS, supportsReproduction } from './model';
 import { ReasonLines } from './NotDone';
 import { Place, Severity, Verdict } from './Problems';
 import { ResultCards } from './ResultCards';
@@ -25,16 +25,20 @@ function Action({ id, pending = false }: { id: string; pending?: boolean }) {
   const location = anchor?.path && anchor.lines ? { path: anchor.path, ...anchor.lines } : f.places?.[0];
   const trial = report.includesCode ? row.trials.find(q => supportsReproduction(f, q, true)) : undefined;
   const title = n?.heading ?? f.title;
-  const proof = trial?.actual ?? f.problem?.verdictReason ?? f.conditions[0]?.statement;
   const condition = trial?.condition ?? f.conditions[0]?.statement;
+  const proof = trial?.actual ?? n?.cause;
+  const action = pending ? k[followUp(row, report.includesCode === true)] : n?.action ?? f.recommendation;
+  const impact = n?.impact ?? f.impact;
   const state = findingBadge(statuses.get(f.id));
   return <article className="assessment-action" data-summary-id={id}>
     <div className="assessment-marks"><span className="assessment-topic">{n?.topic ?? label(t.items, f.problem!.item)}</span>
       <Severity value={f.severity} /><Verdict f={f} />{state && <span>{k.current} · {state}</span>}</div>
     <h4>{title}</h4>
-    <p>{n?.impact ?? f.impact}</p>
-    {proof && <blockquote>{condition && condition !== proof && <span>{condition} </span>}{proof}</blockquote>}
-    {(n?.action || f.recommendation) && <p className="assessment-action-line"><b>{pending ? k.check : k.actions}</b> {n?.action ?? f.recommendation}</p>}
+    {impact && <p>{pending && <b>{k.possibleImpact} </b>}{impact}</p>}
+    {(condition || proof) && <blockquote>
+      {condition && condition !== proof && <span>{condition} </span>}{proof}
+    </blockquote>}
+    {action && <p className="assessment-action-line"><b>{pending ? k.check : k.actions}</b> {action}</p>}
     <footer>
       {location && <div className="assessment-anchor"><Place at={location} /></div>}
       <button type="button" className="linklike assessment-jump" onClick={() => openFinding(id)}>

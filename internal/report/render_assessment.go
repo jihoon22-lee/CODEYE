@@ -8,6 +8,43 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 )
 
+// FollowUpSince puts an observation-based next check in the summary.
+// Earlier exports keep their original, full verdict explanation.
+const FollowUpSince = 47
+
+// A failed control cannot overrule a usable retry. No comparison can
+// be inferred from a pair whose output values were withheld.
+func followUpKey(d AssessmentCase, withCode bool) string {
+	if !withCode {
+		return "record"
+	}
+	measured, matched := false, false
+	for _, t := range d.Trials {
+		if t.Normal == "" || t.Experiment == "" {
+			continue
+		}
+		measured = true
+		if t.ControlActual == t.ControlExpected {
+			if t.Actual != t.Expected {
+				return "difference"
+			}
+			matched = true
+		}
+	}
+	switch {
+	case matched:
+		return "match"
+	case measured:
+		return "control"
+	case len(d.Trials) > 0:
+		return "trial"
+	case len(d.Dissent) > 0:
+		return "dispute"
+	default:
+		return "usage"
+	}
+}
+
 func phaseName(l Locale, stage string) string {
 	for _, phase := range domain.AnalysisPhases {
 		if slices.Contains(phase.Stages, domain.Stage(stage)) {
@@ -44,7 +81,12 @@ func (p analysisPage) assessment(lead secPart, counts *secTable) secBlock {
 			continue
 		}
 		section := secPart{Heading: lab(l, "assessment", group.name)}
-		t := &secTable{NoteBelow: true, Head: []string{l.Label("col.finding"), l.Label("assessment.impact"), l.Label("analysis.col.place"), l.Label("assessment.action")}}
+		follow := group.name == "investigate" && builderAtLeast(p.v.R.Builder.Version, FollowUpSince)
+		impactTitle, actionTitle := "assessment.impact", "assessment.action"
+		if follow {
+			impactTitle, actionTitle = "assessment.possible", "assessment.next"
+		}
+		t := &secTable{NoteBelow: true, Head: []string{l.Label("col.finding"), l.Label(impactTitle), l.Label("analysis.col.place"), l.Label(actionTitle)}}
 		for _, id := range group.ids {
 			f := p.findings[id]
 			title, impact, action := f.Title, said(f.Impact), said(f.Recommendation.Summary)
@@ -68,7 +110,9 @@ func (p analysisPage) assessment(lead secPart, counts *secTable) secBlock {
 			if len(f.Conditions) > 0 {
 				what.Note = said(f.Conditions[0].Statement)
 			}
-			if group.name == "investigate" && f.Problem != nil {
+			if follow {
+				action = lab(l, "assessment.follow", followUpKey(p.v.cases[id], p.v.R.Export.IncludeCode))
+			} else if group.name == "investigate" && f.Problem != nil {
 				place.Note = said(f.Problem.VerdictReason)
 			}
 			t.Rows = append(t.Rows, []secCell{label, what, place, textCell(action)})

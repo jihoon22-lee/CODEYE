@@ -169,6 +169,68 @@ func TestAssessmentRejectsBrokenReferences(t *testing.T) {
 	}
 }
 
+func TestPendingCheckUsesACompleteComparison(t *testing.T) {
+	q := CaseTrial{Normal: "C2", Experiment: "C3", Expected: "원래 기대", Actual: "차이", ControlExpected: "정상", ControlActual: "다른 결과"}
+	fixed := q
+	fixed.ControlActual = fixed.ControlExpected
+	matched := fixed
+	matched.Actual = matched.Expected
+	for _, tc := range []struct {
+		name   string
+		trials []CaseTrial
+		want   string
+	}{
+		{"missing", nil, "usage"},
+		{"plan", []CaseTrial{{Condition: "기간 변경"}}, "trial"},
+		{"failed control", []CaseTrial{q}, "control"},
+		{"expected result", []CaseTrial{q, matched}, "match"},
+		{"retry", []CaseTrial{q, fixed}, "difference"},
+		{"multiple observations", []CaseTrial{matched, fixed, q}, "difference"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := AssessmentCase{Trials: tc.trials}
+			if key := followUpKey(row, true); key != tc.want {
+				t.Errorf("%s, want %s", key, tc.want)
+			}
+			if key := followUpKey(row, false); key != "record" {
+				t.Error("inferred a result from withheld text")
+			}
+		})
+	}
+	if followUpKey(AssessmentCase{Dissent: []CaseOpinion{{Result: "clear"}, {Result: "problem"}}}, true) != "dispute" {
+		t.Error("unresolved difference")
+	}
+}
+
+func TestPendingSummaryLeavesTheVerdictForTheDetail(t *testing.T) {
+	r := assessmentRun(t).build(t)
+	why := "첫 판단과 독립 검토에 남긴 긴 사유"
+	pending := r.Analysis.Assessment.Investigate[0]
+	for _, f := range r.Findings {
+		if f.ID == pending {
+			f.Problem.VerdictReason = why
+		}
+	}
+	for _, version := range []string{"46", BuilderVersion} {
+		r.Builder.Version = version
+		page := Project(r, true)
+		h, err := RenderHTMLAt(page, "0", Korean, DetailFull)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for format, text := range map[string]string{"markdown": strings.ReplaceAll(string(RenderMarkdownAt(page, "0", Korean, DetailFull)), "\\", ""), "html": parsePage(t, string(h)).textContent()} {
+			_, body, ok := strings.Cut(text, "먼저 확인할 사항")
+			first, detail, ok2 := strings.Cut(body, "분석 범위")
+			if !ok || !ok2 || !strings.Contains(detail, why) {
+				t.Fatalf("%s builder %s: missing report sections or full reason", format, version)
+			}
+			if strings.Contains(first, why) != (version == "46") || strings.Contains(first, Korean.Label("assessment.follow.usage")) != (version == BuilderVersion) {
+				t.Errorf("%s builder %s: %s", format, version, first)
+			}
+		}
+	}
+}
+
 func TestAssessmentExports(t *testing.T) {
 	r := assessmentRun(t).build(t)
 	x := r.Analysis.Assessment

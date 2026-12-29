@@ -96,6 +96,19 @@ export function supportsReproduction(f: Finding, q: CaseTrial, includesCode: boo
     && (!includesCode || q.controlActual === q.controlExpected && q.actual !== q.expected);
 }
 
+// The choice of follow-up comes from the observations. A retry with
+// a usable control takes precedence over an earlier failed control.
+export function followUp(row: AssessmentCase, includesCode: boolean) {
+  if (!includesCode) return 'checkRecord';
+  const pairs = row.trials.filter(t => t.experiment && t.normal);
+  const compared = pairs.filter(t => t.controlActual === t.controlExpected);
+  if (compared.some(t => t.actual !== t.expected)) return 'checkDifference';
+  if (compared.length) return 'checkMatch';
+  if (pairs.length) return 'checkControl';
+  if (row.trials.length) return 'checkTrial';
+  return row.dissent.length ? 'checkDispute' : 'checkUsage';
+}
+
 // Where a problem of an earlier analysis comes from and what this one made of it. commands are those
 // of evidenceRun: the same number is another command here. changed: the code it stands on changed
 // and nobody looked at the problem again since; gone: its places the source no longer has.
