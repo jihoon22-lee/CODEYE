@@ -18,6 +18,15 @@ const (
 	leadSources       = "report.sources"
 )
 
+// A limited assignment can annotate a sealed record. It gets no
+// execution, filesystem or verdict-writing tools.
+type annotationSheet interface {
+	definitions() []stagetools.Definition
+	submit(string, json.RawMessage) stagetools.Result
+	gaps() []guide.Gap
+	save(*stagedoc.Conversation)
+}
+
 // Editors get the confirmed inputs of their assignment and no file or
 // execution tools. The submission interface has no verdict or order field.
 type editorialSheet struct {
@@ -36,15 +45,19 @@ func (e *editorialSheet) definitions() []stagetools.Definition {
 	if e.chief {
 		lists = append(lists, "lead")
 	}
+	return annotationTools(lists, "Write one assigned paragraph, in the exact format supplied. Correcting the same key replaces just that paragraph.", map[string]any{"type": "object"})
+}
+
+func annotationTools(lists []string, instruction string, entry map[string]any) []stagetools.Definition {
 	schema := func(value map[string]any, required ...string) json.RawMessage {
 		raw, _ := json.Marshal(map[string]any{"type": "object", "properties": value, "required": append([]string{}, required...), "additionalProperties": false})
 		return raw
 	}
 	return []stagetools.Definition{
-		{Name: toolRecord, Description: "Write one assigned paragraph, in the exact format supplied. Correcting the same key replaces just that paragraph.", InputSchema: schema(map[string]any{
-			"list": map[string]any{"type": "string", "enum": lists}, "entry": map[string]any{"type": "object"},
+		{Name: toolRecord, Description: instruction, InputSchema: schema(map[string]any{
+			"list": map[string]any{"type": "string", "enum": lists}, "entry": entry,
 		}, "list", "entry")},
-		{Name: toolRecords, Description: "Read this session's submitted paragraphs.", InputSchema: schema(map[string]any{})},
+		{Name: toolRecords, Description: "Read this session's annotations.", InputSchema: schema(map[string]any{})},
 		{Name: toolFinish, Description: "Close this assignment.", InputSchema: schema(map[string]any{"status": map[string]any{"type": "string", "enum": []string{"done", "partial", "not_done"}}, "reason": map[string]any{"type": "string"}, "unblock": map[string]any{"type": "string"}}, "status")},
 	}
 }

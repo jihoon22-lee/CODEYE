@@ -53,6 +53,26 @@ func (s *stagesRead) adjudicatedCauses() map[string]stagedoc.Cause {
 	return byID
 }
 
+// Match only the exact intersection of two independent cross-batch
+// reviews. Recompute eligibility using the published, post-QA evidence.
+// A newer contrary verdict or human disposition must be respected.
+func (s *stagesRead) matchedProblems() map[string]string {
+	record := s.records["recheck"]
+	if record == nil || record.doc.Revision == nil || !slices.ContainsFunc(record.doc.Conversations, func(c stagedoc.Conversation) bool { return c.Equivalence != nil }) {
+		return nil
+	}
+	claims := map[string]stagedoc.ReviewedClaim{}
+	for _, p := range s.problems {
+		if _, ok := sameProblemKey(p); !ok || p.outside {
+			continue
+		}
+		claims[p.e.str("id")] = stagedoc.ReviewedClaim{
+			Standing: standingOf(p.f), Lines: stagedoc.ImplementationLines(p.e.strs("locations"), p.verdict.strs("locations")),
+		}
+	}
+	return stagedoc.Representatives(record.doc.Conversations, claims)
+}
+
 // Keep one finding and all the records that led to it, in stage order.
 // byID still resolves every original ID for judgements and checklist links.
 // The stored stage artifacts and their JSON pointers stay untouched.
@@ -63,6 +83,22 @@ func (s *stagesRead) combineProblems() {
 	}
 	groups := map[problemKey]*group{}
 	causes := s.adjudicatedCauses()
+	matched := s.matchedProblems()
+	if len(matched) > 0 {
+		// Materialize the chosen representative at the first occurrence. Do
+		// not reorder unrelated findings or mutate their public identifiers.
+		positions := map[string]int{}
+		for i, p := range s.problems {
+			positions[p.f.Problem.ID] = i
+		}
+		for i, p := range s.problems {
+			if head, ok := matched[p.f.Problem.ID]; ok && positions[head] > i {
+				j := positions[head]
+				s.problems[i], s.problems[j] = s.problems[j], p
+				positions[head], positions[p.f.Problem.ID] = i, j
+			}
+		}
+	}
 	out := s.problems[:0]
 	for _, p := range s.problems {
 		key, ok := sameProblemKey(p)
@@ -71,7 +107,10 @@ func (s *stagesRead) combineProblems() {
 			continue
 		}
 		cause := causes[p.e.str("id")]
-		if cause.Signature != "" {
+		headID, compared := matched[p.f.Problem.ID]
+		if compared {
+			key = problemKey{fingerprint: "agreed:" + headID, item: key.item, category: key.category, outside: key.outside}
+		} else if cause.Signature != "" {
 			key = problemKey{fingerprint: "judged:" + cause.Signature, places: cause.Location, item: key.item, category: key.category, severity: key.severity, outside: key.outside, occurs: key.occurs}
 		}
 		g := groups[key]
@@ -80,7 +119,7 @@ func (s *stagesRead) combineProblems() {
 			out = append(out, p)
 			continue
 		}
-		if g.stages[p.stage] && cause.Signature == "" {
+		if g.stages[p.stage] && cause.Signature == "" && !compared {
 			out = append(out, p)
 			continue
 		}

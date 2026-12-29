@@ -106,11 +106,20 @@ func TestIndependentReviewsRetainLoneEvidenceAndDisagreement(t *testing.T) {
 			}
 			c.record("checks", row)
 		case "recheck":
-			if !strings.Contains(c.texts[0], "상대 검토자 고유 근거") || !strings.Contains(c.texts[0], "정상 경로에서는 문제가 없다") {
-				t.Error("judge missed conflicting observations")
+			usage := strings.Contains(c.texts[0], "담당 질문 · 실제 사용 경로 대조")
+			for _, note := range []string{"상대 검토자 고유 근거", "정상 경로에서는 문제가 없다"} {
+				if strings.Contains(c.texts[0], note) == usage {
+					t.Errorf("unexpected exposure of conflicting observation for use-path reader=%t", usage)
+				}
 			}
 			c.use("read_file", object{"path": "app/main.py", "start_line": 1, "end_line": 4})
-			c.record("verdicts", object{"problem_id": "single", "verdict": "confirmed_by_code", "occurs": "usual", "locations": []string{"app/main.py:4"}, "reason": "음수 처리에서 증가한다", "broken_promise": "수량이 늘어나면 안 된다", "user_harm": "잘못된 수량"})
+			v := object{"problem_id": "single", "verdict": "confirmed_by_code", "occurs": "usual", "locations": []string{"app/main.py:4"}, "reason": "음수 처리에서 증가한다", "broken_promise": "수량이 늘어나면 안 된다", "user_harm": "잘못된 수량"}
+			if usage {
+				v["locations"] = []string{"app/main.py:1", "app/main.py:4"}
+				c.use("record", supportedUse(v))
+			} else {
+				c.record("verdicts", v)
+			}
 		default:
 			return analyse(c)
 		}
@@ -128,6 +137,9 @@ func TestIndependentReviewsRetainLoneEvidenceAndDisagreement(t *testing.T) {
 	}
 	if v := r.parts["code_review"]; v.Status != "done" || len(v.Lists["checks"]) != 2 || len(v.Lists["problems"]) != 1 {
 		t.Fatalf("%+v", v)
+	}
+	if last := tasks.work[len(tasks.work)-1]; last.Role != "usage" {
+		t.Fatalf("missing independent usage check: %s", last.Role)
 	}
 	if len(tasks.ended) != len(tasks.work) {
 		t.Fatal("unclosed work")

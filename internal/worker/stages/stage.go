@@ -619,6 +619,9 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			unanswered: func() []guide.Entry { return a.guide.Unanswered(st, before, book.Lists()) },
 			prompt: func(tools []string, minutes int) (string, error) {
 				in := promptInput{peer: a.job.Revision != nil, review: review, pack: a.guide, stage: st, before: before, facts: a.earlier.known(st, share, a.earlier.missed(st.ID, share, book.Lists(), data)), share: share, tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
+				if a.role == "usage" {
+					return usagePrompt(in, observations)
+				}
 				if (i > 0 || rest != nil) && st.Per != guide.PerProblem && !(a.initial != nil && st.ID == "test") {
 					// Problems are argued again independently of each other.
 					in.earlier = book.Lists()

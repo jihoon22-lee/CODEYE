@@ -31,8 +31,9 @@ export const agentsKo = {
     checklist: '점검 목록', discovery: '독립 발굴', inspect: '상세 검토', code_review: '코드 검토', conformance: '구현 확인',
     clauses: '문서 구조와 조건', journey: '사용자 시나리오', checks: '검사 결과 해석', architecture: '전체 구조',
     contract_scan: '문서 기반 발굴', behavior_scan: '동작 기반 발굴', state_scan: '상태 변화 발굴', boundary_scan: '모듈 경계 발굴',
-    trace: '실행 경로 검토', counterexample: '정상 조건 대조', referee: '이견 재검토',
+    trace: '실행 경로 검토', counterexample: '정상 조건 대조', referee: '이견 재검토', usage: '실제 사용 경로 대조',
     functional: '추가 기능 시험', journey_qa: '앱과 화면 확인', resilience: '부하와 복구',
+    effect_match: '같은 문제의 영향 대조', remedy_match: '같은 문제의 수정 범위 대조',
     verdict: '판정', verify: '독립 재검토', test: '기능 시험', app: '앱 QA', load: '부하와 복구', editor: '총괄 편집', writer: '상세 작성',
   } as Record<string, string>,
 };

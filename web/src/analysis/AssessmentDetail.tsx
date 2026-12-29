@@ -4,24 +4,30 @@ import { label } from '../format';
 import { assessmentKo as k } from '../locales/assessment-ko';
 import { CommandRefs } from './Commands';
 import { useAnalysis } from './context';
-import type { AssessmentCase, CaseTrial } from './model';
+import { supportsReproduction, type AssessmentCase, type CaseTrial } from './model';
 
 function Pair({ title, children, difference = false }: { title: string; children?: ReactNode; difference?: boolean }) {
   if (!children) return null;
   return <div data-difference={difference || undefined}><dt>{title}</dt><dd>{children}</dd></div>;
 }
 
-function Trial({ trial: q }: { trial: CaseTrial }) {
+function Trial({ trial: q, finding }: { trial: CaseTrial; finding: Finding }) {
   const { report } = useAnalysis();
   const measured = Boolean(q.experiment && q.normal);
+  const failedControl = report.includesCode && measured && q.controlExpected !== q.controlActual;
+  const result = !measured ? k.untested : !report.includesCode ? k.omitted
+    : failedControl ? k.controlMismatch
+    : q.expected === q.actual ? k.matched
+    : supportsReproduction(finding, q, true) ? k.proved : k.observation;
   return <div className="assessment-trial">
     <dl>
+      <Pair title={k.trialResult} difference={failedControl}>{result}</Pair>
       <Pair title={k.trigger}>{q.condition}</Pair>
       <Pair title={k.expected}>{q.expected}</Pair>
       <Pair title={k.actual} difference={report.includesCode && measured && q.expected !== q.actual}>{q.actual ?? k.untested}</Pair>
       <Pair title={k.control}>{q.control}</Pair>
       <Pair title={k.expectedControl}>{q.controlExpected}</Pair>
-      <Pair title={k.observed} difference={report.includesCode && measured && q.controlExpected !== q.controlActual}>{q.controlActual ?? k.untested}</Pair>
+      <Pair title={k.observed} difference={failedControl}>{q.controlActual ?? k.untested}</Pair>
     </dl>
     {q.normal && q.experiment && <CommandRefs ids={[q.experiment, q.normal]} />}
   </div>;
@@ -44,7 +50,7 @@ export function AssessmentDetail({ f, row, children }: { f: Finding; row: Assess
         <Pair title={pending ? k.remaining : k.why}>{actual}</Pair>
       </dl>
     </div>}
-    {row.trials.map((q, i) => <Trial key={i} trial={q} />)}
+    {row.trials.map((q, i) => <Trial key={i} trial={q} finding={f} />)}
     {n && <section><h6>{k.cause}</h6><p>{n.cause}</p></section>}
     {row.trials.length > 0 && actual && <section><h6>{pending ? k.remaining : k.why}</h6><p>{actual}</p></section>}
     {row.dissent.length > 0 && <section><h6>{k.dissent}</h6><ul className="assessment-dissent">

@@ -59,7 +59,11 @@ func (a *attempt) articles() []guide.Entry {
 		// The builder still decides which records belong together. Avoid
 		// commissioning duplicate prose only for an exact confirmed cause.
 		if a.initial != nil && prior == nil && s.Item != guide.ItemImprovement {
-			if c := a.initial.causes[id]; c.Signature != "" && c.Within(p.Strs("locations")) && c.Within(v.Strs("locations")) {
+			if head, compared := a.initial.representatives[id]; compared {
+				if id != head {
+					return
+				}
+			} else if c := a.initial.causes[id]; c.Signature != "" && c.Within(p.Strs("locations")) && c.Within(v.Strs("locations")) {
 				key := inputHash(c.Signature, c.Location, s.Severity, s.Occurs, s.Item)
 				if grouped[key] {
 					return

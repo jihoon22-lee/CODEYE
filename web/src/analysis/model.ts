@@ -88,6 +88,14 @@ export type StagedAnalysis = {
   recipes: Recipe[];
   commands: AnalysisCommand[];
 };
+// A trial may have run alongside a different pair that established
+// the verdict. Code-free exports retain links but omit the values.
+export function supportsReproduction(f: Finding, q: CaseTrial, includesCode: boolean) {
+  return f.problem?.verdict === 'reproduced' && !!q.experiment && !!q.normal
+    && f.problem.commands.includes(q.experiment) && f.problem.commands.includes(q.normal)
+    && (!includesCode || q.controlActual === q.controlExpected && q.actual !== q.expected);
+}
+
 // Where a problem of an earlier analysis comes from and what this one made of it. commands are those
 // of evidenceRun: the same number is another command here. changed: the code it stands on changed
 // and nobody looked at the problem again since; gone: its places the source no longer has.
@@ -235,10 +243,8 @@ function parseAssessment(v: unknown, a: StagedAnalysis, rawStages: unknown[], fi
       return present({ condition: str(q.condition), expected: str(q.expected), actual, experiment, control: str(q.control),
         controlExpected: str(q.control_expected), controlActual, normal });
     });
-    const proof = new Set(f.problem?.commands);
-    if (paired && f.problem?.verdict === 'reproduced' && !f.problem.earlier && !trials.some(t =>
-      t.normal && t.experiment && proof.has(t.experiment) && proof.has(t.normal)
-      && (!includesCode || t.actual !== t.expected && t.controlActual === t.controlExpected))) invalid();
+    if (paired && f.problem?.verdict === 'reproduced' && !f.problem.earlier
+      && !trials.some(t => supportsReproduction(f, t, includesCode))) invalid();
     const opinions = new Map<string, Set<string>>();
     const dissent = list(d.dissent, v => {
       const o = object(v), stage = stageID(o.stage), subject = str(o.subject), result = str(o.result);

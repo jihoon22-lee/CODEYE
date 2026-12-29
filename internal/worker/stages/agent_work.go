@@ -17,6 +17,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
 // Execution stays on the node holding the source. The controller owns
@@ -42,6 +43,22 @@ func (h *agentHistory) prepare(stage *guide.Stage, role string) (string, []strin
 	}
 	if role == "verify" || role == "referee" || role == "editor" {
 		deps = append(deps, h.last[stage.ID]...)
+	}
+	if role == "usage" {
+		for _, key := range h.last[stage.ID] {
+			if !strings.HasPrefix(key, stage.ID+".usage.") {
+				deps = append(deps, key)
+			}
+		}
+	}
+	if role == stagedoc.ByEffect || role == stagedoc.ByRemedy {
+		for _, key := range h.last[stage.ID] {
+			// Both comparisons see exactly the accepted judgments. A parallel
+			// reader finishing early must not become the other's predecessor.
+			if !strings.HasPrefix(key, stage.ID+"."+stagedoc.ByEffect+".") && !strings.HasPrefix(key, stage.ID+"."+stagedoc.ByRemedy+".") {
+				deps = append(deps, key)
+			}
+		}
 	}
 	slices.Sort(deps)
 	deps = slices.Compact(deps)

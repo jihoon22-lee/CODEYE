@@ -152,12 +152,18 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 	m.deadline = end
 	pen := newPen(t.stage, hand, t.gaps, t.mask, m.left)
 	pen.unanswered = t.unanswered
-	if t.role == "trace" || t.role == "counterexample" || t.role == "verdict" || t.role == "referee" {
+	judges := t.role == "usage" || t.role == "verdict" || t.role == "referee"
+	if judges || t.role == "trace" || t.role == "counterexample" {
 		files.TrackLines = true
-		pen.read = newReviewEvidence(nil)
+		if t.role == "usage" {
+			pen.usage = newDocumentReader(t.role, t.source)
+			pen.read = pen.usage.seen
+		} else {
+			pen.read = newReviewEvidence(nil)
+		}
 		pen.direct = true
 	}
-	if t.role == "verdict" || t.role == "referee" {
+	if judges {
 		pen.subjects = map[string]guide.Entry{}
 		pen.causes = map[string]stagedoc.Cause{}
 		pen.observations = t.observations
@@ -201,9 +207,14 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 	}
 	m.over = func() bool { return pen.finished() != nil }
 	var sets []stagetools.Toolset
-	if t.role == "writer" || t.role == "editor" {
-		sheet := &editorialSheet{chief: t.role == "editor", share: t.share, mask: t.mask}
-		pen.editing, pen.open = sheet, sheet.gaps
+	switch t.role {
+	case "writer", "editor":
+		pen.annotation = &editorialSheet{chief: t.role == "editor", share: t.share, mask: t.mask}
+	case stagedoc.ByEffect, stagedoc.ByRemedy:
+		pen.annotation = &equivalenceSheet{ids: shareIDs(t.share)}
+	}
+	if sheet := pen.annotation; sheet != nil {
+		pen.open, pen.unanswered = sheet.gaps, nil
 		defer func() {
 			if out.uncertain || out.broken != nil {
 				return

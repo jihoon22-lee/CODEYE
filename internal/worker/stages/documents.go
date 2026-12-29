@@ -67,30 +67,41 @@ func claimInPassage(text string, src stagedoc.RequirementSource) string {
 func (d *documentReader) confirm(raw json.RawMessage, quote string) (stagedoc.RequirementSource, bool) {
 	var e guide.Entry
 	var src stagedoc.RequirementSource
-	q := comparableQuote(quote)
-	if q == "" || json.Unmarshal(raw, &e) != nil {
+	if json.Unmarshal(raw, &e) != nil {
 		return src, false
 	}
 	location := e.Str("location")
+	digest, ok := d.verifiedQuote(location, quote)
+	if !ok {
+		return src, false
+	}
+	return stagedoc.RequirementSource{ID: e.Str("id"), Role: d.role, Location: location, QuoteSHA256: digest}, true
+}
+
+func (d *documentReader) verifiedQuote(location, quote string) (string, bool) {
+	q := comparableQuote(quote)
+	if q == "" {
+		return "", false
+	}
 	at, ok := guide.ParsePlace(location)
 	if !ok || at.Start < 1 || at.End < at.Start {
-		return src, false
+		return "", false
 	}
 	d.seen.mu.Lock()
 	saw := d.seen.saw(location)
 	d.seen.mu.Unlock()
 	if !saw {
-		return src, false
+		return "", false
 	}
 	lines, code, err := d.view.Lines(at.Path)
 	if err != nil || code != "" || at.End > len(lines) {
-		return src, false
+		return "", false
 	}
 	passage := comparableQuote(strings.Join(lines[at.Start-1:at.End], " "))
 	if !strings.Contains(passage, q) || (utf8.RuneCountInString(q) < 5 && q != passage) {
-		return src, false
+		return "", false
 	}
-	return stagedoc.RequirementSource{ID: e.Str("id"), Role: d.role, Location: location, QuoteSHA256: domain.Digest([]byte(q))}, true
+	return domain.Digest([]byte(q)), true
 }
 
 func (d *documentReader) keep(s stagedoc.RequirementSource) {
