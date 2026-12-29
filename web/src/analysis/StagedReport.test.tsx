@@ -17,7 +17,7 @@ import { parseAnalysisReport } from '../analysisReport';
 import { ReportDocument, ReportPanel } from '../ReportPanel';
 import { apiError, inView, json, mockFetch, storedReport, type Handler } from '../test-utils';
 import { followUp, type AssessmentCase } from './model';
-import { SAVED_OUTPUT, reportOfTools, reportWithFoldedSource, reportWithoutProblems, stagedComparison, stagedReport } from './testReports';
+import { SAVED_OUTPUT, reportOfTools, reportWithFoldedSource, reportWithRelatedQuestion, reportWithoutProblems, stagedComparison, stagedReport } from './testReports';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 afterEach(cleanup);
@@ -73,6 +73,25 @@ describe('the summary and the details of an assessment', () => {
       fireEvent.click(card.querySelector('.assessment-return')!);
       expect(document.activeElement).toBe(origin());
       expect(row().closest('details')!.open).toBe(origin === row);
+    }
+  });
+
+  it('groups one behavior without hiding a decision and returns to the original button', () => {
+    show(reportWithRelatedQuestion(assessed));
+    const question = 'problem_branch-delay', conclusion = 'problem_extend-closed';
+    const jump = (id: string) => document.querySelector<HTMLButtonElement>(`.assessment-pair [data-summary-id="${id}"] button`)!;
+    const detail = (id: string) => document.querySelector<HTMLDetailsElement>(`details[data-finding-id="${id}"]`)!;
+    expect(document.querySelectorAll('.assessment-pair')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-summary-id]')).toHaveLength(3);
+    expect(document.querySelector('.assessment-tally')?.textContent).toContain('접힌 항목 2건');
+    for (const [first, next] of [[question, conclusion], [conclusion, question]] as const) {
+      jump(first).closest('details')!.open = true;
+      fireEvent.click(jump(first));
+      expect(detail(first).open).toBe(true);
+      fireEvent.click(detail(first).querySelector('.assessment-related button')!);
+      expect(detail(next).open).toBe(true);
+      fireEvent.click(detail(next).querySelector('.assessment-return')!);
+      expect(document.activeElement).toBe(jump(first));
     }
   });
 

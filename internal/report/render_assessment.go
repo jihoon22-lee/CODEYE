@@ -178,6 +178,13 @@ func (v secView) readingNotes(f Finding) []secItem {
 			out = append(out, line)
 		}
 	}
+	if id := v.counterpart[f.ID]; id != "" {
+		key := "relatedQuestion"
+		if d.RelatedFindingID != "" {
+			key = "relatedObservation"
+		}
+		out = append(out, secItem{Label: lab(v.L, "assessment", key), Text: v.findings[id].Title, Link: id})
+	}
 	if n := d.Text; n != nil {
 		out = append(out, secItem{Label: n.Topic, Text: n.Heading})
 		add("impact", n.Impact, "")

@@ -73,6 +73,10 @@ func (p analysisPage) readingSummary() []secBlock {
 			f := p.findings[id]
 			cell := &table.Rows[i][0]
 			cell.Anchor = "" // this row is the target
+			if related := p.v.cases[id].RelatedFindingID; related != "" {
+				cell.Anchor = related
+				cell.Text = l.Label("assessment.relatedQuestion") + " · " + cell.Text
+			}
 			if unconfirmedProblem(f) {
 				cell.Note = lab(l, "assessment.follow", followUpKey(p.v.cases[id], p.v.R.Export.IncludeCode))
 			} else if n := p.v.cases[id].Text; n != nil {

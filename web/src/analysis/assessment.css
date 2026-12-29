@@ -186,6 +186,15 @@
 .assessment-report :is(.assessment-more,.assessment-limits) ul, .assessment-report .assessment-phases { list-style: none; padding: 0; margin: 0; }
 .assessment-more li { display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: center; justify-content: space-between; padding-block: .45rem; border-top: 1px solid var(--assessment-line); }
 .assessment-more li:first-child { margin-top: .85rem; }
+.assessment-more .assessment-pair { display: grid; grid-template-columns: minmax(0, 1fr); padding-block: .85rem; }
+.assessment-pair strong { line-height: 1.55; color: var(--assessment-ink); }
+.assessment-pair > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem .9rem; }
+.assessment-report .assessment-related {
+  min-width: 0; padding: .75rem 1rem; background: var(--assessment-soft); border-inline-start: .2rem solid var(--assessment-accent);
+}
+.assessment-report .assessment-related button {
+  color: var(--assessment-accent); text-align: start; white-space: normal; overflow-wrap: anywhere; line-height: 1.55;
+}
 .assessment-limits li { padding-block-end: .8rem; }
 .assessment-limits b { color: var(--assessment-ink); }
 .assessment-report .assessment-limits p { margin: .12rem 0; }

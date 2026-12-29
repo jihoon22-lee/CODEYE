@@ -122,6 +122,15 @@ func validateAssessment(r Report, findings map[string]Finding, commands map[stri
 			return invalidf("no controlled reproduction for %s", f.ID)
 		}
 	}
+	linked := map[string]bool{}
+	for _, c := range x.Cases {
+		if id := c.RelatedFindingID; id != "" {
+			if !builderAtLeast(r.Builder.Version, RelatedAssessmentSince) || !visible[id] || linked[id] || !relatedAssessment(findings[c.FindingID], findings[id]) {
+				return invalidf("invalid related assessment %s", c.FindingID)
+			}
+			linked[id] = true
+		}
+	}
 	cited := map[string]bool{}
 	for _, id := range x.Sources {
 		if !visible[id] || cited[id] || !standingOf(findings[id]).Confirmed() {

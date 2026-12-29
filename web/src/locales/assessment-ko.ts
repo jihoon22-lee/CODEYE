@@ -1,4 +1,6 @@
 export const assessmentKo = {
+  relatedQuestion: '같은 동작에서 확인할 조건', relatedObservation: '같은 동작에서 확인한 사실',
+  relatedLabel: (heading: string, title: string) => `${heading} · ${title}`,
   switch: '보고서 보기', summary: '요약 결과', detail: '상세 결과',
   lead: '전체 소견', leadSources: '소견의 근거 보기', needsAction: '조치 필요', needsReview: '추가 확인 필요', read: '확인한 범위',
   improve: '개선 검토', noAction: '확인한 범위에서 우선 조치할 문제가 발견되지 않았습니다.',

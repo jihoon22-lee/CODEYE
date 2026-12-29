@@ -12,6 +12,7 @@ import (
 )
 
 const AssessmentSince = 46
+const RelatedAssessmentSince = 49
 
 // Assessment is a reading order over the existing public findings, not
 // a second list of decisions. Links always name the published identity.
@@ -33,6 +34,9 @@ type AssessmentPhase struct {
 
 type AssessmentCase struct {
 	FindingID string `json:"finding_id"`
+	// An open question can refer to a confirmed observation. Each keeps
+	// its own scope, judgment and evidence.
+	RelatedFindingID string `json:"related_finding_id,omitempty"`
 	// Text and the statement it explains are separable: an incomplete
 	// draft cannot hide a fact and a code-free export drops the prose.
 	Text    *CaseText     `json:"text,omitempty"`
@@ -176,6 +180,7 @@ func (s *stagesRead) composeAssessment(a *Analysis) {
 		}
 		return nil
 	}
+	s.relateQuestions(x, index)
 	s.caseEvidence(card)
 	record := s.records["summary"]
 	if record == nil {

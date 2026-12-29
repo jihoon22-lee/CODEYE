@@ -7,7 +7,7 @@ import earlier from '../../../examples/report.json';
 import { parseAnalysisReport } from '../analysisReport';
 import { storedReport } from '../test-utils';
 import { PROBLEM_ITEMS, STAGE_IDS, firstBy, nothingLookedAt, problemIndex, problemPlace } from './model';
-import { reportOfTools, reportWithoutProblems, stagedReport } from './testReports';
+import { reportOfTools, reportWithRelatedQuestion, reportWithoutProblems, stagedReport } from './testReports';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const parse = (d: any) => parseAnalysisReport(d, d.run_id);
@@ -22,6 +22,29 @@ describe('assessment report', () => {
     expect(row.dissent.map(n => n.result)).toEqual(['clear', 'problem']);
     expect(row.trials[0]).toMatchObject({ controlActual: '승인되어 5권이 됨', actual: '승인되어 6권으로 늘어남' });
     expect(parse(stagedReport(example)).analysis?.assessment).toBeUndefined();
+  });
+
+  it('resolves a question and a confirmed observation without weakening either decision', () => {
+    const d = reportWithRelatedQuestion(assessed);
+    const parsed = parse(d).analysis!;
+    const index = problemIndex(parsed);
+    const question = 'problem_branch-delay', conclusion = 'problem_extend-closed';
+    expect(index.counterparts.get(question)).toBe(conclusion);
+    expect(index.counterparts.get(conclusion)).toBe(question);
+    expect(index.cases.get(conclusion)?.relatedFinding).toBeUndefined();
+    expect(parsed.assessment?.cases.length).toBe(3);
+    for (const invalid of ['', 'problem_missing', question, 'problem_loan-limit']) {
+      const changed = reportWithRelatedQuestion(assessed);
+      changed.analysis.assessment.cases[1].related_finding_id = invalid;
+      expect(() => parse(changed)).toThrow();
+    }
+    const legacy = reportWithRelatedQuestion(assessed);
+    legacy.builder.version = '48';
+    expect(() => parse(legacy)).toThrow();
+    delete legacy.analysis.assessment.cases[1].related_finding_id;
+    expect(problemIndex(parse(legacy).analysis!).counterparts.size).toBe(0);
+    d.analysis.assessment.cases[2].related_finding_id = question;
+    expect(() => parse(d)).toThrow();
   });
 
   it('rejects a different decision, missing high impact, conflicting evidence and unobserved reproduction', () => {

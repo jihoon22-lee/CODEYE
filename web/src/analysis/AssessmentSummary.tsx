@@ -72,12 +72,34 @@ function LeadReferences({ ids }: { ids: string[] }) {
   </nav>;
 }
 
-function Other({ ids, rare }: { ids: string[]; rare?: boolean }) {
+// Keep both destinations and their verdicts. Only adjacent entries in
+// the same visible section can share a heading without reordering it.
+function RelatedRows({ ids }: { ids: [string, string] }) {
   const { findings, cases, openFinding } = useAnalysis();
+  const observed = cases.get(ids[0])!.relatedFinding ? ids[1] : ids[0];
+  return <li className="assessment-pair">
+    <strong>{cases.get(observed)?.text?.heading ?? findings.get(observed)!.title}</strong>
+    {ids.map(id => {
+      const f = findings.get(id)!;
+      const text = id === observed ? k.relatedObservation : k.relatedQuestion;
+      return <div key={id} data-summary-id={id}>
+        <button type="button" className="linklike assessment-jump" aria-label={k.relatedLabel(text, f.title)}
+          onClick={() => openFinding(id)}>{text}<span aria-hidden="true"> →</span></button>
+        <span className="assessment-marks"><Severity value={f.severity} /><Verdict f={f} /></span>
+      </div>;
+    })}
+  </li>;
+}
+
+function Other({ ids, rare }: { ids: string[]; rare?: boolean }) {
+  const { findings, cases, openFinding, counterparts } = useAnalysis();
   if (ids.length === 0) return null;
   return <details className="assessment-more" open={!rare}>
     <summary>{rare ? k.hidden(ids.length) : k.moreIssues(ids.length)}</summary>
-    <ul>{ids.map(id => {
+    <ul>{ids.map((id, index) => {
+      const pair = counterparts.get(id);
+      if (pair && pair === ids[index - 1]) return null;
+      if (pair && pair === ids[index + 1]) return <RelatedRows key={id} ids={[id, pair]} />;
       const f = findings.get(id)!;
       return <li key={id} data-summary-id={id}><button type="button" className="linklike assessment-jump" onClick={() => openFinding(id)}>
         {cases.get(id)?.text?.heading ?? f.title}

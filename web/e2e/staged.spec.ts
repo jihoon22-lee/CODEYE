@@ -59,6 +59,27 @@ for (const width of [390, 1440]) {
       expect(await sideways(page)).toBeLessThanOrEqual(1);
     });
 
+    // TC-1977
+    test('a related question and confirmed behavior have separate details and one return point', async ({ page }) => {
+      const article = await report(page, 'run-related');
+      await article.locator('details.assessment-more > summary').filter({ hasText: '드물게' }).click();
+      const pair = article.locator('.assessment-pair');
+      await expect(pair).toHaveCount(1);
+      await expect(pair.locator('[data-summary-id]')).toHaveCount(2);
+      const question = pair.getByRole('button', { name: /같은 동작에서 확인할 조건/ });
+      await question.press('Enter');
+      const detail = article.locator('details[data-finding-id="problem_branch-delay"]');
+      await expect(detail).toHaveAttribute('open', '');
+      await detail.locator('.assessment-related button').press('Enter');
+      const confirmed = article.locator('details[data-finding-id="problem_extend-closed"]');
+      await expect(confirmed).toHaveAttribute('open', '');
+      await expect(confirmed.locator('.assessment-related')).toContainText('같은 동작에서 확인할 조건');
+      await confirmed.locator('.assessment-return').press('Enter');
+      await expect(question).toBeFocused();
+      await expect(question).toBeInViewport();
+      expect(await sideways(page)).toBeLessThanOrEqual(1);
+    });
+
     // TC-1974
     test('a citation opens its folded evidence and returns to the selected link', async ({ page }) => {
       const article = await report(page, 'run-folded-source');
