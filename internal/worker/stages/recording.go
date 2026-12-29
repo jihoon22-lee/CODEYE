@@ -135,11 +135,13 @@ func (p *pen) Definitions() []stagetools.Definition {
 		record["needs_trial"] = map[string]any{"type": "boolean", "description": "Execution is needed to settle this condition, for example a restart, competing updates or an observed user action."}
 	}
 	if p.usage != nil {
-		record["use"] = schema([]string{"basis", "condition", "location", "quote"}, map[string]any{
-			"basis":     map[string]any{"type": "string", "enum": []string{"caller", "contract", "example", "entry"}},
-			"condition": map[string]any{"type": "string", "enum": []string{"ordinary", "exception"}},
-			"location":  text("One location from entry.locations showing that the application or its callers support this input and order."),
-			"quote":     text("Exact contiguous excerpt read at that location. The implementation of a helper alone cannot establish that an exceptional order is supported."),
+		record["use"] = schema([]string{"basis", "condition", "location", "quote", "rule_location", "rule_quote"}, map[string]any{
+			"basis":         map[string]any{"type": "string", "enum": []string{"caller", "contract", "example", "entry"}},
+			"condition":     map[string]any{"type": "string", "enum": []string{"ordinary", "exception"}},
+			"location":      text("One location from entry.locations showing that the application or its callers support this input and order."),
+			"quote":         text("Exact contiguous source showing how this input can arise. A helper signature does not establish that."),
+			"rule_location": text("Location from entry.locations for the behavior the product should guarantee in this case."),
+			"rule_quote":    text("A distinct excerpt read there showing the expected behavior. Use a documented rule, existing test, caller or necessary invariant, never the expectation of the generated trial."),
 		})
 	} else if p.subjects != nil {
 		record["common_cause"] = schema([]string{"location", "cause", "trigger", "effect"}, map[string]any{
@@ -268,7 +270,7 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 			return refusedText(refuseEntry, "배정된 사용 경로만 confirmed_by_code 또는 unconfirmed로 대조한다. 심각도, 명령, 추가 시험이나 제외 여부를 정하지 않는다.")
 		}
 		if v.Str("verdict") == guide.VerdictByCode && !p.usage.supportsUse(v, in.Use) {
-			return refusedText(refuseEntry, "entry 옆의 use에 basis, condition, locations에 적은 위치 하나를 location으로, 그 자리에서 직접 읽은 원문을 quote로 담는다. 전제나 순서를 어겼다면 그 순서를 실제로 쓰는 호출자나 명시적으로 허용한 근거가 필요하다. 없으면 unconfirmed로 기록한다.")
+			return refusedText(refuseEntry, "entry 옆의 use에 basis, condition과 두 근거를 적는다. location과 quote에는 그 입력이 가능하다는 원문, rule_location과 rule_quote에는 지켜야 하는 동작을 뒷받침하는 별도 원문을 넣는다. 두 위치를 직접 읽고 entry.locations에도 쓴다. 하나라도 부족하면 unconfirmed로 남긴다.")
 		}
 	}
 	if p.trials != nil && p.stage.ID == "test" && in.List == "checks" {
