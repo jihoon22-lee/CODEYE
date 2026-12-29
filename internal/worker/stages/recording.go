@@ -11,6 +11,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stagetools"
 )
 
@@ -52,9 +53,11 @@ const (
 // pen is the recording set of one conversation: what it records goes into
 // the stage's book, and finish is its last word.
 type pen struct {
-	review *reviewEvidence
-	stage  *guide.Stage
-	hand   *guide.Hand
+	read      *reviewEvidence
+	citations *documentReader
+	review    *reviewEvidence
+	stage     *guide.Stage
+	hand      *guide.Hand
 	// open lists what the records still leave open for this conversation.
 	open func() []guide.Gap
 	// mask hides secret values in what finish says; the book masks entries.
@@ -114,6 +117,9 @@ func (p *pen) Definitions() []stagetools.Definition {
 		return b
 	}
 	record := map[string]any{"list": list, "entry": map[string]any{"type": "object", "description": "The entry, in the form given for this stage."}}
+	if p.citations != nil {
+		record["quote"] = text("For promises only, the exact sentence or clause read at entry.location supporting the condition and expected result. Put it outside entry.")
+	}
 	if p.review != nil {
 		record["comparison"] = schema([]string{"condition", "impact", "path", "observed"}, map[string]any{
 			"condition": text("The exact original triggering condition, including the input."),
@@ -167,9 +173,18 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 		List       string          `json:"list"`
 		Entry      json.RawMessage `json:"entry"`
 		Comparison comparison      `json:"comparison"`
+		Quote      string          `json:"quote"`
 	}
 	if json.Unmarshal(orEmpty(args), &in) != nil || in.List == "" || len(in.Entry) == 0 {
 		return refusedText(refuseArguments, "list에 목록 이름, entry에 JSON 객체 하나를 준다")
+	}
+	var source stagedoc.RequirementSource
+	if p.citations != nil && in.List == listPromises {
+		var ok bool
+		source, ok = p.citations.confirm(in.Entry, in.Quote)
+		if !ok {
+			return refusedText(refuseEntry, "해당 줄을 직접 읽고, 그 약속의 조건과 결과가 있는 원문을 줄 범위와 함께 기록한다. quote는 entry 밖의 문자열이다. 근거가 없으면 약속으로 쓰지 않는다.")
+		}
 	}
 	if p.review != nil && in.List == listVerdicts {
 		checked, ok := p.review.compare(in.Entry, in.Comparison)
@@ -179,6 +194,9 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 		in.Entry = checked
 	}
 	out, faults, err := p.hand.Record(in.List, in.Entry)
+	if source.ID != "" && err == nil && faults == nil {
+		p.citations.keep(source)
+	}
 	text := ""
 	switch {
 	case err != nil:

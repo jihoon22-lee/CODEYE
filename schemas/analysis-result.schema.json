@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "required": ["schema_version", "project", "stages"],
   "properties": {
-    "schema_version": {"type": "integer", "const": 1},
+    "schema_version": {"type": "integer", "enum": [1, 2], "description": "1은 기존 기록, 2는 독립 담당자들의 기록을 합친 분석 결과"},
     "project": {
       "type": "object",
       "description": "프로젝트 기본 정보",
@@ -167,8 +167,8 @@
                   "location": {"$ref": "#/$defs/location", "description": "약속이 적힌 문서의 줄"}
                 }
               },
-              "description": "문서가 사용자에게 한 약속. 60개까지",
-              "maxItems": 60
+              "description": "문서가 사용자에게 한 약속. 한 담당자는 60개, 두 담당자의 통합 기록은 120개까지",
+              "maxItems": 120
             }
           },
           "allOf": [{"$ref": "#/$defs/status_rules"}]
@@ -963,7 +963,12 @@
       }
     }
   },
+  "if": {"properties": {"schema_version": {"const": 1}}},
+  "then": {"properties": {"stages": {"properties": {"documents": {"properties": {
+    "promises": {"$ref": "#/$defs/reader_limit"}
+  }}}}}},
   "$defs": {
+    "reader_limit": {"type": "array", "maxItems": 60, "description": "문서 담당 한 명이 제출하는 약속 목록의 상한"},
     "id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "description": "영어 소문자, 숫자, 하이픈으로 쓴 읽을 수 있는 이름"},
     "ids": {"type": "array", "items": {"$ref": "#/$defs/id"}, "uniqueItems": true},
     "text": {"type": "string", "pattern": "\\S", "description": "비어 있지 않은 글"},

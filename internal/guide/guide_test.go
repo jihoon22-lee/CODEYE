@@ -34,8 +34,15 @@ func TestGuideIsTheRepositoryFiles(t *testing.T) {
 	if err != nil || len(files) == 0 {
 		t.Fatal(files, err)
 	}
-	for _, name := range files {
-		base := filepath.Base(name)
+	roles, err := filepath.Glob("../../prompts/guide/roles/*.md")
+	if err != nil || len(roles) == 0 {
+		t.Fatal(roles, err)
+	}
+	for _, name := range append(files, roles...) {
+		base := filepath.ToSlash(strings.TrimPrefix(filepath.ToSlash(name), "../../prompts/guide/"))
+		if base == "roles" {
+			continue
+		}
 		if strings.HasSuffix(base, ".go") || strings.HasSuffix(base, ".py") || base == "__pycache__" {
 			continue
 		}
@@ -56,6 +63,11 @@ func TestGuideIsTheRepositoryFiles(t *testing.T) {
 		t.Fatalf("%d stages, digest %q", len(p.Stages), p.SHA256)
 	}
 	changed := copyGuide(t)
+	changed["roles/journey.md"].Data = append(changed["roles/journey.md"].Data, '\n')
+	peer, err := Load(changed, schemas.AnalysisResult)
+	if err != nil || peer.ReviewSHA256 == p.ReviewSHA256 || peer.SHA256 != p.SHA256 {
+		t.Fatalf("role digests: %v", err)
+	}
 	changed["load.md"].Data = append(changed["load.md"].Data, '\n')
 	q, err := Load(changed, schemas.AnalysisResult)
 	if err != nil || q.SHA256 == p.SHA256 {
@@ -75,7 +87,14 @@ func copyGuide(t *testing.T) fstest.MapFS {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, n := range names {
+	roles, err := fs.Glob(guidetext.Files, "roles/*.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range append(names, roles...) {
+		if n == "roles" {
+			continue
+		}
 		b, err := fs.ReadFile(guidetext.Files, n)
 		if err != nil {
 			t.Fatal(err)

@@ -101,7 +101,7 @@ def walk(value, schema, root, at):
     if "const" in schema and not same(value, schema["const"]):
         errors.append(f"{at}: 정해진 값 {show(schema['const'])}만 쓴다")
     if "enum" in schema and not any(same(value, v) for v in schema["enum"]):
-        errors.append(f"{at}: 쓸 수 없는 값 {show(value)}. 쓸 수 있는 값: {', '.join(schema['enum'])}")
+        errors.append(f"{at}: 쓸 수 없는 값 {show(value)}. 쓸 수 있는 값: {', '.join(map(str, schema['enum']))}")
     if isinstance(value, str) and "pattern" in schema and not re.search(schema["pattern"], value):
         errors.append(f"{at}: 모양이 틀린 값 {show(value)}. 규칙: {schema['pattern']}")
     if "minimum" in schema and is_type(value, "number") and value < schema["minimum"]:
@@ -508,7 +508,7 @@ def edit(result, path, value):
 
 # (바꿀 곳, 새 값, 나와야 하는 오류에 든 말)
 MUTATIONS = [
-    ({"schema_version": 2}, "schema_version: 정해진 값"),
+    ({"schema_version": 3}, "schema_version: 쓸 수 없는 값"),
     ({"note": "x"}, "note 필드는 양식에 없다"),
     ({"stages.load": None}, "load 필드가 빠졌다"),
     ({"stages.app.reason": None}, "stages.app: reason 필드가"),
@@ -695,12 +695,17 @@ def self_test(schema, plan):
     errors += [f"재확인한 보강할 부분을 받지 않는다: {e}" for e in check(found, schema, plan)]
 
     # 약속은 정한 수까지만 받는다.
-    promises = [dict(example["stages"]["documents"]["promises"][0], id=f"promise-{n}") for n in range(61)]
+    promises = [dict(example["stages"]["documents"]["promises"][0], id=f"promise-{n}") for n in range(121)]
     at = "result.stages.documents.promises"
-    if walk(promises[:60], stage_list(schema, "documents", "promises"), schema, at):
-        errors.append("약속 60개를 받지 않는다")
-    if not any("60개까지만" in e for e in walk(promises, stage_list(schema, "documents", "promises"), schema, at)):
-        errors.append("놓친 오류: 약속 61개")
+    for version, limit in ((1, 60), (2, 120)):
+        trial = copy.deepcopy(example)
+        trial["schema_version"] = version
+        trial["stages"]["documents"]["promises"] = promises[:limit]
+        if walk(trial, schema, schema, "result"):
+            errors.append(f"약속 {limit}개를 받지 않는다")
+        trial["stages"]["documents"]["promises"] = promises[:limit + 1]
+        if not any(at in e and f"{limit}개까지만" in e for e in walk(trial, schema, schema, "result")):
+            errors.append(f"놓친 오류: 약속 {limit + 1}개")
 
     errors += earlier_faults(example, schema, plan)
 

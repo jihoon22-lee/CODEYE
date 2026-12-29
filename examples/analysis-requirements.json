@@ -1,0 +1,19 @@
+{
+  "schema_version": 2,
+  "documents": {
+    "status": "done",
+    "files": [
+      {"path": "README.md", "result": "read", "note": "등록, 저장, 재시도"},
+      {"path": "docs/usage.md", "result": "read", "note": "저장 후 조회"}
+    ],
+    "promises": [
+      {"id": "save-success", "kind": "feature", "text": "등록에 성공하면 다음 조회에서 저장한 값이 보인다.", "location": "README.md:8"},
+      {"id": "save-failure", "kind": "feature", "text": "등록에 실패하면 직전 값을 유지한다.", "location": "README.md:9"},
+      {"id": "retry", "kind": "feature", "text": "다시 열어도 마지막 등록 내용이 남는다.", "location": "docs/usage.md:3"}
+    ]
+  },
+  "readers": {
+    "clauses": ["save-success", "save-failure"],
+    "journey": ["save-success", "retry"]
+  }
+}

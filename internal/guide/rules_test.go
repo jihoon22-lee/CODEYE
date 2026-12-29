@@ -457,6 +457,62 @@ func TestListTakesNoMoreThanTheFormSays(t *testing.T) {
 	}
 }
 
+func TestTwoDocumentReadersHaveSeparateLimits(t *testing.T) {
+	p := pack(t)
+	combined := p.Combined()
+	r := example(t)
+	stage := p.Stage("documents")
+	sample := r.List("documents.promises")[0]
+	entry := func(i int) Entry { return clone(t, sample, Entry{"id": fmt.Sprintf("requirement-%d", i)}) }
+	b := combined.NewBook(stage, r, exampleWorld(t, r))
+	h := b.Hand(nil)
+	for i := range 60 {
+		if _, faults, err := h.Record("promises", raw(t, entry(i))); len(faults) > 0 || err != nil {
+			t.Fatal(i, faults, err)
+		}
+	}
+	if _, faults, _ := h.Record("promises", raw(t, entry(60))); len(faults) == 0 {
+		t.Error("reader limit missing")
+	}
+	for i := 60; i < 120; i++ {
+		if err := b.Put("promises", entry(i)); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	if err := b.Put("promises", entry(120)); err == nil {
+		t.Error("aggregate limit missing")
+	}
+	r.Stages["documents"].Lists["promises"] = b.Lists()["promises"]
+	wire, err := combined.EncodeStage("documents", r.Stages["documents"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := combined.DecodeStage("documents", wire); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DecodeStage("documents", wire); err == nil {
+		t.Error("legacy form accepted extended list")
+	}
+	full, err := combined.Encode(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v map[string]any
+	if err := json.Unmarshal(full, &v); err != nil {
+		t.Fatal(err)
+	}
+	if v["schema_version"] != float64(2) {
+		t.Fatal("unversioned aggregate")
+	}
+	if faults := combined.form.walk(v, combined.form.root, "", ""); len(faults) > 0 {
+		t.Fatal(faults[0])
+	}
+	v["schema_version"] = float64(1)
+	if faults := p.form.walk(v, p.form.root, "", ""); len(faults) == 0 {
+		t.Fatal("limit missing from original schema")
+	}
+}
+
 // TC-1756: a run of the whole suite says nothing of one checklist item: a
 // check that only cites such runs is refused, in either order of recording.
 func TestWholeSuiteIsNoEvidenceForOneItem(t *testing.T) {

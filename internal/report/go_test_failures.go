@@ -169,7 +169,7 @@ func (in Input) goTestFailureSources(tests *goTests, rm analysis.ResultManifest,
 	var out []goTestFailureSource
 	for _, t := range rm.Tasks {
 		fact := states[t.Key].facts // acceptResultManifest matched this task row.
-		if fact.Stage != string(domain.StageTest) || !failedGoTestTask(t.Key, fact.Status, deref(fact.Reason)) ||
+		if !in.testStage(fact) || !failedGoTestTask(t.Key, fact.Status, deref(fact.Reason)) ||
 			t.Status != domain.TaskFailed || deref(t.Reason) != deref(fact.Reason) {
 			continue
 		}

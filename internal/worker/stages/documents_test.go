@@ -1,0 +1,152 @@
+package stages
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/nodeproto"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
+)
+
+type assignments struct {
+	mu      sync.Mutex
+	work    []nodeproto.AgentWork
+	ended   map[string]string
+	decline string
+}
+
+func (r *rig) peer() *assignments {
+	rev := r.h.Revision()
+	r.job.Revision = &rev
+	a := &assignments{ended: map[string]string{}}
+	r.job.TakeWork = func(ctx context.Context, w nodeproto.AgentWork) (analysis.FinishWork, error) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		a.work = append(a.work, w)
+		return func(outcome, digest string) error {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			if a.ended[w.Key] != "" || outcome == nodeproto.WorkSucceeded && len(digest) != 64 {
+				r.t.Errorf("duplicate or incomplete delivery of %s", w.Key)
+			}
+			a.ended[w.Key] = outcome
+			if w.Role == a.decline {
+				return domain.ErrStaleAttempt
+			}
+			return nil
+		}, nil
+	}
+	return a
+}
+
+func TestIndependentDocumentReadersKeepConditionsAndOrigins(t *testing.T) {
+	for _, decline := range []string{"", "clauses", "journey"} {
+		t.Run("receipt_"+decline, func(t *testing.T) {
+			barrier := make(chan struct{})
+			var once sync.Once
+			waiting := make(chan struct{}, 2)
+			r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+				if c.stage != "documents" {
+					return analyse(c)
+				}
+				clause := strings.Contains(c.texts[0], "원문과 조항")
+				if clause == strings.Contains(c.texts[0], "사용자가 겪는 과정") {
+					t.Error("assignments mixed")
+				}
+				waiting <- struct{}{}
+				if len(waiting) == 2 {
+					once.Do(func() { close(barrier) })
+				}
+				select {
+				case <-barrier:
+				case <-time.After(5 * time.Second):
+					t.Error("other session did not open")
+				}
+				promise := func(text, line, quote string) object {
+					return object{"list": "promises", "entry": object{"id": "save", "location": "README.md:" + line, "kind": "feature", "text": text}, "quote": quote}
+				}
+				shared := "다시 열어도 값이 남는다"
+				p := promise(shared, "1", shared)
+				if _, refused := c.try("record", p); !refused {
+					t.Error("citation before read")
+				}
+				c.use("read_file", object{"path": "README.md", "start_line": 1, "end_line": 3})
+				c.record("files", object{"path": "README.md", "result": "read", "note": "저장 조건"})
+				if _, refused := c.try("record", promise(shared, "2", shared)); !refused {
+					t.Error("quote from different line")
+				}
+				if _, refused := c.try("record", promise(shared, "1", "자료에 없는 약속")); !refused {
+					t.Error("invented quotation")
+				}
+				if strings.Contains(c.use("records", object{"list": "promises"}), "README.md") {
+					t.Error("other reader visible")
+				}
+				c.use("record", p)
+				single := "저장에 성공하면 새 값이 남는다"
+				line := "2"
+				if !clause {
+					single = "저장에 실패하면 이전 값이 남는다"
+					line = "3"
+				}
+				item := promise(single, line, single)
+				item["entry"].(object)["id"] = "separate"
+				c.use("record", item)
+				return c.finish("done", "", "")
+			})
+			r.project(map[string]string{"README.md": "다시 열어도 값이 남는다\n저장에 성공하면 새 값이 남는다\n저장에 실패하면 이전 값이 남는다\n", "app/main.py": "1\n2\n3\n"})
+			jobs := r.peer()
+			jobs.decline = decline
+			r.run(stageTask("environment"))
+			r.run(stageTask("documents"))
+			doc, part := r.docs["documents"], r.parts["documents"]
+			if len(jobs.ended) != 3 || len(jobs.work) != 3 {
+				t.Fatal(jobs)
+			}
+			for _, task := range jobs.work[1:] {
+				if task.Resource != "read" || len(task.Predecessors) != 1 || task.Predecessors[0] != jobs.work[0].Key {
+					t.Errorf("work %+v", task)
+				}
+			}
+			expect, refs, status := 3, 4, "done"
+			if decline != "" {
+				expect, refs, status = 2, 2, "partial"
+			}
+			if len(part.Lists["promises"]) != expect || part.Status != status || len(doc.Requirements) != refs || doc.Revision == nil {
+				t.Fatalf("status %s (%s), promises %+v refs %+v", part.Status, part.Reason, part.Lists["promises"], doc.Requirements)
+			}
+			if decline == "" {
+				if doc.Conversations[0].Role != "clauses" || doc.Conversations[1].Role != "journey" || part.Lists["promises"][2]["id"] != "separate-2" {
+					t.Error("completion order affected the record")
+				}
+				doc.Requirements[0].ID = "missing"
+				if _, err := stagedoc.Encode(doc); err == nil {
+					t.Error("broken requirement reference")
+				}
+			}
+			for _, source := range doc.Requirements {
+				if source.Role == decline {
+					t.Error("unacknowledged work retained")
+				}
+			}
+		})
+	}
+}
+
+func TestQueuedJobNeedsItsExactGuide(t *testing.T) {
+	r := newRig(t, testBase(), Limits{}, analyse)
+	r.peer()
+	r.job.Revision.GuideSHA256 = domain.Digest([]byte("another guide"))
+	if _, err := r.h.Plan(t.Context(), r.job); !errors.Is(err, domain.ErrConflict) {
+		t.Fatal(err)
+	}
+}

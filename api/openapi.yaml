@@ -3533,6 +3533,7 @@ components:
         not_done(하지 못함), not_applicable(이 프로젝트에 해당하지 않음).
       enum: [done, partial, not_done, not_applicable]
     AnalysisRevision:
+      description: 역할별 절차와 보고서 형식 및 지침을 실행 접수 시 고정한다. 문서 담당 한 명이 약속 60건까지 제출하며 통합 기록은 analysis-result.schema.json의 두 번째 양식을 따른다.
       type: object
       additionalProperties: false
       required: [workflow_version, report_version, guide_sha256]

@@ -195,6 +195,9 @@ func (w *toolWork) of(stage string) facts {
 		w.build(&f)
 	case domain.StageStaticAnalysis:
 		w.static(&f)
+		if w.job.Revision != nil {
+			w.tests(&f)
+		}
 	case domain.StageStructure:
 		w.structure(&f)
 	case domain.StageTest:
@@ -314,7 +317,7 @@ func (w *toolWork) build(f *facts) {
 // analyzers are the analyzer tasks, whichever stage they are shown under.
 func (w *toolWork) analyzers() []work {
 	return w.all(func(s analysis.TaskSpec) bool {
-		return s.Stage == domain.StageStaticAnalysis || s.Stage == domain.StageStructure
+		return (s.Stage == domain.StageStaticAnalysis && !existingSuite(s)) || s.Stage == domain.StageStructure
 	})
 }
 
@@ -628,6 +631,10 @@ func (w *toolWork) goImports() map[string][]string {
 	return out
 }
 
+func existingSuite(s analysis.TaskSpec) bool {
+	return s.Stage == domain.StageTest || s.Stage == domain.StageStaticAnalysis && strings.HasPrefix(s.Key, "test.")
+}
+
 func testTarget(t work) string {
 	line := t.spec.Key + ": " + whyText(t.result.Status, t.result.Reason)
 	for _, e := range t.result.Executions {
@@ -645,7 +652,7 @@ func testTarget(t work) string {
 func (w *toolWork) appPreparation(f *facts) {
 	f.add("자동 검사의 의존성 준비 결과(앱 실행 공간에서는 별도로 확인)", w.dependencies()...)
 	var lines []string
-	for _, t := range w.all(func(s analysis.TaskSpec) bool { return s.Stage == domain.StageTest }) {
+	for _, t := range w.all(existingSuite) {
 		lines = append(lines, testTarget(t))
 	}
 	f.add("자동 테스트 실행 결과(앱 기동은 별도로 확인)", lines...)
@@ -654,7 +661,7 @@ func (w *toolWork) appPreparation(f *facts) {
 func (w *toolWork) tests(f *facts) {
 	var lines []string
 	var parts report.GoTestParts
-	for _, t := range w.all(func(s analysis.TaskSpec) bool { return s.Stage == domain.StageTest }) {
+	for _, t := range w.all(existingSuite) {
 		line := testTarget(t)
 		var d resultdoc.Document
 		hasCases := t.artifact(resultdoc.MediaType, &d)
@@ -688,5 +695,9 @@ func (w *toolWork) tests(f *facts) {
 	if text := parts.Summary(report.Korean); text != "" {
 		lines = append([]string{text}, lines...)
 	}
-	f.add("플랫폼이 돌려 본 기존 테스트(번호가 없으므로 근거로 쓰려면 다시 돌린다)", lines...)
+	if w.job.Revision != nil {
+		f.add("기존 시험 · 자동 검사 사본에서 관찰한 결과 (명령 번호가 있는 추가 시험과 구분)", lines...)
+	} else {
+		f.add("플랫폼이 돌려 본 기존 테스트(번호가 없으므로 근거로 쓰려면 다시 돌린다)", lines...)
+	}
 }

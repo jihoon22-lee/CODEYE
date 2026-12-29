@@ -52,6 +52,7 @@ type Publication struct {
 	ProjectName, SourceLocation string
 	StartedAt, FinishedAt       *time.Time
 	Run                         Run
+	AnalysisRevision            *domain.AnalysisRevision
 	Profile, ScopeKind          string
 	ScopePaths                  []string
 	Snapshot                    struct {
@@ -134,7 +135,7 @@ func (s *Store) LoadPublication(ctx context.Context, runID string) (Publication,
 			return p, domain.ErrConflict
 		}
 		var request, pin []byte
-		if err = tx.QueryRow(ctx, "SELECT request,pull_request FROM runs WHERE id=$1", runID).Scan(&request, &pin); err != nil {
+		if err = tx.QueryRow(ctx, "SELECT request,pull_request,analysis_revision FROM runs WHERE id=$1", runID).Scan(&request, &pin, &p.AnalysisRevision); err != nil {
 			return p, err
 		}
 		if pin != nil {

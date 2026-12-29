@@ -33,7 +33,7 @@ func (e *nodeEnv) reviewNode() testNode {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	in := hb(n.workers, "idle", append(capable(e.root.ID), nodeproto.AgentCapability(domain.NewAnalysisRevision(g.SHA256))))
+	in := hb(n.workers, "idle", append(capable(e.root.ID), nodeproto.AgentCapability(domain.NewAnalysisRevision(g.ReviewSHA256))))
 	in.Capacity.CPUCores = 32
 	in.Capacity.MemoryAvailableBytes = 64 << 30
 	e.beat(n, in)
