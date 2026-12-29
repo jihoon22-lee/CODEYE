@@ -6,30 +6,36 @@ import (
 	"testing"
 )
 
-// The four HTML exports of examples/report.json ("HTML" and "HTML 전체", with
-// and without code) are written to CODEYE_EXPORT_HTML_DIR when it is set, so a
+// The original HTML exports and the assessment summaries with and without
+// code are written to CODEYE_EXPORT_HTML_DIR when it is set, so a
 // browser can open them from disk (web/e2e/exportLayout.spec.ts). Without the
 // variable the test only renders them.
 func TestExportedHTMLExampleFiles(t *testing.T) {
-	full := exampleReport(t)
+	full, assessment := exampleReport(t), assessmentRun(t).build(t)
 	dir := os.Getenv("CODEYE_EXPORT_HTML_DIR")
-	for _, variant := range exportHTMLVariants {
-		r := Project(full, variant.includeCode)
+	write := func(name string, source Report, detail string, includeCode bool) {
+		t.Helper()
+		r := Project(source, includeCode)
 		b, err := Marshal(r)
 		if err != nil {
 			t.Fatal(err)
 		}
-		html, err := RenderHTMLAt(r, Digest(b), Korean, variant.detail)
+		html, err := RenderHTMLAt(r, Digest(b), Korean, detail)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if dir == "" {
-			continue
+			return
 		}
-		if err := os.WriteFile(filepath.Join(dir, variant.name), html, 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), html, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
+	for _, variant := range exportHTMLVariants {
+		write(variant.name, full, variant.detail, variant.includeCode)
+	}
+	write("assessment-summary.html", assessment, DetailSummary, true)
+	write("assessment-summary-nocode.html", assessment, DetailSummary, false)
 }
 
 var exportHTMLVariants = []struct {

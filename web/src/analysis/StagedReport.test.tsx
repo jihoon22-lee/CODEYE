@@ -53,6 +53,31 @@ describe('the summary and the details of an assessment', () => {
     expect(document.activeElement).toBe(document.querySelector('[data-summary-id="problem_loan-limit"] .assessment-jump'));
   });
 
+  it('counts pending verdicts on folded rows and opens the missing checks without changing the phase states', async () => {
+    const d = stagedReport(assessed);
+    const group = d.analysis.results.error;
+    group.folded = 1;
+    group.unconfirmed = 0;
+    const x = d.analysis.assessment;
+    const pending = d.findings.find((f: { id: string }) => f.id === x.investigate[0]);
+    pending.severity = 'medium';
+    x.investigate = [];
+    show(d);
+    const tally = document.querySelector('.assessment-tally')!;
+    expect(tally.textContent).toContain('접힌 항목 1건');
+    expect(tally.textContent).toContain('확인 못 한 항목 1건');
+    expect(document.querySelector('.an-card[data-item="error"]')?.textContent).toContain('확인 못 함 1');
+    expect(document.querySelector('.an-card[data-item="implementation"]')?.textContent).toContain('점검 실패');
+    expect(document.querySelectorAll('.assessment-phases li')).toHaveLength(6);
+    const gaps = document.querySelector<HTMLDetailsElement>('.assessment-gaps')!;
+    expect(gaps.textContent).toContain(`검사 공백 ${d.summary.areas.gaps}건`);
+    expect(gaps.querySelector('table')).toBeNull();
+    fireEvent.click(gaps.querySelector('summary')!);
+    await waitFor(() => expect(gaps.querySelector('table')).not.toBeNull());
+    expect(document.querySelectorAll('.assessment-phases li')).toHaveLength(6);
+    expect(group.unconfirmed).toBe(0);
+  });
+
   it('keeps the whole explanation and conditional remedy in the detail of an uncertain issue', () => {
     const d = stagedReport(assessed);
     const id = d.analysis.assessment.investigate[0];

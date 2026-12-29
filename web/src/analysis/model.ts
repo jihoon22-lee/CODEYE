@@ -28,6 +28,12 @@ export type AnalysisStage = {
   // The stage's own lists, by the names of schemas/analysis-result.schema.json. The names are open.
   records: Record<string, RecordRow[]>;
 };
+// The stored count excludes folded rows. In the assessment the verdict
+// matters even when a reader has not expanded that part of the list.
+export function pendingCount(group: ProblemResult, findings: ReadonlyMap<string, Finding>) {
+  return group.findings.reduce((n, id) => n + Number(findings.get(id)?.problem?.verdict === 'unconfirmed'), 0);
+}
+
 export type ProblemResult = {
   // findings lists the confirmed problems, then the unconfirmed ones, then the folded ones: the ones
   // that are rare or do not happen now, confirmed or not.

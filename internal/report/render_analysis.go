@@ -55,6 +55,9 @@ func (v secView) analysisSections() []secBlock {
 	for _, s := range p.a.Stages {
 		p.stages[s.ID], p.statuses[s.ID] = s.Title, s.Status
 	}
+	if v.brief {
+		return p.readingSummary()
+	}
 	out := []secBlock{p.opening(), p.results(), p.checklist(), p.stageTable()}
 	if p.a.Assessment != nil {
 		out[0].Title = p.l.Label("assessment.summary")
@@ -148,7 +151,7 @@ func (p analysisPage) problemCount(x AnalysisProblems) string {
 	for _, part := range []struct {
 		key string
 		n   int
-	}{{"unconfirmed", x.Unconfirmed}, {"folded", x.Folded}, {"outside", len(x.OutsideFindingIDs)}, {"fixed", len(x.FixedFindingIDs)}} {
+	}{{"unconfirmed", p.pendingCount(x)}, {"folded", x.Folded}, {"outside", len(x.OutsideFindingIDs)}, {"fixed", len(x.FixedFindingIDs)}} {
 		if part.n > 0 {
 			out += " · " + tf(p.l, "analysis."+part.key, part.n)
 		}
@@ -156,9 +159,16 @@ func (p analysisPage) problemCount(x AnalysisProblems) string {
 	return out
 }
 
+func (p analysisPage) level(key string) string {
+	if p.v.R.hasReadingSummary() {
+		return lab(p.l, "assessment.level", key)
+	}
+	return lab(p.l, "analysis.value", key)
+}
+
 func (p analysisPage) levels() string {
 	x := p.a.Results.Implementation
-	return fmt.Sprintf("%s %d · %s %d · %s %d", p.l.Label("analysis.value.works"), x.Works, p.l.Label("analysis.value.broken"), x.Broken, p.l.Label("analysis.value.unchecked"), x.Unchecked)
+	return fmt.Sprintf("%s %d · %s %d · %s %d", p.level(LevelWorks), x.Works, p.level(LevelBroken), x.Broken, p.level(LevelUnchecked), x.Unchecked)
 }
 
 // lookedAt says what each stage looked at of what there was.
@@ -367,7 +377,7 @@ func (p analysisPage) checklist() secBlock {
 		if s := lab(l, "analysis.value", c.CodeReview.Security.Result); s != review {
 			review = l.Label("analysis.value.errors") + " " + review + " · " + l.Label("analysis.value.security") + " " + s
 		}
-		row := []secCell{txt(p.items[c.ID]), txt(lab(l, "analysis.value", c.Level)), value(c.Test.Result, c.Test.Note), txt(review), value(c.App.Result, "")}
+		row := []secCell{txt(p.items[c.ID]), txt(p.level(c.Level)), value(c.Test.Result, c.Test.Note), txt(review), value(c.App.Result, "")}
 		if !p.v.Summary {
 			row[0].Note = said(c.HowToCheck)
 			var tried []string

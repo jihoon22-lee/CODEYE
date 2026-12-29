@@ -114,8 +114,7 @@ func validateAssessment(r Report, findings map[string]Finding, commands map[stri
 				probe.ExitCode == nil || normal.ExitCode == nil || *probe.ExitCode != 0 || *normal.ExitCode != 0 || probe.Output == nil || normal.Output == nil || probe.Output.ArtifactID == "" || normal.Output.ArtifactID == "" || t.Actual == "" || t.ControlActual == "" {
 				return invalidf("unobserved trial commands for %s", f.ID)
 			}
-			if slices.Contains(f.Problem.Commands, t.Normal) && slices.Contains(f.Problem.Commands, t.Experiment) &&
-				(!r.Export.IncludeCode || t.Expected != t.Actual && t.ControlExpected == t.ControlActual) {
+			if t.supportsReproduction(f, r.Export.IncludeCode) {
 				mustProve = false
 			}
 		}

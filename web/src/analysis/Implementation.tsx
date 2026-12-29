@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { label } from '../format';
+import { assessmentKo as k } from '../locales/assessment-ko';
 import { analysisKo as t } from '../locales/analysis-ko';
 import { CommandRefs, SavedScreen } from './Commands';
 import { ResultState, useAnalysis } from './context';
@@ -19,18 +20,20 @@ export function Implementation({ reveal }: { reveal?: { id: string } }) {
   const { analysis } = useAnalysis();
   const [filter, setFilter] = useState<Filter>('all');
   const r = analysis.results.implementation;
+  const labels = analysis.assessment ? k.level : m.level;
   const rows = analysis.checklist.filter(c => FILTERS[filter](c) || c.id === reveal?.id);
   if (analysis.checklist.length === 0) return <p className="an-empty">{m.none}</p>;
   return <>
+    {analysis.assessment && r.broken > 0 && <p>{k.checkReason}</p>}
     <dl className="an-counts">
-      <div><dt>{m.level.works}</dt><dd>{r.works}</dd></div>
-      <div><dt>{m.level.broken}</dt><dd>{r.broken}</dd></div>
-      <div><dt>{m.level.unchecked}</dt><dd>{r.unchecked}</dd></div>
+      <div><dt>{labels.works}</dt><dd>{r.works}</dd></div>
+      <div><dt>{labels.broken}</dt><dd>{r.broken}</dd></div>
+      <div><dt>{labels.unchecked}</dt><dd>{r.unchecked}</dd></div>
     </dl>
-    <div className="an-filter" role="group" aria-label={m.filter}>{(Object.keys(FILTERS) as Filter[]).map(k =>
-      <button key={k} type="button" className="btn btn-sm" aria-pressed={filter === k} onClick={() => setFilter(k)}>{m[k]}</button>)}</div>
+    <div className="an-filter" role="group" aria-label={m.filter}>{(Object.keys(FILTERS) as Filter[]).map(key =>
+      <button key={key} type="button" className="btn btn-sm" aria-pressed={filter === key} onClick={() => setFilter(key)}>{analysis.assessment && key === 'broken' ? labels.broken : m[key]}</button>)}</div>
     <div className="an-checklist">
-      <p className="an-checklist-head" aria-hidden="true"><span>{m.item}</span><span>{m.state}</span><span>{m.code}</span><span>{m.test}</span><span>{m.app}</span></p>
+      <p className="an-checklist-head" aria-hidden="true"><span>{m.item}</span><span>{analysis.assessment ? k.checked : m.state}</span><span>{m.code}</span><span>{m.test}</span><span>{m.app}</span></p>
       {rows.length === 0 ? <p className="an-empty">{m.noneMatch}</p>
         : <ul className="an-checklist-rows">{rows.map(c => <li key={c.id}><ChecklistRow c={c} /></li>)}</ul>}
     </div>
@@ -61,7 +64,7 @@ function ChecklistRow({ c }: { c: ChecklistItem }) {
   return <details data-checklist={c.id}>
     <summary>
       <span className="an-check-name"><b>{c.name}</b> <span className="an-kind">{label(m.kinds, c.kind)}</span></span>
-      <span data-label={m.state}><ResultState value={c.level} labels={m.level} /></span>
+      <span data-label={analysis.assessment ? k.checked : m.state}><ResultState value={c.level} labels={analysis.assessment ? k.level : m.level} /></span>
       <span data-label={m.code}><ResultState value={reviewResult(c)} labels={m.review} /></span>
       <span data-label={m.test}><ResultState value={c.test.result} labels={m.testResult} /></span>
       <span data-label={m.app}><ResultState value={c.app.result} labels={m.appResult} /></span>

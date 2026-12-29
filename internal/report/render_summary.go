@@ -63,6 +63,9 @@ func PrepareText(r Report, digest string, l Locale, detail string) *TextLayout {
 	} else {
 		v = newSummaryView(r, digest, l)
 	}
+	if v.brief {
+		return &TextLayout{v: v}
+	}
 	// The overview uses the test summary. Build its table first so a
 	// navigation count never reconstructs the cases of a large suite.
 	if v.ReadsTests() {
@@ -334,6 +337,17 @@ func l0(l Locale) string { return l.Label("none") }
 
 // newSummaryView is the summary layout's section model.
 func newSummaryView(r Report, digest string, l Locale) secView {
+	if r.hasReadingSummary() {
+		v := secView{view: newView(r, digest, l), Summary: true}
+		v.brief = true
+		v.Sections = v.analysisSections()
+		if len(r.Gaps) > 0 {
+			v.Sections = append(v.Sections, v.summaryGaps(secBlock{ID: SectionGaps, Title: l.Label("section.gaps")}))
+		}
+		v.Appendix = []secPart{{Paras: []string{l.Label("assessment.open_full")}}}
+		v.dropDanglingLinks()
+		return v
+	}
 	full := newSecView(r, digest, l)
 	v := secView{view: full.view, taskGaps: full.taskGaps, testEvidence: full.testEvidence, Summary: true}
 	byID := map[string]secBlock{}

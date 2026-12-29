@@ -263,6 +263,95 @@ func TestAssessmentExports(t *testing.T) {
 	}
 }
 
+func TestAssessmentSummaryOnlyQuotesControlledEvidence(t *testing.T) {
+	r := assessmentRun(t).build(t)
+	c := &r.Analysis.Assessment.Cases[0]
+	f := r.finding(t, c.FindingID)
+	ok := c.Trials[0]
+	mismatch := ok
+	mismatch.ControlActual = "다른 정상 관측"
+	uncited := ok
+	uncited.Actual = "판정이 인용하지 않은 관측"
+	uncited.Normal = "C999"
+	for label, v := range map[string]CaseTrial{"control mismatch": mismatch, "not cited": uncited, "not run": {}} {
+		if v.supportsReproduction(f, true) {
+			t.Errorf("%s is not evidence", label)
+		}
+	}
+	if !ok.supportsReproduction(f, true) {
+		t.Fatal("missing controlled reproduction")
+	}
+	c.Trials = []CaseTrial{mismatch, uncited, ok}
+	for _, detail := range []string{DetailSummary, DetailFull} {
+		text := string(RenderMarkdownAt(r, "0", Korean, detail))
+		for _, val := range []string{mismatch.ControlActual, uncited.Actual} {
+			if strings.Contains(text, mdText(val)) != (detail == DetailFull) {
+				t.Errorf("%s included the wrong trials", detail)
+			}
+		}
+		if !strings.Contains(text, mdText(ok.ControlActual)) || !strings.Contains(text, mdText(ok.Actual)) {
+			t.Fatalf("%s lost the cited pair", detail)
+		}
+	}
+	redacted := string(RenderMarkdownAt(Project(r, false), "0", Korean, DetailSummary))
+	if strings.Contains(redacted, mdText(ok.Actual)) || !strings.Contains(redacted, mdCode(ok.Normal)) || !strings.Contains(redacted, mdCode(ok.Experiment)) {
+		t.Fatal("code-free command references or observations differ")
+	}
+}
+
+func TestAssessmentSummaryPreservesFoldedQuestionsAndEvidence(t *testing.T) {
+	s := assessmentRun(t)
+	p := s.entry(t, "code_review", "problems", "id", "branch-delay")
+	p["severity"], p["occurs"] = "medium", "rare"
+	s.entry(t, "recheck", "verdicts", "problem_id", "branch-delay")["occurs"] = "rare"
+	r := s.build(t)
+	if x := r.Analysis.Results.Error; x.Folded != 1 || x.Unconfirmed != 0 || len(r.Analysis.Assessment.Investigate) != 0 {
+		t.Fatalf("want an unresolved question only in the folded list: %+v", x)
+	}
+	if r.Summary.Areas.Gaps == 0 {
+		t.Fatal("expected gaps alongside the stage records")
+	}
+	for _, code := range []bool{true, false} {
+		projected := Project(r, code)
+		original, err := json.Marshal(projected)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, detail := range []string{DetailSummary, DetailFull} {
+			md := string(RenderMarkdownAt(projected, "0", Korean, detail))
+			html, err := RenderHTMLAt(projected, "0", Korean, detail)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkTableWidths(t, md)
+			checkInPageLinks(t, html)
+			root := parsePage(t, string(html))
+			for _, c := range projected.Analysis.Assessment.Cases {
+				if root.byID(c.FindingID) == nil {
+					t.Errorf("%s code=%v: missing or repeated %s", detail, code, c.FindingID)
+				}
+			}
+			for _, text := range []string{strings.ReplaceAll(md, "\\", ""), root.textContent()} {
+				for _, want := range []string{"미확인 1건 포함", "확인이 더 필요한 항목 1건", tf(Korean, "assessment.gap_count", r.Summary.Areas.Gaps), Korean.Label("assessment.level.broken")} {
+					if !strings.Contains(text, want) {
+						t.Errorf("%s code=%v: missing %q", detail, code, want)
+					}
+				}
+			}
+			for _, id := range []string{SectionStages, SectionChecklist, SectionResults, SectionGaps} {
+				want := detail == DetailFull || id == SectionResults || id == SectionGaps
+				if (root.byID(id) != nil) != want {
+					t.Errorf("%s: unexpected presence of %s", detail, id)
+				}
+			}
+		}
+		after, err := json.Marshal(projected)
+		if err != nil || !bytes.Equal(original, after) {
+			t.Fatal("rendering mutated the stored projection")
+		}
+	}
+}
+
 func TestAssessmentExample(t *testing.T) {
 	r := assessmentRun(t).build(t)
 	a := r.Analysis.Assessment
