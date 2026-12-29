@@ -196,6 +196,44 @@ func TestStagedPriorityProjections(t *testing.T) {
 	}
 }
 
+// A promise in a manual can be contradicted by a test. The staged
+// priority stands even when every code quotation comes from a test.
+func TestPriorityWithTestEvidence(t *testing.T) {
+	s := assessmentRun(t)
+	for _, id := range []string{"extend-closed", "branch-delay"} {
+		s.entry(t, "code_review", "problems", "id", id)["locations"] = []any{"README.md:5-7"}
+		s.entry(t, "recheck", "verdicts", "problem_id", id)["locations"] = []any{"tests/test_loans.py:8"}
+	}
+	setup := s.amend
+	s.amend = func(d *stagedoc.Document) {
+		setup(d)
+		if d.Stage == "summary" {
+			d.Conversations[0].Editorial.Notes[1].Source = "README.md:5-7"
+		}
+	}
+	r := s.build(t)
+	const priority = "problem_extend-closed"
+	const pending = "problem_branch-delay"
+	if !findingTestCode(r.finding(t, priority)) || !slices.Contains(r.Summary.Priorities, priority) {
+		t.Fatal("missing test-backed priority")
+	}
+	for _, code := range []bool{true, false} {
+		p := Project(r, code)
+		o := p.Overview.Opening
+		if !slices.Equal(o.Actions, r.Summary.Priorities) || !slices.Equal(o.Secondary, []string{pending}) ||
+			!slices.Equal(o.Actions, p.Analysis.Assessment.Actions) {
+			t.Fatalf("code %v: actions %v, secondary %v", code, o.Actions, o.Secondary)
+		}
+		if err := validateOpening(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.Overview.Opening.Secondary = append(r.Overview.Opening.Secondary, priority)
+	if validateOpening(r) == nil || ValidateStored(r) == nil {
+		t.Fatal("accepted an ID in both lists")
+	}
+}
+
 func TestPrioritySummaryKeepsFirstFiveActionableChoices(t *testing.T) {
 	s := newStagesRun(t)
 	order := []string{"doc-overdue-mail-missing", "review-delete-book-any-member", "doc-import-encoding-cp949", "review-create-loan-double-lend", "test-create-loan-limit", "static-return-loan-undefined-name", "app-list-books-narrow-title-hidden"}

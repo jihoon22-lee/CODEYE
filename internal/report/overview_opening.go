@@ -515,6 +515,10 @@ func decideOpening(r Report, reviewReason func(AIReview) string, outside func(Fi
 	for _, f := range primary {
 		cards[f.ID] = true
 	}
+	// The final priorities can promote a stage problem whose only code
+	// evidence is a test. Keep that problem in the actions, never in both
+	// lists. Leave the order of the other secondary entries intact.
+	o.Secondary = slices.DeleteFunc(o.Secondary, func(id string) bool { return cards[id] })
 	sectionIDs := map[string][]string{SectionStaticAnalysis: StaticFindingIDs(r)}
 	if r.CodeReview != nil {
 		sectionIDs[SectionCodeReview] = r.CodeReview.FindingIDs
