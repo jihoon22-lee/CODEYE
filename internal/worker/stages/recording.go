@@ -69,6 +69,7 @@ type pen struct {
 	read         *reviewEvidence
 	citations    *documentReader
 	review       *reviewEvidence
+	rules        *documentReader
 	stage        *guide.Stage
 	hand         *guide.Hand
 	// open lists what the records still leave open for this conversation.
@@ -172,12 +173,20 @@ func (p *pen) Definitions() []stagetools.Definition {
 		record["quote"] = text("For promises only, the exact sentence or clause read at entry.location supporting the condition and expected result. Put it outside entry.")
 	}
 	if p.review != nil {
-		record["comparison"] = schema([]string{"condition", "impact", "path", "observed"}, map[string]any{
+		required := []string{"condition", "impact", "path", "observed"}
+		fields := map[string]any{
 			"condition": text("The exact original triggering condition, including the input."),
 			"impact":    text("The exact originally claimed impact."),
 			"path":      text("How that input reaches the cited check, naming both files for calls across files."),
 			"observed":  text("What the cited code or command establishes for that same input. Check every citation in this conversation. For code, read the original and cited lines. For commands, inspect each cited result."),
-		})
+		}
+		if p.rules != nil {
+			required = append(required, "behavior")
+			fields["behavior"] = map[string]any{"type": "string", "enum": []string{"present", "absent", "unknown"}, "description": "Does the original behavior occur on the same input? Answer independently of whether it is intended."}
+			fields["rule_location"] = text("For present only. A location in entry.locations explicitly requiring this result on this input, independent of the reported implementation.")
+			fields["rule_quote"] = text("For present only. Quote the exact requirement or existing test read there. An absent requirement is not a refutation.")
+		}
+		record["comparison"] = schema(required, fields)
 	}
 	return []stagetools.Definition{
 		{Name: toolRecord, Description: "Record one entry of one list. The same name again replaces the entry.", InputSchema: schema([]string{"list", "entry"}, record)},
@@ -347,9 +356,9 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 		}
 	}
 	if p.review != nil && in.List == listVerdicts {
-		checked, ok := p.review.compare(in.Entry, in.Comparison)
-		if !ok {
-			return refusedText(refuseEntry, "wrong이나 fixed로 제외하려면 comparison에 원래 condition과 impact를 그대로 쓰고, 같은 입력이 근거에 닿는 path와 그때의 결과 observed를 적는다. 서로 다른 파일을 잇는 path에는 원래 파일과 추가로 인용한 각 파일의 경로를 적는다. "+reviewCitations+" 다른 입력이거나 근거가 부족하면 unconfirmed로 남긴다")
+		checked, gap := p.review.compare(in.Entry, in.Comparison, p.rules)
+		if gap != "" {
+			return refusedText(refuseEntry, gap)
 		}
 		in.Entry = checked
 	}

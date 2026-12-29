@@ -12,6 +12,7 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stagetools"
 )
 
@@ -223,30 +224,79 @@ const reviewCitations = "코드 위치나 명령 결과, 또는 둘 다 근거�
 // comparison belongs to the recording tool only. The path and observation
 // are screened and validated as part of the ordinary verdict's reason.
 type comparison struct {
-	Condition string `json:"condition"`
-	Impact    string `json:"impact"`
-	Path      string `json:"path"`
-	Observed  string `json:"observed"`
+	Condition    string `json:"condition"`
+	Impact       string `json:"impact"`
+	Path         string `json:"path"`
+	Observed     string `json:"observed"`
+	Behavior     string `json:"behavior"`
+	RuleLocation string `json:"rule_location"`
+	RuleQuote    string `json:"rule_quote"`
 }
 
-func (r *reviewEvidence) compare(raw json.RawMessage, c comparison) (json.RawMessage, bool) {
+// Whether the behavior happens and whether it is intended are separate
+// questions. An implementation cannot by itself specify its own intent.
+func (d *documentReader) exclusionGap(v guide.Entry, c comparison) string {
+	switch c.Behavior {
+	case "absent":
+		if c.RuleLocation != "" || c.RuleQuote != "" {
+			return "원래 동작이 일어나지만 약속에 맞는다는 근거라면 comparison.behavior는 present다. absent에는 rule_location과 rule_quote를 쓰지 않는다."
+		}
+		return ""
+	case "present":
+		if v.Str("verdict") != guide.VerdictWrong {
+			return "같은 동작이 남아 있으면 fixed로 제외할 수 없다."
+		}
+	case "unknown":
+		return "원래 동작이 생기는지 모르므로 제외할 수 없다."
+	default:
+		return "comparison.behavior에는 원래 주장한 동작이 같은 입력에서 생기면 present, 생기지 않으면 absent, 알 수 없으면 unknown을 적는다."
+	}
+	if !slices.Contains(v.Strs("locations"), c.RuleLocation) {
+		return "그 입력과 결과를 명시한 약속의 위치를 comparison.rule_location과 entry.locations에 모두 적는다."
+	}
+	// Keep quotation marks and operators. They can distinguish two
+	// expected values (a number and its string representation, for instance).
+	if _, ok := d.verifyPassage(c.RuleLocation, c.RuleQuote, normalized); !ok {
+		return "comparison.rule_quote에는 그 위치에서 이번에 직접 읽은 약속의 원문이 필요하다."
+	}
+	if len(stagedoc.ImplementationLines(d.seen.problem.Strs("locations"), []string{c.RuleLocation})) != 0 {
+		return "지적된 구현 자체는 의도한 동작의 근거가 아니다. 해당 입력과 결과를 명시한 독립적인 약속이 필요하다."
+	}
+	return ""
+}
+
+const reviewComparison = "wrong이나 fixed로 제외하려면 comparison에 원래 condition과 impact를 그대로 쓰고, 같은 입력이 근거에 닿는 path와 그때의 결과 observed를 적는다. 서로 다른 파일을 잇는 path에는 원래 파일과 추가로 인용한 각 파일의 경로를 적는다. " + reviewCitations + " 다른 입력이거나 근거가 부족하면 unconfirmed로 남긴다"
+
+func (r *reviewEvidence) compare(raw json.RawMessage, c comparison, rules *documentReader) (json.RawMessage, string) {
 	var v guide.Entry
 	if domain.DecodeStrict(raw, &v) != nil {
-		return nil, false
+		return nil, reviewComparison
 	}
 	if !excludesProblem(v.Str("verdict")) {
-		return raw, true
+		return raw, ""
 	}
 	trim := strings.TrimSpace
 	if trim(c.Condition) == "" || trim(c.Impact) == "" ||
 		trim(c.Condition) != trim(r.problem.Str("condition")) || trim(c.Impact) != trim(r.problem.Str("impact")) ||
 		trim(c.Path) == "" || !r.checked(v, c.Path) ||
 		trim(c.Observed) == "" || trim(c.Observed) == trim(c.Impact) || trim(v.Str("reason")) == "" {
-		return nil, false
+		return nil, reviewComparison
 	}
-	v["reason"] = trim(v.Str("reason")) + "\n확인 경로: " + trim(c.Path) + "\n확인한 결과: " + trim(c.Observed)
+	reason := trim(v.Str("reason")) + "\n확인 경로: " + trim(c.Path) + "\n확인한 결과: " + trim(c.Observed)
+	if rules != nil {
+		if why := rules.exclusionGap(v, c); why != "" {
+			return nil, why + " 반박할 근거가 없으면 unconfirmed에 확인한 동작과 남은 의문을 기록한다."
+		}
+		if c.Behavior == "present" {
+			reason += "\n같은 동작을 정한 약속: " + c.RuleLocation
+		}
+	}
+	v["reason"] = reason
 	b, err := json.Marshal(v)
-	return b, err == nil
+	if err != nil {
+		return nil, reviewComparison
+	}
+	return b, ""
 }
 
 func (r *refutation) finish(book *guide.Book, result talked) {

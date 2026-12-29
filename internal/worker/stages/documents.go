@@ -79,7 +79,11 @@ func (d *documentReader) confirm(raw json.RawMessage, quote string) (stagedoc.Re
 }
 
 func (d *documentReader) verifiedQuote(location, quote string) (string, bool) {
-	q := comparableQuote(quote)
+	return d.verifyPassage(location, quote, comparableQuote)
+}
+
+func (d *documentReader) verifyPassage(location, quote string, format func(string) string) (string, bool) {
+	q := format(quote)
 	if q == "" {
 		return "", false
 	}
@@ -97,7 +101,7 @@ func (d *documentReader) verifiedQuote(location, quote string) (string, bool) {
 	if err != nil || code != "" || at.End > len(lines) {
 		return "", false
 	}
-	passage := comparableQuote(strings.Join(lines[at.Start-1:at.End], " "))
+	passage := format(strings.Join(lines[at.Start-1:at.End], " "))
 	if !strings.Contains(passage, q) || (utf8.RuneCountInString(q) < 5 && q != passage) {
 		return "", false
 	}

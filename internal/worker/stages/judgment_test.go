@@ -58,6 +58,77 @@ func TestJudgmentConsidersRelatedClaimsTogether(t *testing.T) {
 	}
 }
 
+// A behavior can be present without any evidence that it is required.
+// Do not treat silence in the specification as proof against the claim.
+func TestExclusionSeparatesObservationFromRequirement(t *testing.T) {
+	const rule = "For a blank label, return the string \"0\"."
+	const impl = "return \"0\""
+	for _, tc := range []struct {
+		name, behavior, location, quote, want string
+	}{
+		{"unrecorded", "", "", "", "unconfirmed"},
+		{"unknown", "unknown", "", "", "unconfirmed"},
+		{"no rule", "present", "", "", "unconfirmed"},
+		{"implementation", "present", "app/main.py:4", impl, "unconfirmed"},
+		{"not cited", "present", "README.md:2", rule, "unconfirmed"},
+		{"unread", "present", "README.md:3", rule, "unconfirmed"},
+		{"invented", "present", "README.md:1", "Always show the digit zero.", "unconfirmed"},
+		{"different type", "present", "README.md:1", "For a blank label, return the string 0.", "unconfirmed"},
+		{"conflicting", "absent", "README.md:1", rule, "unconfirmed"},
+		{"explicit", "present", "README.md:1", rule, "wrong"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const first = "unverified first conclusion"
+			r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+				turn := strings.Contains(c.texts[0], "# 대조할 반박 근거")
+				c.use("read_file", object{"path": "app/main.py", "start_line": 1, "end_line": 4})
+				v := object{"verdict": "wrong", "problem_id": "display", "occurs": "none", "locations": []string{"app/main.py:4"}, "reason": first}
+				if !turn {
+					c.record("verdicts", v)
+					return c.finish("done", "", "")
+				}
+				if strings.Contains(c.texts[0], first) || strings.Contains(c.texts[0], `"verdict":"wrong"`) {
+					t.Error("second reader was given the proposed verdict")
+				}
+				v["reason"] = "직접 확인한 표시 규칙"
+				if tc.location == "README.md:1" {
+					v["locations"] = []string{"app/main.py:4", "README.md:1"}
+				}
+				args := reviewRecord(c, v)
+				if tc.location == "README.md:3" {
+					v["locations"] = []string{"app/main.py:4", "README.md:3"}
+				}
+				check := args["comparison"].(object)
+				check["path"] = "app/main.py:4 와 README.md를 대조"
+				check["observed"] = "빈 이름에는 문자열 0을 돌려준다"
+				check["behavior"] = tc.behavior
+				check["rule_location"], check["rule_quote"] = tc.location, tc.quote
+				if msg, refused := c.try("record", args); refused {
+					if tc.want == "wrong" || !strings.Contains(msg, "unconfirmed") {
+						t.Errorf("unexpected refusal: %s", msg)
+					}
+					c.record("verdicts", object{"problem_id": "display", "verdict": "unconfirmed", "occurs": "usual", "reason": "표시는 확인했으나 같은 조건의 명세가 없다"})
+				}
+				return c.finish("done", "", "")
+			})
+			r.project(map[string]string{"app/main.py": "def label(value):\n    if value:\n        return value\n    " + impl + "\n", "README.md": rule + "\n" + rule + "\n" + rule + "\n"})
+			r.peer()
+			a := r.h.attempt(r.job)
+			p := problem("display", "error", "medium", object{"locations": []any{"app/main.py:4"}, "condition": "입력 이름이 빌 때", "impact": "빈 이름에 0을 표시한다"})
+			a.before.Stages["code_review"] = &guide.StageResult{Status: "done", Lists: map[string][]guide.Entry{"problems": {guide.Entry(p)}}}
+			r.run(stageTask("recheck"))
+			items := r.parts["recheck"].Lists[listVerdicts]
+			if len(items) != 1 || items[0]["verdict"] != tc.want {
+				t.Fatalf("unexpected decisions: %+v", items)
+			}
+			why := guide.Entry(items[0]).Str("reason")
+			if strings.Contains(why, rule) || strings.Contains(why, first) || tc.want == "wrong" && !strings.Contains(why, "같은 동작을 정한 약속: README.md:1") {
+				t.Fatalf("unexpected explanation %q", why)
+			}
+		})
+	}
+}
+
 func TestJudgmentIndependentlyChecksEveryExclusionInABatch(t *testing.T) {
 	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
 		c.use("read_file", object{"path": "app/main.py", "start_line": 1, "end_line": 5})
@@ -72,6 +143,9 @@ func TestJudgmentIndependentlyChecksEveryExclusionInABatch(t *testing.T) {
 				continue
 			}
 			args := reviewRecord(c, v)
+			if comparison, ok := args["comparison"].(object); ok {
+				comparison["behavior"] = "absent"
+			}
 			if comparison, ok := args["comparison"].(object); ok && id == "case-2" {
 				comparison["condition"] = "양수 수량 처리"
 				if _, refused := c.try("record", args); !refused {

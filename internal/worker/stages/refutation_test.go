@@ -43,6 +43,20 @@ func reviewRecord(c *chat, v object) object {
 	return args
 }
 
+func TestExclusionCannotMarkAnObservedBehaviorFixed(t *testing.T) {
+	proof := newReviewEvidence(guide.Entry{"condition": "마지막 날", "impact": "일수 초과"})
+	proof.note(stagetools.Result{CheckedCommand: "C1"})
+	raw, err := json.Marshal(guide.Entry{"verdict": guide.VerdictFixed, "reason": "집계 동작 확인", "evidence": []string{"C1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := comparison{Condition: "마지막 날", Impact: "일수 초과", Path: "집계 함수", Observed: "하루가 더해졌다", Behavior: "present"}
+	checked, gap := proof.compare(raw, check, &documentReader{seen: proof})
+	if checked != nil || !strings.Contains(gap, "fixed") {
+		t.Fatalf("accepted a surviving issue: %s %s", checked, gap)
+	}
+}
+
 func TestRefutationNamesBothFiles(t *testing.T) {
 	for _, test := range []struct {
 		name, from, to, path string
@@ -235,8 +249,8 @@ func TestRefutationChecksEveryCitation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, ok := proof.compare(raw, check); ok != want {
-				t.Errorf("%s %v %v: accepted %v, want %v", verdict, places, commands, ok, want)
+			if _, gap := proof.compare(raw, check, nil); (gap == "") != want {
+				t.Errorf("%s %v %v: accepted %v, want %v", verdict, places, commands, gap == "", want)
 			}
 		}
 	}
