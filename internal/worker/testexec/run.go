@@ -29,6 +29,7 @@ const (
 	toolUnavailable         = "test_tool_unavailable"
 	dependenciesUnavailable = "test_dependencies_unavailable"
 	isolationUnavailable    = "test_isolation_unavailable"
+	driveUnavailable        = "test_drive_isolation_unavailable"
 	// LimRunAsNamespaceRoot: the tests ran as root (uid 0) of their user
 	// namespace because the node could not map the platform account there.
 	LimRunAsNamespaceRoot = "test_ran_as_namespace_root"
@@ -221,6 +222,14 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner 
 	if !ok {
 		return unsupported(isolationUnavailable)
 	}
+	if !box.supports(spec) {
+		return unsupported(driveUnavailable)
+	}
+	for _, step := range before {
+		if !box.supports(step.spec) {
+			return unsupported(driveUnavailable)
+		}
+	}
 	isolation, err := run(isolationName, box.loopbackProbe(spec))
 	if err != nil {
 		return pack.Failed(analysis.ReasonHandlerError)
@@ -229,7 +238,7 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner 
 		return analysis.TaskResult{Status: status, Reason: reason, Executions: executions}
 	}
 	if !pack.ExitedZero(&isolation) || !pack.StreamsComplete(&isolation) {
-		return analysis.TaskResult{Status: domain.TaskUnsupported, Reason: isolationUnavailable, Executions: executions}
+		return analysis.TaskResult{Status: domain.TaskUnsupported, Reason: box.setupReason(&isolation), Executions: executions}
 	}
 	// Tests run as the platform account when the node can map it inside
 	// the namespace; otherwise as the namespace root, which the result says.
@@ -254,7 +263,8 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner 
 		marker := filepath.Join(scratch, step.name+".started")
 		res, err := run(step.name, box.command(fullSpec(step.spec), marker, user))
 		out := analysis.TaskResult{Executions: executions, Limitations: limitations}
-		if testLaunched(marker) {
+		launched := testLaunched(marker)
+		if launched {
 			out.Limitations = append(out.Limitations, pack.LimRepositoryCodeExecuted)
 		}
 		if err != nil {
@@ -263,6 +273,10 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner 
 		}
 		if status, reason, _ := pack.ExecutionOutcome([]*executor.Result{&res}, ctx.Err() != nil); reason != "" {
 			out.Status, out.Reason = status, reason
+			return out
+		}
+		if !launched {
+			out.Status, out.Reason = domain.TaskUnsupported, box.setupReason(&res)
 			return out
 		}
 		if !pack.ExitedZero(&res) || !pack.StreamsComplete(&res) {
@@ -331,7 +345,7 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner 
 	case err != nil:
 		out.Status, out.Reason = domain.TaskFailed, analysis.ReasonHandlerError
 	case !launched:
-		out.Status, out.Reason = domain.TaskUnsupported, isolationUnavailable
+		out.Status, out.Reason = domain.TaskUnsupported, box.setupReason(&res)
 	case !pack.StreamsComplete(&res):
 		out.Status, out.Reason = domain.TaskFailed, "output_truncated"
 	case p.runner == "pytest" && strings.Contains(string(res.Stderr.Data), "No module named pytest"):
@@ -379,6 +393,15 @@ func (h *Handler) tempParent(scratch string) string {
 		}
 	}
 	return scratch
+}
+
+// Only interpret the launcher exit code before a test starts. A test is
+// free to use the same exit code for its own failures.
+func (s sandbox) setupReason(r *executor.Result) string {
+	if len(s.drives) != 0 && pack.ExitCode(r) == 124 {
+		return driveUnavailable
+	}
+	return isolationUnavailable
 }
 
 func (h *Handler) account() *account { return platformAccount() }
