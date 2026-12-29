@@ -25,7 +25,7 @@ type trialRequest struct {
 	Item    string      `json:"checklist_id"`
 	Stage   string      `json:"stage"`
 	Problem guide.Entry `json:"problem"`
-	Reason  string      `json:"reason"`
+	Basis   string      `json:"reason"`
 }
 
 func allClaims(g *guide.Pack, r *guide.Result) []guide.Entry {
@@ -82,7 +82,7 @@ func (a *attempt) assess(out outcome) *assessment {
 		}
 		item := targetOf(e, checks)
 		phase := trialStage(a.before, stages[id], item)
-		h.requests = append(h.requests, trialRequest{Item: item.Str("id"), Stage: phase, Problem: e, Reason: short(v.Str("reason"), 700)})
+		h.requests = append(h.requests, trialRequest{Item: item.Str("id"), Stage: phase, Problem: e, Basis: short(v.Str("reason"), 700)})
 	}
 	return h
 }
