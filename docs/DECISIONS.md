@@ -306,6 +306,7 @@
 | [A320](decisions/stages.md#분석-단계) | 실행을 요청한 문제는 대조 결과가 있어야 확정한다 |
 | [A321](decisions/execution.md#소스와-실행) | unittest가 자동으로 들어가지 않는 폴더를 별도 시작점으로 삼는다 |
 | [A322](decisions/execution.md#소스와-실행) | 기존 시험에서 Windows 드라이브를 가리고 임시 폴더의 짧은 경로를 제공한다 |
+| [A323](decisions/stages.md#분석-단계) | 문서를 읽은 범위와 인용한 구간을 함께 확인한다 |
 
 ## 지운 기능의 결정
 

@@ -351,6 +351,12 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 		return refusedText(refuseEntry, "근거가 이 대화에서 확인한 범위를 벗어났다. read_file로 실제 호출 경로와 인용 범위를 직접 읽고 배정받은 기능의 파일과 줄만 인용한다. 읽을 수 없으면 이유와 함께 not_tried 또는 unconfirmed로 남긴다.")
 	}
 	var source stagedoc.RequirementSource
+	if p.citations != nil && in.List == listFiles {
+		var e guide.Entry
+		if json.Unmarshal(in.Entry, &e) == nil && e.Str("result") == "read" && !p.citations.sawText(e.Str("path")) {
+			return refusedText(refuseEntry, "읽었다고 기록하려면 이 문서나 폴더 안의 원문을 read_file로 직접 확인한다. 읽지 않았으면 skipped와 이유를 적는다.")
+		}
+	}
 	if p.citations != nil && in.List == listPromises {
 		var ok bool
 		source, ok = p.citations.confirm(in.Entry, in.Quote)

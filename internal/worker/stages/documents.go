@@ -3,7 +3,10 @@ package stages
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
+	"path"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -114,6 +117,67 @@ func (d *documentReader) keep(s stagedoc.RequirementSource) {
 	d.sources[s.ID] = s
 }
 
+// A discovered name alone says nothing about the text this reader saw.
+// A folder note can cover a selection of files below that folder.
+func (d *documentReader) sawText(path string) bool {
+	d.seen.mu.Lock()
+	defer d.seen.mu.Unlock()
+	if len(d.seen.lines[path]) > 0 {
+		return true
+	}
+	for file, spans := range d.seen.lines {
+		if len(spans) > 0 && guide.Covers(path, file) {
+			return true
+		}
+	}
+	return false
+}
+
+// Prefer the most specific reading note. An explicit skip inside a folder
+// is an exception to the folder note, in either submission order.
+func missingReadingNotes(files []guide.Entry, refs []stagedoc.RequirementSource) []string {
+	if len(refs) == 0 {
+		return nil
+	}
+	notes := make(map[string]string, len(files))
+	for _, e := range files {
+		notes[strings.TrimSuffix(e.Str("path"), "/")] = e.Str("result")
+	}
+	missing := map[string]bool{}
+	for _, ref := range refs {
+		file := pathOf(ref.Location)
+		if file == "" || path.IsAbs(file) || ref.QuoteSHA256 == "" {
+			continue
+		}
+		// Walk the same slash-separated parents accepted by guide.Covers.
+		at := file
+		for notes[at] == "" && at != "." {
+			at = path.Dir(at)
+		}
+		if notes[at] != "read" {
+			missing[file] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(missing))
+}
+
+// Check at finish so the reader can submit file notes and promises in
+// either order. Only the latest accepted citation of an ID is relevant.
+func (d *documentReader) gaps(lists map[string][]guide.Entry) []guide.Gap {
+	d.mu.Lock()
+	var refs []stagedoc.RequirementSource
+	for _, e := range lists[listPromises] {
+		if src, ok := d.sources[e.Str("id")]; ok && src.Location == e.Str("location") {
+			refs = append(refs, src)
+		}
+	}
+	d.mu.Unlock()
+	if missing := missingReadingNotes(lists[listFiles], refs); len(missing) > 0 {
+		return []guide.Gap{{What: "인용한 문서의 files 기록을 read로 남기고 note에 읽은 범위와 제외한 부분을 적는다", Names: missing}}
+	}
+	return nil
+}
+
 func (a *attempt) documents(ctx context.Context, st *guide.Stage, f facts, runner executor.Runner) outcome {
 	results := a.readers(ctx, st, f, runner, []reader{{role: "clauses"}, {role: "journey"}})
 	return a.combineDocuments(st, f, results)
@@ -205,7 +269,24 @@ func (a *attempt) combineDocuments(st *guide.Stage, f facts, results []submissio
 			break
 		}
 	}
+	// A reader may have stopped before recording the file, while the
+	// other skipped it. Keep the verified lines and the original boundary
+	// without claiming that the whole document was reviewed.
+	missing := missingReadingNotes(book.Lists()[listFiles], refs)
+	for _, path := range missing {
+		note := "약속에 인용한 구간을 확인했다. 나머지 범위의 검토 여부는 알 수 없다."
+		if prev := files[path]; prev != nil {
+			note += "\n기존 기록에서 건너뛴 이유 · " + prev.Str("note")
+		}
+		if err := book.Put(listFiles, guide.Entry{"path": path, "result": "read", "note": note}); err != nil {
+			omitted++
+		}
+	}
 	out := a.joinReaders(st, f, results, book.Lists(), omitted)
+	if len(missing) != 0 && out.Status != guide.StatusNotDone {
+		out.Status, out.Why = guide.StatusPartial, guide.WhyIncomplete
+		out.Reason = coverageReason(fmt.Sprintf("문서 %d개는 인용한 구간 밖의 검토 범위를 확인하지 못했다", len(missing)), []string{out.Reason})
+	}
 	out.requirements = refs
 	return out
 }

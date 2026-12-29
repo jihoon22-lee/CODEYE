@@ -621,7 +621,12 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			scratch: a.job.Scratch, protect: []string{a.job.Snapshot.SnapshotDir},
 			limit: within, deadline: deadline, hold: a.limits.Hold, once: a.failures > 0 && !a.answered || rest != nil, pictures: pictures, taskID: a.currentTask, epoch: a.job.Epoch,
 			gaps: func() []guide.Gap {
-				return append(a.guide.Missing(st, before, f.known(book.Lists()), share, f.Order), guide.UnfoundGap(book.Unfound())...)
+				lists := book.Lists()
+				gaps := append(a.guide.Missing(st, before, f.known(lists), share, f.Order), guide.UnfoundGap(book.Unfound())...)
+				if a.citations != nil {
+					gaps = append(gaps, a.citations.gaps(lists)...)
+				}
+				return gaps
 			},
 			unseen:     func() []string { return a.guide.Unseen(st, before, book.Lists(), share) },
 			unanswered: func() []guide.Entry { return a.guide.Unanswered(st, before, book.Lists()) },
