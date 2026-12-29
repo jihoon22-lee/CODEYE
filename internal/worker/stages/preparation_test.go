@@ -58,7 +58,7 @@ func TestExistingSuitesUseBasicChecksAndKeepTheirOrigin(t *testing.T) {
 			t.Errorf("%s did not receive the existing run independently: %q", id, text)
 		}
 	}
-	for _, tool := range a.tools.tools() {
+	for _, tool := range a.tools.tools(nil) {
 		if tool.Str("name") == "test" {
 			t.Error("suite counted as analyzer")
 		}

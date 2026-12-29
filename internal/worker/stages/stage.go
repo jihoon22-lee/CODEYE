@@ -272,6 +272,9 @@ func (a *attempt) stage(ctx context.Context, order int, spec analysis.TaskSpec, 
 	} else {
 		out = a.decide(ctx, st, f, runner)
 	}
+	if f.checks != nil {
+		f.checks.settle(&out)
+	}
 	if a.initial != nil && executionStage(st.ID) {
 		a.initial.complete(st.ID, &out)
 	}
@@ -847,6 +850,10 @@ const (
 func (a *attempt) fill(st *guide.Stage, book *guide.Book, f facts, shares []guide.Share, over []guide.Entry, turns []guide.Turn, r *guide.Records) {
 	lists := book.Lists()
 	for _, name := range st.Lists {
+		if f.checks != nil && name == "tools" {
+			f.checks.record(book, lists[name], f.Entries[name], a.evidence)
+			continue
+		}
 		if len(lists[name]) > 0 {
 			continue
 		}
