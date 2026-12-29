@@ -93,9 +93,11 @@ func (p *Pack) Combined() *Pack {
 			st.Receives = slices.Concat(st.Receives, []string{"build.problems", "static_analysis.problems"})
 		case "code_review", "conformance":
 			// Both reviewers work from primary evidence. Neither sees
-			// earlier hypotheses or their sibling's findings.
+			// earlier hypotheses or their sibling's findings. A document
+			// comparison also starts without answers from the checklist.
 			st.Receives = slices.DeleteFunc(slices.Clone(st.Receives), func(s string) bool {
-				return strings.HasSuffix(s, ".problems") || strings.HasPrefix(s, "test.") || s == "structure.risks"
+				return strings.HasSuffix(s, ".problems") || strings.HasPrefix(s, "test.") || s == "structure.risks" ||
+					st.ID == "conformance" && s == "checklist.items"
 			})
 		case "test":
 			st.Receives = slices.Concat(st.Receives, []string{"code_review.problems", "conformance.problems", "recheck.verdicts"})
