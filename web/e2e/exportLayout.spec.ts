@@ -32,6 +32,37 @@ async function inView(page: Page, marker: Locator) {
   expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
 }
 
+for (const file of ['assessment-summary.html', 'assessment-summary-nocode.html']) {
+  for (const width of [390, 1440]) {
+    test(`${file} at ${width}px follows the priority to its evidence and back`, async ({ page }) => {
+      test.skip(!dir, 'CODEYE_TEST_EXPORT_DIR가 없습니다 (scripts/browser_smoke.py가 만든다)');
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(pathToFileURL(join(dir!, file)).href);
+      await expect(page.locator('#analysis h2')).toHaveText('요약 결과');
+      await expect(page.locator('#analysis-stages')).toHaveCount(0);
+      await expect(page.locator('#analysis-results h2')).toContainText('상세 결과');
+      const target = page.locator('#problem_loan-limit');
+      const link = page.locator('#analysis a[href="#problem_loan-limit"]');
+      await link.focus();
+      await link.press('Enter');
+      const inspector = page.locator('.report-export-workbench[data-inspecting] .export-inspector');
+      const heading = inspector.locator('h6');
+      await expect(heading).toBeFocused();
+      await expect(heading).toBeInViewport();
+      await expect(heading).toHaveText(await target.locator('strong').innerText());
+      await expect(inspector).toContainText('C3');
+      await expect(inspector).toContainText('C2');
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+      if (width === 390) {
+        await expect(target).toBeHidden();
+        await inspector.locator('[data-report-inspector-close]').click();
+        await expect(target).toBeFocused();
+        await expect(target).toBeInViewport();
+      }
+    });
+  }
+}
+
 for (const file of FILES) {
   for (const width of [390, 1440]) {
     test(`saved report ${file} at ${width}px keeps the markers in view without sideways scrolling`, async ({ page }) => {

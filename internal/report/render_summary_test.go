@@ -8,22 +8,25 @@ import (
 	"testing"
 )
 
-var (
-	hrefRE = regexp.MustCompile(`href="#([^"]+)"`)
-	idRE   = regexp.MustCompile(` id="([^"]+)"`)
-)
-
-// checkInPageLinks fails when an in-page link of an HTML rendering has no
-// element with that id.
+// Check actual attributes, not CSS selectors such as [href="#overview"]
+// shared with layouts that contain other sections. A link must identify
+// exactly one element.
 func checkInPageLinks(t *testing.T, html []byte) {
 	t.Helper()
-	ids := map[string]bool{}
-	for _, m := range idRE.FindAllSubmatch(html, -1) {
-		ids[string(m[1])] = true
-	}
-	for _, m := range hrefRE.FindAllSubmatch(html, -1) {
-		if !ids[string(m[1])] {
-			t.Fatalf("link to #%s without a target", m[1])
+	page := parsePage(t, string(html))
+	ids := map[string]int{}
+	var targets []string
+	page.walk(func(node *pageNode) {
+		if id := node.attrs["id"]; id != "" {
+			ids[id]++
+		}
+		if id, ok := strings.CutPrefix(node.attrs["href"], "#"); ok && id != "" {
+			targets = append(targets, id)
+		}
+	})
+	for _, id := range targets {
+		if ids[id] != 1 {
+			t.Fatalf("link to #%s has %d targets", id, ids[id])
 		}
 	}
 }

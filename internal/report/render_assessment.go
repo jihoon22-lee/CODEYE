@@ -12,6 +12,10 @@ import (
 // Earlier exports keep their original, full verdict explanation.
 const FollowUpSince = 47
 
+// AssessmentSummarySince keeps detailed logs in the full report and
+// counts unresolved cases regardless of the initial disclosure state.
+const AssessmentSummarySince = 48
+
 // A failed control cannot overrule a usable retry. No comparison can
 // be inferred from a pair whose output values were withheld.
 func followUpKey(d AssessmentCase, withCode bool) string {
@@ -54,6 +58,25 @@ func phaseName(l Locale, stage string) string {
 	return stage
 }
 
+// Quote the same source in the action list and in the decision it opens.
+func (p analysisPage) assessmentPlace(f Finding) secCell {
+	if n := p.v.cases[f.ID].Text; n != nil {
+		for _, e := range f.Evidence {
+			if e.ID != n.EvidenceID {
+				continue
+			}
+			if loc := e.Location; loc != nil {
+				return code(displayLocation(sourceRange(loc.Path, loc.StartLine, loc.EndLine)))
+			}
+			if e.CommandID != "" {
+				return code(e.CommandID)
+			}
+			break
+		}
+	}
+	return p.place(f)
+}
+
 // Both layouts use the same order and links. The number of urgent
 // decisions, open questions and limits determines the summary's length.
 func (p analysisPage) assessment(lead secPart, counts *secTable) secBlock {
@@ -63,9 +86,12 @@ func (p analysisPage) assessment(lead secPart, counts *secTable) secBlock {
 	for _, item := range ProblemItems {
 		q := p.a.Results.Of(item)
 		folded += q.Folded
-		pending += q.Unconfirmed
+		pending += p.pendingCount(*q)
 	}
 	lead.Paras = append(lead.Paras, tf(l, "assessment.total", len(x.Cases), len(x.Cases)-folded, folded, pending))
+	if r := p.v.R; r.hasReadingSummary() && r.Summary.Areas != nil && r.Summary.Areas.Gaps > 0 {
+		lead.Paras = append(lead.Paras, tf(l, "assessment.gap_count", r.Summary.Areas.Gaps))
+	}
 	if x.Editing != "complete" {
 		lead.Paras = append(lead.Paras, l.Label("assessment.no_editor"))
 	}
@@ -90,20 +116,9 @@ func (p analysisPage) assessment(lead secPart, counts *secTable) secBlock {
 		for _, id := range group.ids {
 			f := p.findings[id]
 			title, impact, action := f.Title, said(f.Impact), said(f.Recommendation.Summary)
-			place := p.place(f)
+			place := p.assessmentPlace(f)
 			if n := p.v.cases[id].Text; n != nil {
 				title, impact, action = n.Heading, n.Impact, n.Action
-				for _, e := range f.Evidence {
-					if e.ID != n.EvidenceID {
-						continue
-					}
-					if loc := e.Location; loc != nil {
-						place = code(displayLocation(sourceRange(loc.Path, loc.StartLine, loc.EndLine)))
-					} else if e.CommandID != "" {
-						place = code(e.CommandID)
-					}
-					break
-				}
 			}
 			label := secCell{Anchor: id, Text: title, Note: lab(l, "severity", f.Severity) + " · " + findingState(l, f)}
 			what := textCell(impact)
@@ -124,7 +139,11 @@ func (p analysisPage) assessment(lead secPart, counts *secTable) secBlock {
 	for _, phase := range x.Phases {
 		phases.Rows = append(phases.Rows, []secCell{txt(lab(l, "assessment.phase", string(phase.ID))), txt(lab(l, "analysis.value", phase.Status))})
 	}
-	parts = append(parts, secPart{Heading: l.Label("assessment.scope"), Table: phases}, secPart{Table: counts})
+	heading := l.Label("assessment.scope")
+	if p.v.R.hasReadingSummary() {
+		heading = l.Label("assessment.phase_status")
+	}
+	parts = append(parts, secPart{Heading: heading, Table: phases}, secPart{Table: counts})
 	limits := secPart{Heading: l.Label("assessment.limits")}
 	seen := map[string]bool{}
 	for _, u := range p.a.Results.NotDone.Parts {

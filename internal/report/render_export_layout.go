@@ -89,7 +89,17 @@ func (v secView) KeyFacts() exportKeyFacts {
 			if p := x.Of(item); p != nil {
 				n = p.Count
 			}
-			k.Areas = append(k.Areas, exportSeverityCount{Code: item, Label: lab(l, "analysis.item", item), Count: n})
+			label := lab(l, "analysis.item", item)
+			if r.hasReadingSummary() {
+				if item == "broken" {
+					label = l.Label("assessment.level.broken")
+				} else if group := x.Of(item); group != nil {
+					if checks := pendingVerdicts(v.findings, *group); checks > 0 {
+						label = tf(l, "assessment.pending", label, checks)
+					}
+				}
+			}
+			k.Areas = append(k.Areas, exportSeverityCount{Code: item, Label: label, Count: n})
 		}
 		k.GapsLabel, k.Gaps = l.Label("analysis.item.not_done"), x.NotDone.Count
 		k.EarlierLabel, k.Earlier = l.Label("analysis.earlier"), earlierFacts(l, a)

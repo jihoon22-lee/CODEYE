@@ -61,6 +61,16 @@ type CaseTrial struct {
 	Normal          string `json:"normal,omitempty"`
 }
 
+// The full record also contains plans, control failures and retries.
+// Only cite an observation that the reproduced verdict itself uses.
+// A code-free projection keeps command references but withholds values.
+func (t CaseTrial) supportsReproduction(f Finding, withCode bool) bool {
+	return f.Problem != nil && f.Problem.Verdict == VerdictReproduced &&
+		t.Normal != "" && t.Experiment != "" && t.Normal != t.Experiment &&
+		slices.Contains(f.Problem.Commands, t.Normal) && slices.Contains(f.Problem.Commands, t.Experiment) &&
+		(!withCode || t.Actual != "" && t.ControlActual != "" && t.Expected != t.Actual && t.ControlExpected == t.ControlActual)
+}
+
 type CaseOpinion struct {
 	Stage   string `json:"stage"`
 	Subject string `json:"subject"`

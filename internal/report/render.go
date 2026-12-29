@@ -38,6 +38,7 @@ type view struct {
 	observations map[string]Observation
 	findings     map[string]Finding
 	cases        map[string]AssessmentCase
+	brief        bool // assessment summary, with evidence beside each decision
 }
 
 type countRow struct{ Name, Label, Value string }
@@ -270,7 +271,7 @@ func mdTechnical(p func(...string), r Report, v view, l Locale) {
 
 // FindingReferences keeps the stored keys for readers cross-checking the JSON.
 func (v view) FindingReferences() secPart {
-	if len(v.R.Findings) == 0 {
+	if v.brief || len(v.R.Findings) == 0 {
 		return secPart{}
 	}
 	table := &secTable{Head: []string{v.L.Label("col.finding"), v.L.Label("col.title"), v.L.Label("finding.evidence"), v.L.Label("finding.observations")}}

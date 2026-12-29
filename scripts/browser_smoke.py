@@ -30,8 +30,8 @@ def stubbed_screens(root: Path, env: dict):
 def run(base: Path, root: Path, env: dict):
     binary = base / "codeye"
     stubbed_screens(root, env)
-    # The saved HTML report opened from disk (TC-1087, TC-1088): the Go test writes the four exports
-    # of examples/report.json, the browser checks width, markers and printing. No service is needed.
+    # Open the saved exports from disk to check layout and printing and
+    # follow assessment priorities to their evidence (TC-1087, TC-1088, TC-1966).
     exports = base / "exports"
     exports.mkdir()
     subprocess.run(["go", "test", "./internal/report", "-run", "^TestExportedHTMLExampleFiles$", "-count=1"],

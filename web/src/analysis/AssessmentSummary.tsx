@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { phaseRecords, type PhaseKey } from '../analysisPhases';
 import { label } from '../format';
 import type { Comparison } from '../comparison';
@@ -8,9 +8,10 @@ import { analysisKo as t } from '../locales/analysis-ko';
 import { assessmentKo as k } from '../locales/assessment-ko';
 import { analysisStagesKo } from '../locales/analysis-stages-ko';
 import { ReportIcon } from '../ReportLayout';
+import { GapResults } from '../ReportSections';
 import { StageState, stageTitle, useAnalysis } from './context';
 import { EarlierLine } from './Earlier';
-import { followUp, PROBLEM_ITEMS, supportsReproduction } from './model';
+import { followUp, pendingCount, PROBLEM_ITEMS, supportsReproduction } from './model';
 import { ReasonLines } from './NotDone';
 import { Place, Severity, Verdict } from './Problems';
 import { ResultCards } from './ResultCards';
@@ -90,10 +91,11 @@ function Scope() {
     <section className="assessment-group">
       <h3>{k.coverage}</h3>
       {verified.length > 0 && <details className="assessment-more">
-        <summary>{k.normal} · {k.functions(verified.length)}</summary>
+        <summary>{k.normal} · {k.checks(verified.length)}</summary>
         <ul>{verified.map(c => <li key={c.id}><button className="linklike" type="button" onClick={() => openChecklist(c.id)}>{c.name}</button></li>)}</ul>
       </details>}
       <ResultCards />
+      {analysis.results.implementation.broken > 0 && <p>{k.checkReason}</p>}
     </section>
     <section className="assessment-group">
       <h3>{k.phases}</h3>
@@ -115,7 +117,10 @@ export function AssessmentSummary({ change, compare, baseline }: { change?: Reac
   }));
   const others = x.cases.map(c => c.finding).filter(id => !selected.has(id));
   const proof = x.cases.filter(c => c.trials.some(q => supportsReproduction(findings.get(c.finding)!, q, report.includesCode === true)));
-  const incomplete = analysis.results.not_done.count > 0 || x.investigate.length > 0;
+  const [showGaps, setShowGaps] = useState(false);
+  const pending = PROBLEM_ITEMS.reduce((n, item) => n + pendingCount(analysis.results[item], findings), 0);
+  const gaps = report.areas?.gaps ?? 0;
+  const incomplete = analysis.results.not_done.count > 0 || pending > 0 || gaps > 0;
   const state = x.actions.length ? k.needsAction : incomplete ? k.needsReview : x.cases.length ? k.improve : k.read;
   const title = x.heading ?? (x.actions.length ? findings.get(x.actions[0]!)?.title : incomplete ? k.noDecision : k.noAction);
   return <div className="assessment-summary">
@@ -125,8 +130,13 @@ export function AssessmentSummary({ change, compare, baseline }: { change?: Reac
       {report.includesCode && analysis.overview && <p>{analysis.overview}</p>}
       {x.editing !== 'complete' && <p className="assessment-fallback">{k.fallback}</p>}
       <div className="assessment-tally"><span>{k.total(x.cases.length, rare.size)}</span>
+        {pending > 0 && <span>{k.pending(pending)}</span>}
         {proof.length > 0 && <span>{k.proof(proof.length)}</span>}</div>
     </section>
+    {gaps > 0 && report.sections && <details className="assessment-more assessment-gaps" onToggle={e => setShowGaps(e.currentTarget.open)}>
+      <summary>{k.gaps(gaps)}</summary>
+      {showGaps && <GapResults report={report} sections={report.sections} />}
+    </details>}
     {change}
     <Group title={k.first} rows={x.actions} />
     <Group title={k.uncertain} rows={x.investigate} pending />
