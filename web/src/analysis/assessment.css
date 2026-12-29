@@ -125,6 +125,22 @@
 .assessment-report .assessment-hero p { margin: .5rem 0 0; color: #f0faf8; font-size: 1rem; max-width: 59rem; white-space: pre-wrap; }
 .assessment-report .assessment-hero .assessment-fallback { color: #d2e9e6; font-size: .9rem; }
 .assessment-tally { display: flex; flex-wrap: wrap; gap: .3rem 1.6rem; font-size: .85rem; color: #bbe5df; margin-top: 1.05rem; }
+.assessment-sources {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: .15rem 1.4rem;
+  margin-top: 1.1rem;
+  padding-top: .75rem;
+  border-top: 1px solid #47716c;
+}
+.assessment-sources strong { padding-block: .5rem; color: #a1e5d8; font-size: .88rem; }
+.assessment-sources ul { list-style: none; margin: 0; padding: 0; }
+.assessment-hero .assessment-sources button.assessment-jump {
+  color: #f0faf8; font-size: .92rem; line-height: 1.55; padding-block: .4rem;
+  min-height: 2.5rem; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+  text-decoration: underline; text-decoration-color: #81bfb5; text-underline-offset: .22em;
+}
+.assessment-sources .assessment-jump:focus-visible { outline-color: #a1e5d8; }
 .assessment-report .assessment-group h3 {
   display: flex;
   flex-wrap: wrap;
@@ -204,6 +220,9 @@
   .assessment-summary, .assessment-report .assessment-case { font-size: .94rem; }
   .assessment-report .assessment-hero p { font-size: .94rem; }
   .assessment-report .assessment-hero { padding: 1rem; }
+  .assessment-sources { grid-template-columns: minmax(0, 1fr); }
+  .assessment-sources strong { padding-block: .2rem; }
+  .assessment-hero .assessment-sources button.assessment-jump { min-height: 2.75rem; }
   .assessment-report .assessment-action h4 { font-size: 1.06rem; }
   .assessment-report .assessment-details .report-tabs { flex-wrap: nowrap; overflow: auto; scrollbar-width: thin; padding-block: .22rem; }
   .assessment-report .assessment-details .report-tabs .nav-link { flex: 0 0 auto; }
@@ -212,7 +231,7 @@
   .assessment-report .assessment-trial dl { gap: .85rem; }
 }
 @media print {
-  .web-report.assessment-report .report-rail, .assessment-jump, .assessment-return { display: none; }
+  .web-report.assessment-report .report-rail, .assessment-sources, .assessment-jump, .assessment-return { display: none; }
   .assessment-report .assessment-hero, .assessment-report .assessment-hero :is(span, p, h2) { color: #122c29; background: white; }
   .assessment-action, .assessment-trial { break-inside: avoid; }
 }

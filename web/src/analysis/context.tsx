@@ -21,7 +21,7 @@ export type AnalysisView = {
   promiseByFinding: ReadonlyMap<string, DocPromise>;
   statuses: ReadonlyMap<string, FindingStatus>;
   placeOf: (findingID: string) => ProblemPlace | null;
-  openFinding: (findingID: string) => void;
+  openFinding: (findingID: string, from?: 'lead') => void;
   openItem: (item: ResultItem) => void;
   openStage: (stage: StageID) => void;
   openChecklist: (id: string) => void;

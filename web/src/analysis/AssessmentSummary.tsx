@@ -57,6 +57,21 @@ function Group({ title, rows, pending }: { title: string; rows: string[]; pendin
   </section>;
 }
 
+// A lead can cite a confirmed issue that is folded because it is rare.
+// Link to its evidence without changing the priority list or case count.
+function LeadReferences({ ids }: { ids: string[] }) {
+  const { findings, cases, openFinding } = useAnalysis();
+  if (!ids.length) return null;
+  return <nav className="assessment-sources" aria-label={k.leadSources}>
+    <strong>{k.leadSources}</strong>
+    <ul>{ids.map(id => <li key={id}>
+      <button type="button" className="linklike assessment-jump" data-lead-finding={id} onClick={() => openFinding(id, 'lead')}>
+        {cases.get(id)?.text?.heading ?? findings.get(id)!.title}<span aria-hidden="true"> →</span>
+      </button>
+    </li>)}</ul>
+  </nav>;
+}
+
 function Other({ ids, rare }: { ids: string[]; rare?: boolean }) {
   const { findings, cases, openFinding } = useAnalysis();
   if (ids.length === 0) return null;
@@ -116,6 +131,8 @@ export function AssessmentSummary({ change, compare, baseline }: { change?: Reac
     return group.findings.slice(group.count - group.folded);
   }));
   const others = x.cases.map(c => c.finding).filter(id => !selected.has(id));
+  const cited = new Set(x.sources);
+  const references = x.heading ? others.filter(id => rare.has(id) && cited.has(id)) : [];
   const proof = x.cases.filter(c => c.trials.some(q => supportsReproduction(findings.get(c.finding)!, q, report.includesCode === true)));
   const [showGaps, setShowGaps] = useState(false);
   const pending = PROBLEM_ITEMS.reduce((n, item) => n + pendingCount(analysis.results[item], findings), 0);
@@ -132,6 +149,7 @@ export function AssessmentSummary({ change, compare, baseline }: { change?: Reac
       <div className="assessment-tally"><span>{k.total(x.cases.length, rare.size)}</span>
         {pending > 0 && <span>{k.pending(pending)}</span>}
         {proof.length > 0 && <span>{k.proof(proof.length)}</span>}</div>
+      <LeadReferences ids={references} />
     </section>
     {gaps > 0 && report.sections && <details className="assessment-more assessment-gaps" onToggle={e => setShowGaps(e.currentTarget.open)}>
       <summary>{k.gaps(gaps)}</summary>
