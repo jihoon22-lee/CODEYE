@@ -118,46 +118,59 @@ func overlappingQuotes(a, b string) bool {
 	return strings.Contains(a, b) || strings.Contains(b, a)
 }
 
-func (d *documentReader) supportsUse(v guide.Entry, s *usageSource) bool {
-	locations := v.Strs("locations")
-	if s == nil || !slices.Contains(locations, s.Location) || !slices.Contains(locations, s.RuleLocation) ||
-		!slices.Contains([]string{"caller", "example", "contract", "entry"}, s.Basis) ||
-		!slices.Contains([]string{"ordinary", "exception", "prior_read"}, s.Condition) ||
-		(s.Condition != "ordinary" && s.Basis == "entry") {
-		return false
+// Name the failing field without echoing unverified model input. A retry
+// should correct a citation, not keep changing an already valid one.
+func (d *documentReader) useGap(v guide.Entry, s *usageSource) string {
+	if s == nil {
+		return "entry와 같은 깊이에 use를 적는다."
 	}
-	if normalized(v.Str("broken_promise")) == "" && normalized(v.Str("user_harm")) == "" {
-		return false
+	locations := v.Strs("locations")
+	switch {
+	case !slices.Contains(locations, s.Location):
+		return "입력이 가능한 위치 use.location을 entry.locations에도 적는다."
+	case !slices.Contains(locations, s.RuleLocation):
+		return "보장한 동작의 위치 use.rule_location을 entry.locations에도 적는다."
+	case !slices.Contains([]string{"caller", "example", "contract", "entry"}, s.Basis):
+		return "use.basis는 caller, example, contract, entry 중 하나다."
+	case !slices.Contains([]string{"ordinary", "exception", "prior_read"}, s.Condition):
+		return "use.condition은 ordinary, exception, prior_read 중 하나다."
+	case s.Condition != "ordinary" && s.Basis == "entry":
+		return "예외 입력이나 이전 값 재사용은 진입점만으로 확인할 수 없다. use.basis에 실제 사용 근거가 필요하다."
+	case normalized(v.Str("broken_promise")) == "" && normalized(v.Str("user_harm")) == "":
+		return "entry.broken_promise와 entry.user_harm 중 적어도 하나에 확인한 내용을 적는다."
 	}
 	// A caller and its contract may be in a single file, even on the
 	// same line. Repeating a quote, including just a subset, adds no proof.
 	path, rule := comparableQuote(s.Quote), comparableQuote(s.RuleQuote)
-	if overlappingQuotes(path, rule) {
-		return false
+	if path == "" || rule == "" || overlappingQuotes(path, rule) {
+		return "use.quote와 use.rule_quote에는 입력 근거와 기대 동작을 보여 주는 서로 다른 원문이 필요하다. 빈 인용이나 부분 반복은 근거가 되지 않는다."
 	}
 	if s.Condition == "prior_read" {
 		// Seeing a reader and a writer is insufficient. Require the earlier
 		// read, the intervening change and the use of the retained value.
-		// The reviewer checks how the three operations are connected.
 		read, change := comparableQuote(s.ReadQuote), comparableQuote(s.ChangeQuote)
-		if !slices.Contains(locations, s.ReadLocation) || !slices.Contains(locations, s.ChangeLocation) ||
-			overlappingQuotes(path, read) || overlappingQuotes(path, change) || overlappingQuotes(read, change) {
-			return false
+		if !slices.Contains(locations, s.ReadLocation) || !slices.Contains(locations, s.ChangeLocation) {
+			return "use.read_location과 use.change_location을 entry.locations에도 적는다."
+		}
+		if overlappingQuotes(path, read) || overlappingQuotes(path, change) || overlappingQuotes(read, change) {
+			return "처음 읽은 곳(read_quote), 중간 변경(change_quote), 이전 값을 쓰는 곳(quote)은 서로 다른 세 원문으로 확인한다."
 		}
 		if _, ok := d.verifiedQuote(s.ReadLocation, s.ReadQuote); !ok {
-			return false
+			return "read_file로 use.read_location에서 읽은 원문과 use.read_quote를 대조한다."
 		}
 		if _, ok := d.verifiedQuote(s.ChangeLocation, s.ChangeQuote); !ok {
-			return false
+			return "read_file로 use.change_location에서 읽은 원문과 use.change_quote를 대조한다."
 		}
 	} else if s.ReadLocation != "" || s.ReadQuote != "" || s.ChangeLocation != "" || s.ChangeQuote != "" {
-		return false
+		return "use.read_location, read_quote, change_location, change_quote는 prior_read에서만 쓴다."
 	}
 	if _, ok := d.verifiedQuote(s.Location, s.Quote); !ok {
-		return false
+		return "read_file로 use.location에서 읽은 원문과 use.quote를 대조한다."
 	}
-	_, ok := d.verifiedQuote(s.RuleLocation, s.RuleQuote)
-	return ok
+	if _, ok := d.verifiedQuote(s.RuleLocation, s.RuleQuote); !ok {
+		return "read_file로 use.rule_location에서 읽은 원문과 use.rule_quote를 대조한다."
+	}
+	return ""
 }
 
 // A reference to a dependency proves it is used. It does not promise
@@ -249,6 +262,7 @@ func (a *attempt) checkUse(ctx context.Context, st *guide.Stage, runner executor
 		return
 	}
 	answers := map[string]guide.Entry{}
+	partial := false
 	if out.status == domain.TaskSucceeded && ctx.Err() == nil && a.halted == "" && time.Until(a.deadline) > a.limits.closing()+shortestMessage {
 		jobs := judgingReaders(st, a.before, []guide.Share{{st.Each[0]: cases}}, planReview(a.before).judges, min(6, a.limits.Batch))
 		for i := range jobs {
@@ -256,14 +270,21 @@ func (a *attempt) checkUse(ctx context.Context, st *guide.Stage, runner executor
 		}
 		for _, reply := range a.readers(ctx, st, facts{}, runner, jobs) {
 			a.appendReading(out, reply)
-			// Preserve completed batches if a later assignment is interrupted.
-			for _, c := range reply.talks {
-				if c.Discarded || c.Finish == nil || c.Finish.Status != guide.StatusDone || c.Ended != "" {
+			finished := reply.finishedShares("usage")
+			for _, v := range reply.lists[listVerdicts] {
+				id := v.Str("problem_id")
+				if !useDecision(v) {
 					continue
 				}
-				for _, v := range reply.lists[listVerdicts] {
-					if id := v.Str("problem_id"); slices.Contains(c.Share, id) && useDecision(v) {
+				switch finished[id] {
+				case guide.StatusDone:
+					answers[id] = v
+				case guide.StatusPartial:
+					// An incomplete check can explain a missing prerequisite,
+					// never establish that a user can reach the defect.
+					if v.Str("verdict") == guide.VerdictUnconfirmed {
 						answers[id] = v
+						partial = true
 					}
 				}
 			}
@@ -286,5 +307,7 @@ func (a *attempt) checkUse(ctx context.Context, st *guide.Stage, runner executor
 	}
 	if missed > 0 {
 		out.incompleteTrial(fmt.Sprintf("지원하는 사용 경로를 대조하지 못한 지적 %d건", missed))
+	} else if partial {
+		out.incompleteTrial("실제 사용 경로를 일부만 대조했다")
 	}
 }

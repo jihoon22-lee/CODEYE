@@ -42,9 +42,13 @@ func TestUsePathRequiresIndependentEvidenceAndAcceptedReceipt(t *testing.T) {
 						t.Error("unsupported prompt context or tool")
 					}
 					for _, verdict := range []string{"confirmed_by_code", "wrong", "fixed", "reproduced"} {
-						if _, failed := c.try("record", object{"list": "verdicts", "entry": object{"problem_id": "case-0", "verdict": verdict, "reason": "읽기 전", "occurs": "usual", "locations": []string{"app/main.py:4"}}}); !failed {
-							t.Errorf("accepted verdict before reading: %s", verdict)
+						if feedback, failed := c.try("record", object{"list": "verdicts", "entry": object{"problem_id": "case-0", "verdict": verdict, "reason": "읽기 전", "occurs": "usual", "locations": []string{"app/main.py:4"}}}); !failed || !strings.Contains(feedback, "case-0") || !strings.Contains(feedback, "verdict=unconfirmed") {
+							t.Errorf("missing correction before reading %s: %s", verdict, feedback)
 						}
+					}
+					wrong := object{"problem_id": "foreign-id", "verdict": "unconfirmed", "reason": "다른 항목", "occurs": "rare"}
+					if text, refused := c.try("record", object{"list": listVerdicts, "entry": wrong}); !refused || strings.Contains(text, "foreign-id") || !strings.Contains(text, "case-0, case-1, case-2") {
+						t.Errorf("missing or unexpected assignment IDs: %q", text)
 					}
 				}
 				c.use("read_file", object{"path": "app/main.py", "start_line": 1, "end_line": 5})
@@ -68,8 +72,12 @@ func TestUsePathRequiresIndependentEvidenceAndAcceptedReceipt(t *testing.T) {
 							} {
 								bad := supportedUse(entry)
 								maps.Copy(bad["use"].(object), invalid)
-								if _, blocked := c.try("record", bad); !blocked {
-									t.Errorf("accepted unsupported use: %v", invalid)
+								feedback, blocked := c.try("record", bad)
+								if !blocked || !strings.Contains(feedback, id) || !strings.Contains(feedback, "unconfirmed") {
+									t.Errorf("unsupported use needs a response for the assigned ID: %v %s", invalid, feedback)
+								}
+								if invalid["quote"] == "invented" && (!strings.Contains(feedback, "use.quote") || strings.Contains(feedback, "invented") || strings.Contains(feedback, "prior_read")) {
+									t.Errorf("use the failing field without repeating the submitted text: %s", feedback)
 								}
 							}
 							c.use("record", supportedUse(entry))
@@ -108,14 +116,64 @@ func TestUsePathRequiresIndependentEvidenceAndAcceptedReceipt(t *testing.T) {
 				if (v.Str("verdict") == guide.VerdictByCode) != confirmed || !strings.Contains(v.Str("reason"), "처음의 비공개 판단") {
 					t.Errorf("unproved or missing finding: %v", v)
 				}
-				if variant == "complete" && !slices.Contains(v.Strs("locations"), "app/main.py:1-4") {
-					t.Error("caller reference missing")
+				accepted := variant == "complete" || variant == "partial" && v.Str("problem_id") == "case-1"
+				if slices.Contains(v.Strs("locations"), "app/main.py:1-4") != accepted {
+					t.Errorf("incorrect attribution of caller: %v", v)
+				}
+				if v.Str("problem_id") == "case-1" && strings.Contains(v.Str("reason"), "호출자가 먼저 거부한다") != accepted {
+					t.Errorf("independent uncertainty lost or recovered without a receipt: %v", v)
 				}
 				if !confirmed && (v.Str("verdict") != guide.VerdictUnconfirmed || v.Str("user_harm") != "") {
 					t.Error("unsupported claim remained confirmed or was excluded")
 				}
 			}
 		})
+	}
+}
+
+// TC-1975. A missing record must not erase the other submissions,
+// and a platform fallback must not be counted as their submission.
+func TestUsageKeepsSubmittedUncertaintyWhenASiblingIsMissing(t *testing.T) {
+	for _, missing := range []bool{false, true} {
+		r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+			isUse := strings.Contains(c.texts[0], "담당 질문 · 실제 사용 경로 대조")
+			c.use("read_file", object{"path": "app/main.py", "start_line": 1, "end_line": 5})
+			for _, id := range c.share() {
+				if !isUse {
+					c.record(listVerdicts, object{"problem_id": id, "verdict": "confirmed_by_code", "reason": "수량 검사 순서", "locations": []string{"app/main.py:4"}, "broken_promise": "변경 전 확인", "user_harm": "수량 증가", "occurs": "usual"})
+					continue
+				}
+				if missing && id == "case-1" {
+					continue
+				}
+				c.record(listVerdicts, object{"problem_id": id, "verdict": "unconfirmed", "reason": "입력 제한을 확인해야 한다 " + id, "occurs": "rare", "locations": []string{"app/main.py:1"}})
+			}
+			if isUse {
+				return c.finish("partial", "호출 범위를 모두 확인하지 못했다", "")
+			}
+			return c.finish("done", "", "")
+		})
+		orderProject(r)
+		r.peer()
+		a := initialCases(r)
+		usageEntry(a)
+		r.run(preliminary())
+		r.run(stageTask("recheck"))
+		got := a.initial.first
+		if got.Status != guide.StatusPartial || len(got.lists[listVerdicts]) != 3 ||
+			strings.Contains(got.Reason, "대조하지 못한 지적 1건") != missing {
+			t.Errorf("wrong coverage: %s %s", got.Status, got.Reason)
+		}
+		for _, raw := range r.parts["recheck"].Lists[listVerdicts] {
+			v := guide.Entry(raw)
+			id := v.Str("problem_id")
+			keep := !missing || id != "case-1"
+			if v.Str("verdict") != guide.VerdictUnconfirmed || v.Str("user_harm") != "" ||
+				!strings.Contains(v.Str("reason"), "수량 검사 순서") || strings.Contains(v.Str("reason"), "입력 제한을 확인해야 한다 "+id) != keep ||
+				slices.Contains(v.Strs("locations"), "app/main.py:1") != keep || strings.Contains(v.Str("reason"), "대조를 마치지 못했다") == keep {
+				t.Errorf("wrong usage decision for %s: %v", id, v)
+			}
+		}
 	}
 }
 
