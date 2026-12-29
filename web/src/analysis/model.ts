@@ -1,3 +1,6 @@
+import { phaseKeys, recordedPhase, type PhaseKey } from '../analysisPhases';
+import type { Finding } from '../analysisReport';
+
 // The analysis of a staged run as the report stores it (report.analysis, docs/REPORT.md#분석-결과):
 // the thirteen stages, the six result items, the checklist, the promises, the recipes and the
 // commands. Every number here is the report's. A state this screen does not know reaches it raw.
@@ -64,7 +67,17 @@ export type AnalysisCommand = {
 // The analysis this one went on from, and how many of the problems the items list are new and what
 // became of the others.
 export type EarlierAnalysis = { run: string; finished: string; new: number; kept: number; confirmed: number; fixed: number; notChecked: number };
+export type CaseText = { evidence: string; topic: string; heading: string; impact: string; cause: string; action: string; verify: string };
+export type CaseTrial = { condition: string; expected: string; actual?: string; experiment?: string;
+  control: string; controlExpected: string; controlActual?: string; normal?: string };
+export type AssessmentCase = { finding: string; text?: CaseText; trials: CaseTrial[]; dissent: { stage: StageID; subject: string; result: string; note: string }[] };
+export type Assessment = {
+  revision: { workflow: string; report: string; guide: string };
+  editing: string; heading?: string; sources: string[]; actions: string[]; investigate: string[];
+  phases: { id: PhaseKey; status: string }[]; cases: AssessmentCase[];
+};
 export type StagedAnalysis = {
+  assessment?: Assessment;
   overview?: string;
   earlier?: EarlierAnalysis;
   stages: AnalysisStage[];
@@ -160,18 +173,99 @@ function problemResult(v: unknown, known: (id: string) => string): ProblemResult
   return out;
 }
 
-// parseStagedAnalysis reads report.analysis. findingIDs are the report's findings: a problem the
+// Read the optional assessment only after resolving the underlying
+// findings, commands and checklist. The template owns every status.
+function parseAssessment(v: unknown, a: StagedAnalysis, rawStages: unknown[], findings: Finding[], includesCode: boolean, paired: boolean): Assessment {
+  const x = object(v), rev = object(x.revision);
+  const revision = { workflow: str(rev.workflow_version), report: str(rev.report_version), guide: str(rev.guide_sha256) };
+  if (revision.report !== 'assessment/1' || revision.workflow !== 'peer-review/1' || !/^[a-f0-9]{64}$/.test(revision.guide)
+    || rawStages.some(s => object(s).recorded && object(s).guide_sha256 !== revision.guide)) invalid();
+  const stages = new Map<string, string>(a.stages.map(s => [s.id, s.status]));
+  const phases = array(x.phases, p => { const phase = object(p); return { id: str(phase.id) as PhaseKey, status: str(phase.status) }; });
+  if (phases.length !== phaseKeys.length || phases.some((p, i) =>
+    p.id !== phaseKeys[i] || p.status !== recordedPhase(key => stages.get(key), p.id))) invalid();
+  const byID = new Map(findings.map(f => [f.id, f]));
+  const commands = new Map(a.commands.map(c => [c.id, c]));
+  const subjects = new Set([...a.checklist.map(c => 'code_review.' + c.id), ...a.promises.map(p => 'conformance.' + p.id)]);
+  const listed = PROBLEM_ITEMS.flatMap(item => a.results[item].findings);
+  const visible = new Set(listed);
+  const confirmed = (id: string) => ['confirmed_by_code', 'reproduced'].includes(byID.get(id)?.problem?.verdict ?? '');
+  const ids = (v: unknown) => {
+    const rows = array(v, str);
+    return new Set(rows).size === rows.length && rows.every(id => visible.has(id)) ? rows : invalid();
+  };
+  const actions = ids(x.actions), investigate = ids(x.investigate), sources = ids(x.sources);
+  const selected = [...actions, ...investigate], first = new Set(selected);
+  const priority = a.priorities.map(p => p.finding).filter(id => byID.get(id)?.problem?.item !== 'improvement');
+  const required = new Set(priority);
+  for (const id of listed) {
+    const f = byID.get(id) ?? invalid();
+    if (!f.problem) invalid();
+    if (f.problem?.item !== 'improvement' && ['critical', 'high'].includes(f.severity)) required.add(id);
+  }
+  if (visible.size !== listed.length || first.size !== selected.length || first.size !== required.size || selected.some(id => !required.has(id))
+    || !actions.every(confirmed) || investigate.some(confirmed) || !sources.every(confirmed)
+    || priority.filter(confirmed).some((id, i) => actions[i] !== id)
+    || priority.filter(id => !confirmed(id)).some((id, i) => investigate[i] !== id)) invalid();
+  const editing = str(x.editing), heading = text(x.heading);
+  if (!['complete', 'partial', 'fallback'].includes(editing) || editing === 'fallback' && (heading || sources.length)
+    || !includesCode && heading || includesCode && (Boolean(heading) !== Boolean(a.overview) || editing === 'complete' && !heading
+      || heading && actions.length && !sources.length || !heading && sources.length)) invalid();
+
+  const cases = array(x.cases, (v): AssessmentCase => {
+    const d = object(v), finding = str(d.finding_id);
+    if (!visible.delete(finding)) invalid();
+    const f = byID.get(finding) ?? invalid();
+    let paragraph: CaseText | undefined;
+    if (d.text !== undefined) {
+      const n = object(d.text);
+      if (!includesCode || editing === 'fallback' || !confirmed(finding) || !f.evidence.some(e => e.id === n.evidence_id)) invalid();
+      paragraph = { evidence: str(n.evidence_id), topic: str(n.topic), heading: str(n.heading), impact: str(n.impact),
+        cause: str(n.cause), action: str(n.action), verify: str(n.verify) };
+      if (Object.keys(n).length !== 7 || !Object.values(paragraph).every(s => s.trim())) invalid();
+    } else if (includesCode && editing === 'complete' && confirmed(finding)) invalid();
+    const trials = list(d.trials, (v): CaseTrial => {
+      const q = object(v);
+      const experiment = text(q.experiment), normal = text(q.normal), actual = text(q.actual), controlActual = text(q.control_actual);
+      if (experiment || normal || actual || controlActual) {
+        const test = commands.get(experiment ?? ''), control = commands.get(normal ?? '');
+        if (!actual || !controlActual || !test || !control || experiment === normal || test.stage !== control.stage
+          || !['test', 'app', 'load'].includes(test.stage) || ![test, control].every(c => c.exit === 0 && c.state === 'exited' && c.output?.artifact)) invalid();
+      }
+      return present({ condition: str(q.condition), expected: str(q.expected), actual, experiment, control: str(q.control),
+        controlExpected: str(q.control_expected), controlActual, normal });
+    });
+    const proof = new Set(f.problem?.commands);
+    if (paired && f.problem?.verdict === 'reproduced' && !f.problem.earlier && !trials.some(t =>
+      t.normal && t.experiment && proof.has(t.experiment) && proof.has(t.normal)
+      && (!includesCode || t.actual !== t.expected && t.controlActual === t.controlExpected))) invalid();
+    const opinions = new Map<string, Set<string>>();
+    const dissent = list(d.dissent, v => {
+      const o = object(v), stage = stageID(o.stage), subject = str(o.subject), result = str(o.result);
+      const key = stage + '.' + subject;
+      if (!includesCode || !subjects.has(key) || !(stage === 'code_review' ? ['problem', 'clear', 'not_tried'] : [...PROMISE_RESULTS] as string[]).includes(result)) invalid();
+      opinions.set(key, (opinions.get(key) ?? new Set<string>()).add(result));
+      return { stage, subject, result, note: str(o.note) };
+    });
+    if ([...opinions.values()].some(g => g.size < 2)) invalid();
+    return present({ finding, text: paragraph, trials, dissent });
+  });
+  if (visible.size || selected.some((id, i) => cases[i]?.finding !== id)) invalid();
+  return present({ revision, phases, heading, editing, actions, investigate, sources, cases });
+}
+
+// parseStagedAnalysis reads report.analysis. findings are the report's findings: a problem the
 // analysis names must be one of them.
-export function parseStagedAnalysis(value: unknown, findingIDs: Iterable<string>): StagedAnalysis {
+export function parseStagedAnalysis(value: unknown, findings: Finding[], includesCode: boolean, version: number, paired: boolean): StagedAnalysis {
   const a = object(value);
-  const ids = new Set(findingIDs);
+  const ids = new Set(findings.map(f => f.id));
   const known = (id: string) => ids.has(id) ? id : invalid();
   const finding = (v: unknown) => known(str(v));
   if (!Array.isArray(a.stages) || a.stages.length !== STAGE_IDS.length) invalid();
   const r = object(a.results);
   const implementation = object(r.implementation);
   const notDone = object(r.not_done);
-  return present({
+  const parsed: StagedAnalysis = present({
     overview: text(a.overview),
     earlier: a.earlier === undefined ? undefined : (() => {
       const e = object(a.earlier);
@@ -226,6 +320,11 @@ export function parseStagedAnalysis(value: unknown, findingIDs: Iterable<string>
         ready: c.ready === undefined ? undefined : bool(c.ready), output: savedFile(c.output), screen: savedFile(c.screen) });
     }),
   });
+  if (a.assessment !== undefined) {
+    if (version < 46) invalid();
+    parsed.assessment = parseAssessment(a.assessment, parsed, a.stages as unknown[], findings, includesCode, paired);
+  } else if (paired && version >= 46) invalid();
+  return parsed;
 }
 
 export function parseProblem(v: unknown): Problem {
@@ -274,6 +373,7 @@ export function problemIndex(analysis: StagedAnalysis) {
   return {
     placeOf: (id: string) => places.get(id) ?? null,
     promiseByFinding,
+    cases: firstBy(analysis.assessment?.cases ?? [], c => c.finding),
     promises: firstBy(analysis.promises, x => x.id),
     checklist: firstBy(analysis.checklist, x => x.id),
   };

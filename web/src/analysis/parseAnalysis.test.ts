@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import assessed from '../../../examples/report-assessment.json';
 import example from '../../../examples/report-stages.json';
 import continuedExample from '../../../examples/report-stages-continued.json';
 import pullExample from '../../../examples/report-stages-pull-request.json';
@@ -10,6 +11,37 @@ import { reportOfTools, reportWithoutProblems, stagedReport } from './testReport
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const parse = (d: any) => parseAnalysisReport(d, d.run_id);
+
+describe('assessment report', () => {
+  it('preserves the same issue, controlled trial and opposing views', () => {
+    const a = parse(stagedReport(assessed)).analysis!;
+    const x = a.assessment!;
+    expect(x.phases.map(p => p.status)).toEqual(['done', 'done', 'done', 'done', 'partial', 'done']);
+    expect(x.actions).toEqual(a.priorities.map(p => p.finding));
+    const row = problemIndex(a).cases.get(x.actions[0]!)!;
+    expect(row.dissent.map(n => n.result)).toEqual(['clear', 'problem']);
+    expect(row.trials[0]).toMatchObject({ controlActual: '승인되어 5권이 됨', actual: '승인되어 6권으로 늘어남' });
+    expect(parse(stagedReport(example)).analysis?.assessment).toBeUndefined();
+  });
+
+  it('rejects a different decision, missing high impact, conflicting evidence and unobserved reproduction', () => {
+    const edits: ((x: any) => void)[] = [
+      x => { x.actions.reverse(); }, x => { x.investigate = []; }, x => { x.cases.pop(); },
+      x => { x.revision.report_version = 'other'; }, x => { x.phases[0].status = 'not_done'; },
+      x => { x.cases[0].text.severity = 'low'; }, x => { x.cases[0].text.evidence_id = x.cases[1].text.evidence_id; },
+      x => { x.cases[0].dissent.pop(); }, x => { x.cases[0].trials[0].normal = 'C3'; },
+      x => { delete x.cases[0].trials[0].control_actual; }, x => { x.cases[0].trials = []; },
+    ];
+    for (const edit of edits) {
+      const d = stagedReport(assessed);
+      edit(d.analysis.assessment);
+      expect(() => parse(d), String(edit)).toThrow();
+    }
+    const d = stagedReport(assessed);
+    delete d.analysis.assessment;
+    expect(() => parse(d)).toThrow();
+  });
+});
 
 describe('report.analysis of a staged run', () => {
   it('indexes problems and their first references just like a direct lookup', () => {

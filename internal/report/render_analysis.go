@@ -56,6 +56,11 @@ func (v secView) analysisSections() []secBlock {
 		p.stages[s.ID], p.statuses[s.ID] = s.Title, s.Status
 	}
 	out := []secBlock{p.opening(), p.results(), p.checklist(), p.stageTable()}
+	if p.a.Assessment != nil {
+		out[0].Title = p.l.Label("assessment.summary")
+		out[1].Title = p.l.Label("assessment.details")
+		out[3].Title = p.l.Label("assessment.records")
+	}
 	if len(p.a.Recipes) > 0 {
 		out = append(out, p.recipes())
 	}
@@ -114,6 +119,9 @@ func (p analysisPage) opening() secBlock {
 	problems(ItemImprovement)
 	add("not_done", tf(l, "analysis.count", r.NotDone.Count), nil)
 	parts := []secPart{lead, {Table: t}}
+	if p.a.Assessment != nil {
+		return p.assessment(lead, t)
+	}
 	if len(p.a.Priorities) > 0 {
 		first := &secTable{NoteBelow: true, Head: []string{l.Label("col.finding"), l.Label("analysis.field.reason")}}
 		if p.a.Earlier != nil {
@@ -395,7 +403,11 @@ func (p analysisPage) stageTable() secBlock {
 		if said(s.Unblock) != "" {
 			why.Note = l.Label("analysis.field.unblock") + ": " + s.Unblock
 		}
-		t.Rows = append(t.Rows, []secCell{txt(strconv.Itoa(s.Order) + ". " + s.Title), txt(lab(l, "analysis.value", s.Status)), textCell(strings.Join(did, " · ")), why})
+		name := strconv.Itoa(s.Order) + ". " + s.Title
+		if p.a.Assessment != nil {
+			name = phaseName(l, s.ID) + " · " + s.Title
+		}
+		t.Rows = append(t.Rows, []secCell{txt(name), txt(lab(l, "analysis.value", s.Status)), textCell(strings.Join(did, " · ")), why})
 		for _, name := range slices.Sorted(maps.Keys(s.Records)) {
 			if len(s.Records[name]) == 0 || p.v.Summary && !slices.Contains(checkedLists, name) {
 				continue
@@ -718,10 +730,10 @@ func (v secView) problemReadingOrder(parts []secPart) []secPart {
 }
 
 // problemNotesOf are the notes of the findings that stand for a problem.
-func problemNotesOf(l Locale, r Report, findings []Finding) map[string][]secItem {
+func (v secView) problemNotesOf(findings []Finding) map[string][]secItem {
 	var out map[string][]secItem
 	for _, f := range findings {
-		if notes := problemNotes(l, r, f); len(notes) > 0 {
+		if notes := v.readingNotes(f); len(notes) > 0 {
 			if out == nil {
 				out = map[string][]secItem{}
 			}

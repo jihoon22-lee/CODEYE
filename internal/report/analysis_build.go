@@ -606,7 +606,7 @@ func composeStages(r *Report, states map[string]*taskState, index map[string]str
 
 // analysis composes the analysis part from the records and the findings as
 // the report shows them (dispositions applied).
-func (s *stagesRead) analysis() *Analysis {
+func (s *stagesRead) analysis(revision *domain.AnalysisRevision) *Analysis {
 	a := &Analysis{Stages: []AnalysisStage{}, Priorities: []AnalysisPriority{}, Checklist: []AnalysisChecked{}, Promises: []AnalysisPromise{}, Recipes: []AnalysisRecipe{}, Commands: []AnalysisCommand{}}
 	for i, id := range domain.TaskStages {
 		a.Stages = append(a.Stages, s.stage(i, string(id)))
@@ -628,7 +628,13 @@ func (s *stagesRead) analysis() *Analysis {
 		a.Results.Of(item).Text = texts[item]
 	}
 	a.Results.Implementation.Text, a.Results.NotDone.Text = texts["implementation"], texts["not_done"]
+	if revision != nil {
+		a.Assessment = &Assessment{Revision: *revision}
+	}
 	a.Priorities = s.priorities(a)
+	if a.Assessment != nil {
+		s.composeAssessment(a)
+	}
 	return a
 }
 

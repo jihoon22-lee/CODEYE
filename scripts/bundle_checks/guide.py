@@ -15,11 +15,11 @@ def check_analysis_guide() -> None:
     """The stage texts, stages.json, the form and the filled example agree with each other
     (check_result.py --self-test), and a standard validator reads the form the same way."""
     roles = ROOT / "prompts/guide/roles"
-    shared = ("common", "requirements", "discovery", "contract", "detail", "overlap", "experiment")
+    shared = ("common", "requirements", "discovery", "contract", "detail", "overlap", "experiment", "writing", "paragraph")
     for name in (*shared, "environment", "clauses", "journey", "build", "checks",
                  "architecture", "flow", "recovery", "contract_scan", "behavior_scan", "state_scan",
                  "boundary_scan", "trace", "counterexample", "verdict", "referee", "functional",
-                 "journey_qa", "resilience"):
+                 "journey_qa", "resilience", "writer", "editor"):
         text = (roles / (name + ".md")).read_text(encoding="utf-8")
         ensure(bool(text.strip()), f"Empty role guide {name}")
         if name not in shared:

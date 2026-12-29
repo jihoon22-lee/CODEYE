@@ -177,10 +177,11 @@ const continuedExample = () => {
   return JSON.parse(JSON.stringify(d).replaceAll(d.analysis.earlier.run_id, 'run-staged'));
 };
 const STAGED_REPORTS: Record<string, () => Record<string, unknown>> = {
+  'run-assessment': () => stagedReport(example('report-assessment.json'), 'run-assessment'),
   'run-staged': () => stagedReport(stagedExample(), 'run-staged'), 'run-continued': () => stagedReport(continuedExample(), 'run-continued'), 'run-clean': () => reportWithoutProblems(stagedExample(), 'run-clean'),
   'run-tools': () => reportOfTools(stagedExample(), { runID: 'run-tools' }), 'run-after-old': () => stagedReport(stagedExample(), 'run-after-old'),
 };
-const BASELINES: Record<string, string | null> = { 'run-staged': 'run-tools', 'run-continued': 'run-staged', 'run-clean': null, 'run-tools': 'run-staged', 'run-after-old': 'run-done' };
+const BASELINES: Record<string, string | null> = { 'run-assessment': null, 'run-staged': 'run-tools', 'run-continued': 'run-staged', 'run-clean': null, 'run-tools': 'run-staged', 'run-after-old': 'run-done' };
 
 export type Who = 'admin' | 'member' | 'anonymous' | 'unavailable' | 'forced';
 const ORIGIN = 'http://codeye.test';

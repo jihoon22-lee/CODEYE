@@ -652,7 +652,7 @@ func (v secView) findingCard(f Finding) secCard {
 			add(&c.Context, "finding.recheck_questions", q, nil)
 		}
 	}
-	c.Context = append(c.Context, problemNotes(l, v.R, f)...)
+	c.Context = append(c.Context, v.readingNotes(f)...)
 	if x := f.LeadRefinement; x != nil {
 		add(&c.Context, "finding.lead_refinement", openingText(x.OriginalTitle, l.Label("finding.lead_refinement")), nil)
 	}

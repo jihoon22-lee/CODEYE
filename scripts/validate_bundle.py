@@ -285,6 +285,25 @@ def main() -> None:
     stages = json_file(ROOT / "examples/report-stages.json")
     validators["report.schema.json"].validate(stages)
     check_analysis_report(stages)
+    assessment = json_file(ROOT / "examples/report-assessment.json")
+    validators["report.schema.json"].validate(assessment)
+    check_analysis_report(assessment)
+    for name, edit in (
+            ("altered order", lambda x: x["actions"].reverse()),
+            ("lost question", lambda x: x["investigate"].clear()),
+            ("wrong phase", lambda x: x["phases"][0].update(status="partial")),
+            ("missing detail", lambda x: x["cases"].pop()),
+            ("dangling citation", lambda x: x["cases"][0]["text"].update(evidence_id="absent")),
+            ("one-sided disagreement", lambda x: x["cases"][0]["dissent"].pop()),
+            ("no normal observation", lambda x: x["cases"][0]["trials"][0].pop("control_actual")),
+            ("lost reproduction", lambda x: x["cases"][0].pop("trials"))):
+        bad = copy.deepcopy(assessment)
+        edit(bad["analysis"]["assessment"])
+        expect_invalid("assessment with " + name, check_analysis_report, bad)
+    for name, key in (("severity", "severity"), ("verdict", "verdict"), ("rank", "priority")):
+        bad = copy.deepcopy(assessment)
+        bad["analysis"]["assessment"]["cases"][0]["text"][key] = "low"
+        expect_invalid("editor overrides " + name, validators["report.schema.json"].validate, bad)
     # What the platform's own tasks leave in a real report: the run of the project's tests with its
     # cases, and a module its settings file leaves out.
     ran = [e for e in stages["executions"] if e["name"] == "test.run"]

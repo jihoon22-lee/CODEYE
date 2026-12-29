@@ -731,6 +731,8 @@ cron 문법과 시간대, 일광 절약 시간 처리, 겹침 정책(`coalesce_l
 
 ## 보고서 경로
 
+교차 검토 실행의 `GET /api/v1/runs/{run_id}/report`는 생성기 46부터 `analysis.assessment`를 제공한다. `revision`의 절차·보고서 버전과 지침 해시는 접수 시점에 고정한 값이다. `phases`는 [진행 조회의 단계](#실행-조회와-진행)와 같은 순서로 완료 상태를 담는다. `actions`와 `investigate`는 각각 먼저 조치할 문제와 먼저 확인할 문제의 ID다. `cases[].finding_id`와 같은 `findings[].id`에서 판정과 심각도를 읽는다. 상세 형식은 [요약 결과와 상세 결과](REPORT.md#요약-결과와-상세-결과)와 [응답 예시](../examples/report-assessment.json)에 있다. 이전 절차로 접수한 실행은 이 객체가 없다. `include_code=false`이면 편집 문장과 상반된 의견 원문을 빼고 시험값을 생략 표시로 바꾼다.
+
 프로젝트 구성원은 실행의 보고서를 조회하거나 게시된 리비전을 선택해 내려받을 수 있다. 보고서의 분석 항목과 화면 구성은 [보고서와 화면](REPORT.md)에서 설명한다.
 
 ### GET /runs/{id}/report

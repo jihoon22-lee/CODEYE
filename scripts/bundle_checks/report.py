@@ -1358,6 +1358,77 @@ def check_problems_that_went_on(report: dict, problems: dict[str, dict]) -> None
                "A problem seen again still says that its code changed: " + i)
 
 
+def check_assessment(report: dict, findings: dict, shown: set, commands: dict, checker) -> None:
+    """The reading order and citations are a projection of the decisions, even for a failed edit."""
+    analysis = report["analysis"]
+    paired = any(t["key"] == "stage.judgment" for t in report["tasks"])
+    if "assessment" not in analysis:
+        ensure(not paired or int(report["builder"]["version"]) < 46, "Missing peer assessment")
+        return
+    x = analysis["assessment"]
+    ensure(int(report["builder"]["version"]) >= 46 and all(not s["recorded"] or
+           s["guide_sha256"] == x["revision"]["guide_sha256"] for s in analysis["stages"]),
+           "Assessment version mismatch")
+    stages = {s["id"]: s["status"] for s in analysis["stages"]}
+    phases = []
+    for key, records in (("understanding", ("environment", "documents")), ("preparation", ("build", "static_analysis")),
+                         ("structure", ("structure",)), ("analysis", ("checklist", "code_review", "conformance", "recheck")),
+                         ("qa", ("test", "app", "load")), ("report", ("summary",))):
+        values = {stages[k] for k in records} - {"not_applicable"}
+        result = "partial" if len(values) > 1 else next(iter(values), "not_applicable")
+        phases.append({"id": key, "status": result})
+    ensure(phases == x["phases"], "Assessment phases disagree with their records")
+
+    first = [q["finding_id"] for q in analysis["priorities"] if findings[q["finding_id"]]["problem"]["result_item"] != "improvement"]
+    others = sorted(shown - set(first), key=lambda i: (*checker.reading_order(problem_standing(findings[i])), i))
+    urgent = [i for i in others if findings[i]["severity"] in ("critical", "high")
+              and findings[i]["problem"]["result_item"] != "improvement"]
+    confirmed = {i for i in shown if findings[i]["problem"]["verdict"] in ("confirmed_by_code", "reproduced")}
+    actions = [i for i in first + urgent if i in confirmed]
+    questions = [i for i in first + urgent if i not in confirmed]
+    urgent_ids = set(urgent)
+    rest = [i for i in others if i not in urgent_ids]
+    ensure(x["actions"] == actions and x["investigate"] == questions and
+           actions + questions + rest == [c["finding_id"] for c in x["cases"]], "Assessment order differs from findings")
+    ensure(set(x["sources"]) <= confirmed and len(x["sources"]) == len(set(x["sources"])), "Invalid lead sources")
+    with_code = report["export"]["include_code"]
+    if with_code:
+        ensure(bool(x.get("heading")) == bool(analysis.get("overview")) and
+               (x["editing"] != "complete" or x.get("heading")) and (not x.get("heading") or not actions or x["sources"]),
+               "Incomplete editorial lead")
+    else:
+        ensure("heading" not in x, "Code-free assessment includes a lead")
+    for case in x["cases"]:
+        i = case["finding_id"]
+        p = findings[i]["problem"]
+        if "text" in case:
+            ensure(with_code and x["editing"] != "fallback" and i in confirmed and
+                   case["text"]["evidence_id"] in {e["id"] for e in findings[i]["evidence"]}, "Unlinked editorial detail")
+        else:
+            ensure(not with_code or x["editing"] != "complete" or i not in confirmed, "Missing editorial detail")
+        observations = {}
+        for note in case.get("dissent", []):
+            table = "checklist" if note["stage"] == "code_review" else "promises"
+            ensure(with_code and any(q["id"] == note["subject"] for q in analysis[table]), "Unbound dissent")
+            observations.setdefault((note["stage"], note["subject"]), set()).add(note["result"])
+        ensure(all(len(results) > 1 for results in observations.values()), "One-sided dissent")
+        proof = False
+        for trial in case.get("trials", []):
+            present = {k for k in ("experiment", "normal", "actual", "control_actual") if k in trial}
+            ensure(len(present) in (0, 4), "Incomplete observation pair")
+            if not present:
+                continue
+            probe, normal = trial["experiment"], trial["normal"]
+            ensure(probe != normal and all(k in commands and commands[k].get("exit_code") == 0 and
+                   commands[k].get("output", {}).get("artifact_id") for k in (probe, normal)) and
+                   commands[probe]["stage"] == commands[normal]["stage"] in ("test", "app", "load"), "Unobserved experiment")
+            if {probe, normal} <= set(p.get("commands", [])) and (not with_code or
+                    trial["actual"] != trial["expected"] and trial["control_actual"] == trial["control_expected"]):
+                proof = True
+        if paired and p["verdict"] == "reproduced" and "earlier" not in p:
+            ensure(proof, "Reproduction with no observed control")
+
+
 def check_analysis_report(report: dict) -> None:
     """The analysis of a stages run (builder 43, docs/REPORT.md#분석-결과): every number follows the lists it counts,
     every problem stands in one result item, and every reference leads to something the report holds. A stage counts the
@@ -1413,6 +1484,7 @@ def check_analysis_report(report: dict) -> None:
            not_done["not_applicable"] == [s["id"] for s in analysis["stages"] if s["status"] == "not_applicable"], "What was not done does not follow the stages")
     shown = {i for item in PROBLEM_ITEMS for i in results[item]["finding_ids"]}
     ensure({p["finding_id"] for p in analysis["priorities"]} <= shown, "A problem to see first is not listed")
+    check_assessment(report, findings, shown, commands, checker)
     # Stage counts include the original records of problems joined across
     # stages. The resulting item and checklist count the one surviving card.
     sources = {a["id"]: a.get("task_key") for a in report["artifacts"]}

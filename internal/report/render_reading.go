@@ -424,7 +424,7 @@ func (v secView) reviewFindingParts(findings []Finding) []secPart {
 	}
 	for i := range groups {
 		groups[i].States = findingStates(l, v.R, groups[i].Findings)
-		groups[i].Notes = problemNotesOf(l, v.R, groups[i].Findings)
+		groups[i].Notes = v.problemNotesOf(groups[i].Findings)
 	}
 	if p := &groups[0]; len(p.Findings)+len(p.Cards) == 0 {
 		p.Paras = []string{l.Label("review.reading_none")}

@@ -18,6 +18,57 @@ for (const width of [390, 1440]) {
   test.describe(`${width}px`, () => {
     test.use({ viewport: { width, height: 900 } });
 
+    // TC-1955
+    test('assessment keeps the decision, both observations, keyboard focus and the search query', async ({ page }) => {
+      test.setTimeout(60_000);
+      const article = await report(page, 'run-assessment');
+      const summary = article.getByRole('tab', { name: '요약 결과', exact: true });
+      const detail = article.getByRole('tab', { name: '상세 결과', exact: true });
+      await expect(summary).toHaveAttribute('aria-selected', 'true');
+      await expect(article.locator('.assessment-phases li')).toHaveCount(6);
+      await expect(article.locator('.assessment-limits')).toContainText('분관 연결이 없어');
+      await expect(article.locator('.assessment-grid')).toHaveCount(2);
+      expect(await sideways(page)).toBeLessThanOrEqual(1);
+      const jump = article.locator('[data-summary-id="problem_loan-limit"] .assessment-jump');
+      await jump.focus();
+      await jump.press('Enter');
+      await expect(detail).toHaveAttribute('aria-selected', 'true');
+      const card = article.locator('details[data-finding-id="problem_loan-limit"]');
+      await expect(card).toHaveAttribute('open', '');
+      await expect(card.locator(':scope > summary')).toBeFocused();
+      await expect(card.locator('.assessment-trial')).toContainText('승인되어 6권으로 늘어남');
+      await expect(card.locator('.assessment-trial')).toContainText('승인되어 5권이 됨');
+      await expect(card.locator('.assessment-dissent li')).toHaveCount(2);
+      expect(await sideways(page)).toBeLessThanOrEqual(1);
+      await card.locator('.assessment-return').click();
+      await expect(jump).toBeFocused();
+      await expect(jump).toBeInViewport();
+      await summary.press('ArrowRight');
+      await expect(detail).toBeFocused();
+      await expect(article.getByRole('tab', { name: '에러', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await detail.press('Home');
+      await expect(summary).toBeFocused();
+      await article.locator('.report-search-toggle').click();
+      const input = article.getByRole('searchbox');
+      await input.fill('한도 직전의 대출');
+      await input.press('Enter');
+      await expect(card).toHaveAttribute('open', '');
+      await article.locator('.report-search-toggle').click();
+      await expect(input).toHaveValue('한도 직전의 대출');
+      await input.press('Escape');
+      expect(await sideways(page)).toBeLessThanOrEqual(1);
+    });
+
+    test('a shared assessment opens the exact problem and keeps its basis', async ({ page }) => {
+      await openStubbed(page, '#/projects/p1/runs/run-assessment/findings/problem_branch-delay');
+      const detail = page.locator('details[data-finding-id="problem_branch-delay"]');
+      await expect(detail).toHaveAttribute('open', '', { timeout: 15_000 });
+      await expect(detail.locator('[data-verdict="unconfirmed"]').first()).toBeVisible();
+      await expect(detail.locator('.assessment-case')).toContainText('분관 연결이 없어');
+      await detail.locator('.assessment-return').click();
+      await expect(page.locator('[data-summary-id="problem_branch-delay"] .assessment-jump')).toBeFocused();
+    });
+
     test('no page of the reports scrolls sideways, opened out or not', async ({ page }) => {
       test.setTimeout(60_000);
       for (const run of ['run-staged', 'run-continued', 'run-clean', 'run-tools']) {
@@ -179,6 +230,22 @@ const contrast = (element: Element) => {
 for (const colorScheme of ['light', 'dark'] as const) {
   test.describe(`${colorScheme} page`, () => {
     test.use({ viewport: { width: 1440, height: 900 }, colorScheme });
+
+    test('assessment summary and controlled observations are readable in both themes', async ({ page }) => {
+      const a = await report(page, 'run-assessment');
+      const inspect = async (selectors: string[]) => {
+        for (const selector of selectors) {
+          const el = a.locator(selector).first();
+          await expect(el).toBeVisible();
+          expect(await el.evaluate(contrast), selector).toBeGreaterThanOrEqual(4.5);
+        }
+      };
+      await inspect(['.assessment-hero h2', '.assessment-hero p', '.assessment-hero > span', '.assessment-topic',
+        '.assessment-action blockquote', '.assessment-jump', '.assessment-tabs [aria-selected="true"]']);
+      await a.locator('[data-summary-id="problem_loan-limit"] .assessment-jump').click();
+      await inspect(['.assessment-trial dt', '.assessment-trial [data-difference] dd', '.assessment-case p',
+        '.assessment-return', '.assessment-original > summary', '.assessment-dissent li']);
+    });
 
     // TC-1934
     test('what became of a problem of the last analysis is read as well as the rest', async ({ page }) => {

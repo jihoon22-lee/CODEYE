@@ -200,7 +200,20 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 		pen.read = pen.review
 	}
 	m.over = func() bool { return pen.finished() != nil }
-	sets := []stagetools.Toolset{metered{Toolset: files, meter: m, review: pen.read}}
+	var sets []stagetools.Toolset
+	if t.role == "writer" || t.role == "editor" {
+		sheet := &editorialSheet{chief: t.role == "editor", share: t.share, mask: t.mask}
+		pen.editing, pen.open = sheet, sheet.gaps
+		defer func() {
+			if out.uncertain || out.broken != nil {
+				return
+			}
+			sheet.save(&out.record)
+			out.turn.Records = out.record.Records
+		}()
+	} else {
+		sets = append(sets, metered{Toolset: files, meter: m, review: pen.read})
+	}
 	if t.commands {
 		s, err := t.spaces.Open(ctx, runner, space.Stage{ID: t.stage.ID, Packages: t.packages, KeepDatabase: t.database, Timeout: time.Until(end) + t.hold + spaceMargin, TaskID: t.taskID, AttemptEpoch: t.epoch})
 		if err != nil {

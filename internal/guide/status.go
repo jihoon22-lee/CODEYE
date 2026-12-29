@@ -245,6 +245,9 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 			said := fieldSet(lists["texts"], "item")
 			var left []string
 			for _, i := range enumOf(texts.Properties.parts["item"]) {
+				if p.combined && i != "overview" {
+					continue
+				}
 				if !said[i] {
 					left = append(left, i)
 				}

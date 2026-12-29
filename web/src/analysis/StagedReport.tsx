@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { AnalysisReport, Finding } from '../analysisReport';
 import { FindingActionsContext, useJudgedFinding, useLandingGate, type FindingLinks } from '../FindingActions';
 import { ComparisonSection } from '../HistoryView';
@@ -11,6 +11,8 @@ import { BaseScanFiles } from '../ReportSections';
 import { ReportSearch, focusReportFinding, focusReportSearchLocation } from '../ReportSearch';
 import { useTabStrip } from '../scrollStrip';
 import { AnalysisProvider, useAnalysis, type AnalysisView } from './context';
+import { assessmentKo as k } from '../locales/assessment-ko';
+import { AssessmentSummary } from './AssessmentSummary';
 import { EarlierLine } from './Earlier';
 import { Implementation } from './Implementation';
 import { PROBLEM_ITEMS, RESULT_ITEMS, firstBy, nothingLookedAt, problemIndex, type ProblemItem, type ResultItem, type StageID, type StagedAnalysis } from './model';
@@ -26,7 +28,7 @@ type Tab = 'overview' | ResultItem | 'stages' | 'comparison';
 const ICONS = { overview: 'overview', error: 'alert', vulnerability: 'secret', implementation: 'check', doc_gap: 'file', improvement: 'chart', not_done: 'clock',
   stages: 'terminal', comparison: 'jump' } as const;
 // Where the screen should land once it is drawn: a finding, a stage's record or a checklist item.
-type Target = { kind: 'finding' | 'stage' | 'checklist'; id: string };
+type Target = { kind: 'finding' | 'stage' | 'checklist' | 'summary'; id: string };
 
 // The report of a staged run (docs/REPORT.md#단계-보고서-화면). The first page answers what came out
 // (six items) and what was done (thirteen stages); every item and the stages have a page of their own.
@@ -37,15 +39,33 @@ export function StagedReport({ report, analysis, history, links, comparison = fa
   const [tab, setTab] = useState<Tab>(comparison ? 'comparison' : 'overview');
   const [openStages, setOpenStages] = useState<ReadonlySet<StageID>>(new Set());
   const [target, setTarget] = useState<Target>();
-  const tabID = (key: Tab) => `${id}-tab-${key}`;
-  const panelID = (key: Tab) => `report-section-${key}`;
-  const tabs: Tab[] = ['overview', ...RESULT_ITEMS, 'stages', ...(history ? ['comparison' as const] : [])];
+  const assessment = analysis.assessment;
+  const tabID = (key: Tab | 'detail') => `${id}-tab-${key}`;
+  const panelID = (key: Tab | 'detail') => `report-section-${key}`;
+  const tabs: Tab[] = [...(assessment ? [] : ['overview' as const]), ...RESULT_ITEMS, 'stages', ...(history ? ['comparison' as const] : [])];
   const findings = useMemo(() => new Map(report.findings.map(f => [f.id, f])), [report]);
   const commands = useMemo(() => new Map(analysis.commands.map(c => [c.id, c])), [analysis]);
   const index = useMemo(() => problemIndex(analysis), [analysis]);
   const { placeOf } = index;
   const compared = history?.load.state === 'ready' ? history.load.value.findings : undefined;
   const statuses = useMemo(() => firstBy(compared ?? [], x => x.findingID), [compared]);
+
+  const detailFirst = assessment?.cases[0]?.finding;
+  const defaultTab = (detailFirst && placeOf(detailFirst)?.item) || 'implementation';
+  const returnPoint = useRef<{ id: string; top: number } | null>(null);
+  const lastDetail = useRef<Tab>(defaultTab);
+  const summaryButton = (id: string) => {
+    const panel = document.getElementById(panelID('overview'));
+    return [...panel?.querySelectorAll<HTMLElement>('[data-summary-id]') ?? []]
+      .find(item => item.dataset.summaryId === id)?.querySelector<HTMLButtonElement>('.assessment-jump');
+  };
+  const backToSummary = (id: string) => {
+    setTarget({ kind: 'summary', id });
+    setTab('overview');
+  };
+  useLayoutEffect(() => {
+    if (assessment && tab !== 'overview') lastDetail.current = tab;
+  }, [tab, assessment]);
 
   const openStage = (stage: StageID) => {
     setOpenStages(prev => new Set(prev).add(stage));
@@ -54,6 +74,10 @@ export function StagedReport({ report, analysis, history, links, comparison = fa
   };
   // A problem opens in the list of its item, a tool finding in the results of the static analysis stage.
   const openFinding = (finding: string) => {
+    if (assessment && tab === 'overview') {
+      const button = summaryButton(finding);
+      returnPoint.current = button ? { id: finding, top: button.getBoundingClientRect().top } : null;
+    }
     const place = placeOf(finding);
     if (place) setTab(place.item);
     else {
@@ -65,18 +89,32 @@ export function StagedReport({ report, analysis, history, links, comparison = fa
   const select = (key: Tab) => {
     setTarget(undefined);
     setTab(key);
-    document.getElementById(tabID(key))?.focus();
+    const button = document.getElementById(tabID(key));
+    button?.focus();
+    if (assessment && tab === 'overview') {
+      requestAnimationFrame(() => {
+        button?.focus({ preventScroll: true });
+        document.getElementById(panelID('detail'))?.scrollIntoView?.({ block: 'start' });
+      });
+    }
   };
   const openItem = (item: ResultItem) => {
     select(item);
-    document.getElementById(tabID(item))?.closest('article')?.scrollIntoView?.({ block: 'start' });
+    if (!assessment) document.getElementById(tabID(item))?.closest('article')?.scrollIntoView?.({ block: 'start' });
   };
   const openChecklist = (item: string) => { setTab('implementation'); setTarget({ kind: 'checklist', id: item }); };
 
   useLayoutEffect(() => {
     if (!target) return;
     const panel = document.getElementById(panelID(tab));
-    if (target.kind === 'finding') focusReportFinding(panel, target.id);
+    if (target.kind === 'summary') {
+      const node = summaryButton(target.id);
+      const ref = returnPoint.current;
+      focusReportSearchLocation(node ?? document.getElementById(tabID('overview')));
+      if (node && ref?.id === target.id && ref.top > 0 && ref.top < window.innerHeight) {
+        window.scrollBy(0, node.getBoundingClientRect().top - ref.top);
+      }
+    } else if (target.kind === 'finding') focusReportFinding(panel, target.id);
     else if (target.kind === 'stage') focusReportSearchLocation(document.getElementById(`analysis-stage-${target.id}`));
     else {
       const row = [...panel?.querySelectorAll<HTMLDetailsElement>('details[data-checklist]') ?? []].find(x => x.dataset.checklist === target.id);
@@ -95,7 +133,8 @@ export function StagedReport({ report, analysis, history, links, comparison = fa
   const { onJudged, announcement } = useJudgedFinding(history, openFinding);
 
   const [goneReports] = useState(() => new Map<string, Promise<boolean>>());
-  const view: AnalysisView = { report, analysis, api: history?.api, findings, commands, ...index, statuses, openFinding, openItem, openStage, openChecklist, goneReports };
+  const view: AnalysisView = { report, analysis, api: history?.api, findings, commands, ...index, statuses, openFinding, openItem, openStage, openChecklist, goneReports,
+    backToSummary: assessment ? backToSummary : undefined };
   const reveal = target?.kind === 'finding' && !placeOf(target.id) ? target : undefined;
   // An item nothing was looked at for shows a dash instead of a zero.
   const count = (key: Tab) => {
@@ -130,27 +169,68 @@ export function StagedReport({ report, analysis, history, links, comparison = fa
       if (!next.delete(stage)) next.add(stage);
       return next;
     })} />,
-    comparison: () => history && <ComparisonSection load={history.load} reload={history.reload} land={comparison} lead={<StageComparison history={history} />} />,
+    comparison: () => history && <ComparisonSection load={history.load} reload={history.reload} land={comparison} lead={<StageComparison history={history} byPhase={!!assessment} />} />,
   };
+  const summary = tab === 'overview';
+  const readingTab = (overview: boolean) => {
+    const next = overview ? 'overview' : lastDetail.current;
+    const button = document.getElementById(tabID(overview ? 'overview' : 'detail'));
+    if (overview && returnPoint.current && !summary) {
+      backToSummary(returnPoint.current.id);
+      return;
+    }
+    setTarget(undefined);
+    setTab(next);
+    button?.focus();
+    button?.closest('article')?.scrollIntoView?.({ block: 'start' });
+  };
+  const onReadingKey = (e: KeyboardEvent) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    const overview = e.key === 'Home' || e.key !== 'End' && !summary;
+    if (overview && returnPoint.current) returnPoint.current = null;
+    readingTab(overview);
+  };
+  const topics = <div ref={strip} role="tablist" aria-label={t.tabs.label} className="nav report-tabs scroll-strip">{tabs.map((key, i) =>
+    <button key={key} type="button" role="tab" id={tabID(key)} aria-selected={tab === key} aria-controls={panelID(key)} tabIndex={tab === key ? 0 : -1}
+      className={tab === key ? 'nav-link active' : 'nav-link'} onClick={() => select(key)} onKeyDown={e => onKey(e, i)}>
+      <ReportIcon name={ICONS[key]} /><span>{title(key)}</span>{count(key) !== undefined && <small className="report-rail-count" aria-hidden="true">{count(key)}</small>}
+    </button>)}</div>;
+  const panels = tabs.map(key => <section key={key} id={panelID(key)} role="tabpanel" aria-labelledby={tabID(key)} hidden={tab !== key} tabIndex={0}
+    className={key === 'overview' ? undefined : 'card report-card report-tab-content'}>
+    {tab === key && (key === 'overview' ? bodies[key]() : <div className="card-body">{key !== 'comparison' && <h5>{title(key)}</h5>}{bodies[key]()}</div>)}
+  </section>);
   return <FindingActionsContext value={{ report, history, linked: focus, href: links?.href, onJudged }}>
     <AnalysisProvider value={view}>
       <p role="status" className="visually-hidden">{announcement}</p>
-      <ReportLayout report={report} className="sectioned-report staged-report" facts={<Lead />} rail={<>
-        <div ref={strip} role="tablist" aria-label={t.tabs.label} className="nav report-tabs scroll-strip">{tabs.map((key, i) =>
-          <button key={key} type="button" role="tab" id={tabID(key)} aria-selected={tab === key} aria-controls={panelID(key)} tabIndex={tab === key ? 0 : -1}
-            className={tab === key ? 'nav-link active' : 'nav-link'} onClick={() => select(key)} onKeyDown={e => onKey(e, i)}>
-            <ReportIcon name={ICONS[key]} /><span>{title(key)}</span>{count(key) !== undefined && <small className="report-rail-count" aria-hidden="true">{count(key)}</small>}
-          </button>)}</div>
+      <ReportLayout report={report} className={assessment ? 'sectioned-report staged-report assessment-report' : 'sectioned-report staged-report'}
+        facts={assessment ? <></> : <Lead />} rail={<>
+        {assessment ? <div role="tablist" aria-label={k.switch} className="assessment-tabs" onKeyDown={onReadingKey}>
+          <button type="button" id={tabID('overview')} role="tab" aria-selected={summary} aria-controls={panelID('overview')} tabIndex={summary ? 0 : -1}
+            onClick={() => readingTab(true)}>{k.summary}</button>
+          <button type="button" id={tabID('detail')} role="tab" aria-selected={!summary} aria-controls={panelID('detail')} tabIndex={summary ? -1 : 0}
+            onClick={() => readingTab(false)}>{k.detail}</button>
+        </div> : topics}
         {report.findings.length > 0 && <ReportSearch key={report.runID + ':' + report.revision} report={report} listName={listName}
           navigate={found => { if (found.kind === 'finding') openFinding(found.id); }} />}
       </>}>
-        {tabs.map(key => <section key={key} id={panelID(key)} role="tabpanel" aria-labelledby={tabID(key)} hidden={tab !== key} tabIndex={0}
-          className={key === 'overview' ? undefined : 'card report-card report-tab-content'}>
-          {tab === key && (key === 'overview' ? bodies[key]() : <div className="card-body">{key !== 'comparison' && <h5>{title(key)}</h5>}{bodies[key]()}</div>)}
-        </section>)}
+        {assessment ? <>
+          <section id={panelID('overview')} role="tabpanel" aria-labelledby={tabID('overview')} hidden={!summary} tabIndex={0}>
+            {summary && <AssessmentSummary change={<ChangeLine />} baseline={history?.load.state === 'ready' ? history.load.value : undefined}
+              compare={history ? () => select('comparison') : undefined} />}
+          </section>
+          <section className="assessment-details" id={panelID('detail')} role="tabpanel" aria-labelledby={tabID('detail')} hidden={summary} tabIndex={0}>
+            {topics}{panels}
+          </section>
+        </> : panels}
         <details className="report-section">
           <summary><strong>{t.tabs.details}</strong></summary>
           <p>{reportKo.revision(report.revision)}</p>
+          {assessment && <div className="assessment-revision">
+            <span>{k.procedural} <code>{assessment.revision.workflow}</code></span>
+            <span>{k.format} <code>{assessment.revision.report}</code></span>
+            <span>{k.guide} <code>{assessment.revision.guide}</code></span>
+          </div>}
           <ReportIdentity report={report} showStatus={false} />
           <BaseScan />
           <p>{reportKo.snapshot} <code>{report.snapshot}</code></p>

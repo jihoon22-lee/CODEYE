@@ -1,6 +1,6 @@
 # CODEYE
 
-CODEYE는 프로젝트를 정해진 열세 단계로 분석하는 자체 호스팅 플랫폼입니다.
+CODEYE는 프로젝트 이해부터 보고서 작성까지 여섯 단계로 분석하는 자체 호스팅 플랫폼입니다.
 
 - 어느 모델이 맡아도 같은 순서로 분석하고 같은 항목으로 결과를 냅니다.
 - 모델이 별도 작업 사본에서 빌드하고, 테스트하고, 코드를 읽고, 앱을 띄워 써 보고, 부하를 겁니다.
@@ -47,7 +47,7 @@ sha256sum -c codeye-v0.3.2-linux-amd64.tar.gz.sha256 &&
 
 ## 분석하는 것
 
-Java, Go, Python, JavaScript·TypeScript, C/C++, Rust를 분석합니다. 단계마다 하는 일은 [열세 단계](docs/GUIDE.md#열세-단계)에 있습니다. [분석기 목록](docs/ANALYZERS.md#분석기-목록)
+Java, Go, Python, JavaScript·TypeScript, C/C++, Rust를 분석합니다. 단계마다 하는 일은 [분석 과정](docs/GUIDE.md#분석-과정)에 있습니다. [분석기 목록](docs/ANALYZERS.md#분석기-목록)
 
 | 알고 싶은 것 | 보고서에서 보는 곳 |
 |---|---|
