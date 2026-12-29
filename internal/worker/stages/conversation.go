@@ -51,13 +51,15 @@ const (
 
 // talk is one conversation to hold.
 type talk struct {
-	role, key string
-	citations *documentReader
-	number    int
-	stage     *guide.Stage
-	share     guide.Share
-	book      *guide.Book
-	review    *refutation
+	role, key    string
+	targets      map[string]guide.Entry
+	observations []stagedoc.Trial
+	citations    *documentReader
+	number       int
+	stage        *guide.Stage
+	share        guide.Share
+	book         *guide.Book
+	review       *refutation
 	// gaps lists what the records leave open for this conversation.
 	gaps func() []guide.Gap
 	// unseen lists the screens it used and kept no picture of, unanswered what
@@ -158,6 +160,10 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 	if t.role == "verdict" || t.role == "referee" {
 		pen.subjects = map[string]guide.Entry{}
 		pen.causes = map[string]stagedoc.Cause{}
+		pen.observations = t.observations
+		if t.taskID == stagedoc.JudgmentTask && t.role == "verdict" {
+			pen.requests = map[string]string{}
+		}
 		for _, items := range t.share {
 			for _, e := range items {
 				pen.subjects[e.Str("id")] = e
@@ -168,6 +174,15 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 				return
 			}
 			for _, id := range out.record.Share {
+				if stage := pen.requests[id]; stage != "" {
+					out.record.NeedsTrial = append(out.record.NeedsTrial, id)
+					if executionStage(stage) {
+						if out.record.TrialStages == nil {
+							out.record.TrialStages = map[string]string{}
+						}
+						out.record.TrialStages[id] = stage
+					}
+				}
 				if k, ok := pen.causes[id]; ok {
 					out.record.Causes = append(out.record.Causes, k)
 				}
@@ -211,6 +226,18 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 		}
 		if offers.Browser {
 			pen.unseen = t.unseen
+		}
+		if t.targets != nil {
+			trials := &trialLog{scope: t.targets, problems: func() []guide.Entry { return t.book.Lists()[listProblems] }, evidence: t.evidence, stage: t.stage.ID, mask: t.mask}
+			defer func() {
+				if !out.record.Discarded && !out.uncertain && out.broken == nil {
+					trials.mu.Lock()
+					out.record.Trials = trials.records
+					trials.mu.Unlock()
+				}
+			}()
+			pen.trials = trials
+			sets = append(sets, metered{Toolset: trials, meter: m})
 		}
 		sets = append(sets, metered{Toolset: stagetools.NewCommandSet(watched{s, t.evidence}), meter: m, review: pen.review})
 	}

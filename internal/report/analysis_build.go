@@ -255,6 +255,9 @@ func readStages(r *Report, states map[string]*taskState, index map[string]string
 			}
 		}
 	}
+	// Preliminary decisions run before QA under their own lease. Keep their
+	// sessions and causes without copying old verdicts over a new judgment.
+	s.readJudgments()
 	// A saved output or screen is an artifact of its stage's task, found by
 	// its content.
 	for _, a := range r.Artifacts {
@@ -354,7 +357,7 @@ func (s *stagesRead) finding(p *foundProblem) Finding {
 	switch {
 	case p.left != nil && v == nil:
 		v = p.left.Verdict
-	case v.str("verdict") == VerdictReproduced && !slices.ContainsFunc(e.strs("evidence"), s.observed) && !slices.ContainsFunc(v.strs("evidence"), s.observed):
+	case v.str("verdict") == VerdictReproduced && !s.reproduction(e, v):
 		v = maps.Clone(v)
 		v["verdict"], v["reason"] = VerdictUnconfirmed, textStageUnverified
 	}

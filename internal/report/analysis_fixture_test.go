@@ -87,11 +87,12 @@ type stagesRun struct {
 	tests *resultdoc.Document
 	// exclude is what the repository's settings file leaves out: the module
 	// in legacy, which has a pyproject.toml and one source file.
-	exclude []string
-	profile string
-	peer    bool
-	causes  []stagedoc.Cause
-	amend   func(*stagedoc.Document)
+	exclude  []string
+	profile  string
+	peer     bool
+	judgment bool
+	causes   []stagedoc.Cause
+	amend    func(*stagedoc.Document)
 
 	in Input
 }
@@ -372,6 +373,22 @@ func (s *stagesRun) input(t *testing.T) {
 	at := start.Add(time.Minute)
 	var last *analysis.ManifestTask
 	for i, st := range fixtureStages {
+		if s.judgment && st.id == "test" {
+			mt := add(stagedoc.JudgmentTask, "recheck", "succeeded")
+			rev := domain.NewAnalysisRevision(strings.Repeat("9", 64))
+			doc := stagedoc.Document{
+				RunID: run, AttemptID: attempt, Snapshot: digest, Stage: "recheck", Title: "근거 판정", TaskKey: mt.Key, Order: 12, Revision: &rev,
+				GuideSHA256: rev.GuideSHA256, Project: stagedoc.Project{Name: "reading-room", Revision: "unknown"}, Why: "stage_reported", StartedAt: at, EndedAt: at.Add(time.Minute),
+				Result:        json.RawMessage(`{"status":"done","verdicts":[]}`),
+				Conversations: []stagedoc.Conversation{{Number: 1, Role: "verdict", WorkKey: "recheck.verdict.0", StartedAt: at, EndedAt: at.Add(time.Minute), Records: 1, Model: "example/model", Finish: &stagedoc.Finish{Status: "done"}}},
+			}
+			body, err := stagedoc.Encode(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			attach(mt, art("other", stagedoc.MediaType, "", 0, body))
+			at = at.Add(2 * time.Minute)
+		}
 		if st.id == string(domain.StageTest) && s.tests != nil {
 			runTests(at.Add(-10 * time.Second))
 		}

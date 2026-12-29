@@ -21,6 +21,8 @@ func (a *attempt) assignment(st *guide.Stage, role string) (*guide.Stage, bool) 
 	switch role {
 	case "checks", "architecture", "flow", "recovery":
 		copy.Text = text
+	case "functional", "journey_qa", "resilience":
+		copy.Text = strings.Join([]string{text, a.guide.Roles["experiment"]}, "\n\n")
 	case "contract_scan", "behavior_scan", "state_scan", "boundary_scan":
 		copy.Text = strings.Join([]string{text, a.guide.Roles["discovery"]}, "\n\n")
 		copy.Receives = slices.DeleteFunc(slices.Clone(st.Receives), func(s string) bool {

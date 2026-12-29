@@ -1,0 +1,340 @@
+package stages
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
+)
+
+// The first judgment is a sealed input. QA may contribute observations
+// about it, never edit it in place or reopen every case indiscriminately.
+type assessment struct {
+	first    outcome
+	original map[string]bool
+	requests []trialRequest
+	trials   []stagedoc.Trial
+}
+
+type trialRequest struct {
+	Item    string      `json:"checklist_id"`
+	Stage   string      `json:"stage"`
+	Problem guide.Entry `json:"problem"`
+	Reason  string      `json:"reason"`
+}
+
+func allClaims(g *guide.Pack, r *guide.Result) []guide.Entry {
+	var out []guide.Entry
+	st := g.Stage("recheck")
+	shares, _, _ := g.Shares(st, r, 1, len(g.Problems(r))+len(r.Earlier.Problems))
+	for _, share := range shares {
+		out = append(out, share[st.Each[0]]...)
+	}
+	return out
+}
+
+func (a *attempt) assess(out outcome) *assessment {
+	h := &assessment{first: out, original: map[string]bool{}}
+	decisions := map[string]guide.Entry{}
+	for _, v := range out.lists[listVerdicts] {
+		decisions[v.Str("problem_id")] = v
+	}
+	signatures := map[string]stagedoc.Cause{}
+	requested := map[string]bool{}
+	stages := map[string]string{}
+	for _, c := range out.talks {
+		if c.Discarded || c.Finish == nil {
+			continue
+		}
+		for _, k := range c.Causes {
+			signatures[k.ProblemID] = k
+		}
+		for _, id := range c.NeedsTrial {
+			requested[id] = true
+			stages[id] = c.TrialStages[id]
+		}
+	}
+	checks := a.before.List("checklist.items")
+	seen := map[string]bool{}
+	for _, e := range allClaims(a.guide, a.before) {
+		id := e.Str("id")
+		h.original[id] = true
+		v := decisions[id]
+		s := guide.Stand(e, v)
+		if excludesProblem(s.Verdict) || s.Item == guide.ItemImprovement {
+			continue
+		}
+		high := s.Severity == "high" || s.Severity == "critical"
+		if len(a.disputes[id]) == 0 && !requested[id] && !high && s.Verdict != guide.VerdictUnconfirmed {
+			continue
+		}
+		if c := signatures[id]; c.Signature != "" && s.Confirmed() && c.Within(v.Strs("locations")) {
+			key := inputHash(c.Signature, c.Location, s.Severity, s.Occurs, s.Item)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+		}
+		item := targetOf(e, checks)
+		phase := trialStage(a.before, stages[id], item)
+		h.requests = append(h.requests, trialRequest{Item: item.Str("id"), Stage: phase, Problem: e, Reason: short(v.Str("reason"), 700)})
+	}
+	return h
+}
+
+// A request for a service exercise cannot make an inapplicable load
+// test applicable. A library can still have a local regression test.
+func trialStage(before *guide.Result, want string, item guide.Entry) string {
+	if executionStage(want) {
+		if ok, known := before.Applies(want); ok || !known && want != "load" {
+			return want
+		}
+	}
+	if item.Str("kind") == "screen" {
+		if app, known := before.Applies("app"); app || !known {
+			return "app"
+		}
+	}
+	return "test"
+}
+
+// A single declaration often handles more than one operation. Prefer the
+// explicit item, then the cited implementation and matching operation.
+// This is an assignment hint only. It never merges claims.
+func targetOf(p guide.Entry, items []guide.Entry) guide.Entry {
+	var best guide.Entry
+	score := 0
+	words := strings.Split(p.Str("id"), "-")
+	for _, e := range items {
+		if p.Str("checklist_id") == e.Str("id") {
+			return e
+		}
+		at, ok := guide.ParsePlace(e.Str("location"))
+		if !ok {
+			continue
+		}
+		for _, v := range p.Strs("locations") {
+			l, ok := guide.ParsePlace(v)
+			if !ok || l.Path != at.Path {
+				continue
+			}
+			fit := 1
+			if !stagedoc.DocumentPath(l.Path) {
+				fit += 100
+			}
+			if l.Start <= at.End && at.Start <= l.End {
+				fit += 20
+			}
+			for _, token := range uniqueStrings(strings.Split(e.Str("id"), "-")) {
+				if len(token) >= 2 && slices.Contains(words, token) {
+					fit++
+				}
+			}
+			if fit > score {
+				best, score = e, fit
+			}
+		}
+	}
+	return best
+}
+
+func (o *outcome) incompleteTrial(reason string) {
+	if o.Status == guide.StatusDone || o.Status == guide.StatusPartial {
+		o.Status, o.Why = guide.StatusPartial, guide.WhyIncomplete
+		o.Reason = strings.TrimSpace(strings.Join([]string{o.Reason, reason}, " "))
+	}
+}
+
+func (h *assessment) complete(stage string, out *outcome) {
+	left := map[string]bool{}
+	for _, q := range h.requests {
+		if q.Stage == stage {
+			left[q.Problem.Str("id")] = true
+		}
+	}
+	for _, c := range out.talks {
+		for _, t := range c.Trials {
+			if t.Observed() && t.ControlActual == t.ControlExpected {
+				delete(left, t.ProblemID)
+			} else {
+				left[t.ProblemID] = true
+			}
+		}
+	}
+	if len(left) > 0 {
+		out.incompleteTrial(fmt.Sprintf("정상 대조까지 확인하지 못한 실행 조건 %d건", len(left)))
+	}
+}
+
+func dropUnsaved(sessions []stagedoc.Conversation, commands []stagedoc.Command) bool {
+	saved := map[string]bool{}
+	for _, c := range commands {
+		saved[c.ID] = c.Output != nil && !c.Output.Cut && c.Output.SavedBytes > 0 && c.Output.NotSaved == ""
+	}
+	lost := false
+	for _, c := range sessions {
+		for i, t := range c.Trials {
+			if t.Observed() && (!saved[t.Normal] || !saved[t.Experiment]) {
+				t.Normal, t.ControlActual, t.Experiment, t.Actual = "", "", "", ""
+				c.Trials[i] = t
+				lost = true
+			}
+		}
+	}
+	return lost
+}
+
+func (h *assessment) collect(out outcome) {
+	for _, c := range out.talks {
+		if !c.Discarded {
+			h.trials = append(h.trials, c.Trials...)
+		}
+	}
+}
+
+func (h *assessment) work(st *guide.Stage, share guide.Share, f facts, first bool) (facts, map[string]guide.Entry) {
+	if h == nil || !executionStage(st.ID) {
+		return f, nil
+	}
+	assigned := map[string]guide.Entry{}
+	var lines []string
+	for _, q := range h.requests {
+		if q.Stage != st.ID || q.Item == "" && !first || q.Item != "" && share != nil && !slices.ContainsFunc(share["checklist.items"], func(item guide.Entry) bool { return item.Str("id") == q.Item }) {
+			continue
+		}
+		assigned[q.Problem.Str("id")] = q.Problem
+		lines = append(lines, jsonLine(q))
+	}
+	f.Sections = slices.Clone(f.Sections)
+	if len(lines) > 0 {
+		f.Sections = append([]section{{Title: "실행으로 대조할 조건과 연결할 문제", Lines: lines}}, f.Sections...)
+	}
+	return f, assigned
+}
+
+// Select targeted additional tests. Without a previous hypothesis,
+// sample entry points in different files for independent discovery.
+func (h *assessment) additional(before *guide.Result, limit int) ([]guide.Share, []guide.Entry) {
+	var selected, rest []guide.Entry
+	requested := map[string]bool{}
+	for _, q := range h.requests {
+		if q.Stage == "test" && q.Item != "" {
+			requested[q.Item] = true
+		}
+	}
+	paths := map[string]bool{}
+	for _, item := range before.List("checklist.items") {
+		path := pathOf(item.Str("location"))
+		if requested[item.Str("id")] || len(requested) == 0 && !paths[path] && len(selected) < limit {
+			selected = append(selected, item)
+			paths[path] = true
+		} else {
+			rest = append(rest, item)
+		}
+	}
+	var shares []guide.Share
+	for part := range slices.Chunk(selected, max(1, limit)) {
+		shares = append(shares, guide.Share{"checklist.items": part})
+	}
+	return shares, rest
+}
+
+func (h *assessment) observations(id string) []stagedoc.Trial {
+	if h == nil {
+		return nil
+	}
+	var out []stagedoc.Trial
+	for _, trial := range h.trials {
+		if trial.ProblemID == id && trial.Observed() {
+			out = append(out, trial)
+		}
+	}
+	return out
+}
+
+// The post-QA pass receives only new findings or requested issues with
+// freshly observed evidence. Stable decisions retain their original text.
+func (a *attempt) afterTrials(ctx context.Context, st *guide.Stage, f facts, runner executor.Runner) outcome {
+	h := a.initial
+	var changed []guide.Entry
+	for _, p := range allClaims(a.guide, a.before) {
+		id := p.Str("id")
+		if !h.original[id] || len(h.observations(id)) > 0 {
+			changed = append(changed, p)
+		}
+	}
+	base := h.first
+	base.first = len(a.evidence.commands())
+	base.begun, base.talks, base.stopped = nil, nil, nil
+	base.turns = nil
+	if len(changed) == 0 {
+		return base
+	}
+	other := *a
+	other.before = judgingScope(a.before, changed)
+	other.disputes = maps.Clone(a.disputes)
+	// These objections already had a referee. Do not repeat that same
+	// conversation unless the newly reported evidence remains inconclusive.
+	for _, p := range changed {
+		delete(other.disputes, p.Str("id"))
+	}
+	post := other.decide(ctx, st, f, runner)
+	if other.halted != "" {
+		a.halted = other.halted
+	}
+	if other.answered {
+		a.answered = true
+	}
+	m := a.newMerge(st, f, nil)
+	seen := map[string]guide.Entry{}
+	for _, v := range base.lists[listVerdicts] {
+		seen[v.Str("problem_id")] = v
+		m.put(listVerdicts, v)
+	}
+	done := map[string]bool{}
+	for _, v := range post.lists[listVerdicts] {
+		id := v.Str("problem_id")
+		if old := seen[id]; old != nil {
+			v = maps.Clone(v)
+			v["reason"] = "코드 검토 · " + short(old.Str("reason"), 1000) + " / 실행 뒤 판정 · " + short(v.Str("reason"), 1400)
+		}
+		if m.put(listVerdicts, v) {
+			done[id] = true
+		}
+	}
+	for _, p := range changed {
+		id := p.Str("id")
+		if done[id] || a.earlier.problem(id) != nil {
+			continue
+		}
+		why := "실행 뒤 근거를 판정하지 못했다"
+		if v := seen[id]; v != nil {
+			why += ". 앞선 의견 · " + short(v.Str("reason"), 1000)
+		}
+		m.put(listVerdicts, guide.Entry{"problem_id": id, "occurs": p.Str("occurs"), "verdict": guide.VerdictUnconfirmed, "reason": why})
+		m.omitted++
+	}
+	post.lists = m.book.Lists()
+	post.limitations = uniqueStrings(append(slices.Clone(base.limitations), post.limitations...))
+	var gaps []string
+	for _, r := range []outcome{base, post} {
+		if r.Status == guide.StatusPartial || r.Status == guide.StatusNotDone {
+			if r.Reason != "" {
+				gaps = append(gaps, r.Reason)
+			}
+		}
+	}
+	if m.omitted > 0 {
+		gaps = append(gaps, "실행 결과 일부를 판정하지 못했다")
+	}
+	if len(gaps) > 0 && len(post.lists[listVerdicts]) > 0 {
+		post.Status, post.Why, post.Reason = guide.StatusPartial, guide.WhyIncomplete, strings.Join(uniqueStrings(gaps), ". ")
+		post.Unblock, post.condition = "", ""
+	}
+	return post
+}

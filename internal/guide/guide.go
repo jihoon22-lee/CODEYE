@@ -85,6 +85,9 @@ func (p *Pack) Combined() *Pack {
 	peer.Stages = slices.Clone(p.Stages)
 	for i := range peer.Stages {
 		st := &peer.Stages[i]
+		if slices.Contains([]string{"structure", "code_review", "conformance", "recheck"}, st.ID) {
+			st.Commands = CommandsNone
+		}
 		switch st.ID {
 		case "structure":
 			st.Receives = slices.Concat(st.Receives, []string{"build.problems", "static_analysis.problems"})
@@ -95,7 +98,9 @@ func (p *Pack) Combined() *Pack {
 				return strings.HasSuffix(s, ".problems") || strings.HasPrefix(s, "test.") || s == "structure.risks"
 			})
 		case "test":
-			st.Receives = slices.Concat(st.Receives, []string{"code_review.problems", "conformance.problems"})
+			st.Receives = slices.Concat(st.Receives, []string{"code_review.problems", "conformance.problems", "recheck.verdicts"})
+		case "app", "load":
+			st.Receives = slices.Concat(st.Receives, []string{"recheck.verdicts"})
 		}
 	}
 	return &peer

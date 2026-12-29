@@ -223,7 +223,7 @@ func TestNewAnalysisOrderPreservesOldTaskNames(t *testing.T) {
 			got = append(got, strings.TrimPrefix(s.Key, "stage."))
 		}
 	}
-	want := []string{"environment", "documents", "build", "static_analysis", "structure", "checklist", "code_review", "conformance", "test", "app", "load", "recheck", "summary"}
+	want := []string{"environment", "documents", "build", "static_analysis", "structure", "checklist", "code_review", "conformance", "judgment", "test", "app", "load", "recheck", "summary"}
 	if !slices.Equal(got, want) {
 		t.Fatal(got)
 	}

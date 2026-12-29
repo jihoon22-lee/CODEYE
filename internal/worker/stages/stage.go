@@ -54,20 +54,22 @@ const failuresInARow = 3
 // attempt is what the stages of one attempt share. The stages run one after
 // another. Independent readers have private copies of the stage state.
 type attempt struct {
-	takeWork  analysis.TakeWork
-	work      *agentHistory
-	role      string
-	citations *documentReader
-	partition int
-	prior     string
-	disputes  map[string][]string
-	h         *Handler
-	guide     *guide.Pack
-	limits    Limits
-	job       analysis.Job
-	deadline  time.Time
-	tools     *toolWork
-	places    *places
+	takeWork    analysis.TakeWork
+	work        *agentHistory
+	role        string
+	citations   *documentReader
+	partition   int
+	prior       string
+	disputes    map[string][]string
+	initial     *assessment
+	currentTask string
+	h           *Handler
+	guide       *guide.Pack
+	limits      Limits
+	job         analysis.Job
+	deadline    time.Time
+	tools       *toolWork
+	places      *places
 	// kept is the saved checklist and the recipes the project keeps, earlier
 	// what its last analysis left.
 	kept    *kept
@@ -248,6 +250,7 @@ func (a *attempt) stage(ctx context.Context, order int, spec analysis.TaskSpec, 
 		return analysis.TaskResult{Status: domain.TaskCancelled, Reason: pack.ReasonCancelled}
 	}
 	st := &a.guide.Stages[order]
+	a.currentTask = spec.Key
 	started := time.Now().UTC()
 	a.tell = tell
 	a.prepare()
@@ -263,16 +266,33 @@ func (a *attempt) stage(ctx context.Context, order int, spec analysis.TaskSpec, 
 	a.tellCarried(st.ID, &f)
 	a.tellCandidates(st.ID, &f)
 	a.change.tell(st.ID, &f, a.before)
-	out := a.decide(ctx, st, f, runner)
+	var out outcome
+	if st.ID == "recheck" && a.initial != nil {
+		out = a.afterTrials(ctx, st, f, runner)
+	} else {
+		out = a.decide(ctx, st, f, runner)
+	}
+	if a.initial != nil && executionStage(st.ID) {
+		a.initial.complete(st.ID, &out)
+	}
 	a.before.Stages[st.ID] = &guide.StageResult{Status: out.Status, Reason: out.Reason, Unblock: out.Unblock, Lists: out.lists}
 	a.held[st.ID] = out.condition
 	if ctx.Err() != nil {
 		// Nothing of a cancelled stage is kept; the ones before it are.
 		return analysis.TaskResult{Status: domain.TaskCancelled, Reason: pack.ReasonCancelled}
 	}
-	files, err := a.write(st, order, spec, f, out, started)
+	files, err := a.write(st, order, spec, f, &out, started)
 	if err != nil {
 		return pack.Failed(analysis.ReasonHandlerError)
+	}
+	if spec.Key == stagedoc.JudgmentTask {
+		// The first conclusions are input to selected trials only. They
+		// cannot be mistaken for a final decision in the common result.
+		a.initial = a.assess(out)
+		delete(a.before.Stages, st.ID)
+		delete(a.held, st.ID)
+	} else if a.initial != nil && executionStage(st.ID) {
+		a.initial.collect(out)
 	}
 	return analysis.TaskResult{Status: out.status, Reason: out.reason, Artifacts: files, Limitations: out.limitations, StoppedAtLimit: out.stopped, RecordStatus: out.Status}
 }
@@ -329,10 +349,17 @@ func (a *attempt) decide(ctx context.Context, st *guide.Stage, f facts, runner e
 			return a.inspect(ctx, st, f, runner)
 		case domain.StageRecheck:
 			return a.judge(ctx, st, f, runner, shares, over)
-		case domain.StageEnvironment, domain.StageBuild, domain.StageStaticAnalysis:
+		case domain.StageEnvironment, domain.StageBuild, domain.StageStaticAnalysis, domain.StageTest, domain.StageApp, domain.StageLoad:
 			role := st.ID
-			if role == "static_analysis" {
+			switch domain.Stage(st.ID) {
+			case domain.StageStaticAnalysis:
 				role = "checks"
+			case domain.StageTest:
+				role = "functional"
+			case domain.StageApp:
+				role = "journey_qa"
+			case domain.StageLoad:
+				role = "resilience"
 			}
 			assigned, ok := a.assignment(st, role)
 			if !ok {
@@ -492,7 +519,7 @@ func (a *attempt) without(st *guide.Stage, f facts, c condition, status string) 
 func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner executor.Runner, shares []guide.Share, over []guide.Entry, commands bool, lacking string) outcome {
 	out := outcome{first: len(a.evidence.commands())}
 	before := a.change.before(st.ID, a.before)
-	dir := filepath.Join(a.dir(), st.ID, a.role)
+	dir := filepath.Join(a.dir(), strings.TrimPrefix(a.currentTask, stagedoc.TaskPrefix), a.role)
 	if a.partition > 0 && st.ID != "documents" {
 		dir = filepath.Join(dir, fmt.Sprint(a.partition))
 	}
@@ -501,6 +528,17 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 	}
 	book := a.guide.NewBook(st, a.before, a.world(f))
 	a.open(st.ID, book)
+	if a.initial != nil && st.ID == "test" {
+		selected, rest := a.initial.additional(before, a.limits.Batch)
+		if len(selected) > 0 {
+			shares = selected
+			for _, item := range rest {
+				if err := book.Put("checks", guide.Entry{"checklist_id": item.Str("id"), "result": "no_test", "note": "기본 검사와 별도로 실행할 추가 시험 대상에 포함하지 않았다"}); err != nil {
+					return a.without(st, f, conditionOf(ReasonWorkspace), guide.StatusNotDone)
+				}
+			}
+		}
+	}
 	book.OnRecord(func(l map[string][]guide.Entry) error { return replaceFile(filepath.Join(dir, "records.json"), l) })
 	var turns []guide.Turn
 	var failed, broken string
@@ -561,18 +599,25 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			a.tell(i+1, firstTurns)
 		}
 		out.begun = append(out.begun, len(a.evidence.commands()))
-		t := talk{role: a.role, citations: a.citations, review: review, number: len(out.talks) + 1, stage: st, share: share, book: book, source: a.view, mask: a.mask, commands: commands,
+		data, targets := a.initial.work(st, share, f, i == 0)
+		var observations []stagedoc.Trial
+		if st.Per == guide.PerProblem && a.initial != nil {
+			for _, e := range share[st.Each[0]] {
+				observations = append(observations, a.initial.observations(e.Str("id"))...)
+			}
+		}
+		t := talk{targets: targets, observations: observations, role: a.role, citations: a.citations, review: review, number: len(out.talks) + 1, stage: st, share: share, book: book, source: a.view, mask: a.mask, commands: commands,
 			packages: st.ID == string(domain.StageBuild), database: st.ID == string(domain.StageApp), evidence: a.evidence, spaces: a.evidence.spaces, model: a.h.cfg.Model,
 			scratch: a.job.Scratch, protect: []string{a.job.Snapshot.SnapshotDir},
-			limit: within, deadline: deadline, hold: a.limits.Hold, once: a.failures > 0 && !a.answered || rest != nil, pictures: pictures, taskID: stagedoc.TaskPrefix + st.ID, epoch: a.job.Epoch,
+			limit: within, deadline: deadline, hold: a.limits.Hold, once: a.failures > 0 && !a.answered || rest != nil, pictures: pictures, taskID: a.currentTask, epoch: a.job.Epoch,
 			gaps: func() []guide.Gap {
 				return append(a.guide.Missing(st, before, f.known(book.Lists()), share, f.Order), guide.UnfoundGap(book.Unfound())...)
 			},
 			unseen:     func() []string { return a.guide.Unseen(st, before, book.Lists(), share) },
 			unanswered: func() []guide.Entry { return a.guide.Unanswered(st, before, book.Lists()) },
 			prompt: func(tools []string, minutes int) (string, error) {
-				in := promptInput{peer: a.job.Revision != nil, review: review, pack: a.guide, stage: st, before: before, facts: a.earlier.known(st, share, a.earlier.missed(st.ID, share, book.Lists(), f)), share: share, tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
-				if (i > 0 || rest != nil) && st.Per != guide.PerProblem {
+				in := promptInput{peer: a.job.Revision != nil, review: review, pack: a.guide, stage: st, before: before, facts: a.earlier.known(st, share, a.earlier.missed(st.ID, share, book.Lists(), data)), share: share, tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
+				if (i > 0 || rest != nil) && st.Per != guide.PerProblem && !(a.initial != nil && st.ID == "test") {
 					// Problems are argued again independently of each other.
 					in.earlier = book.Lists()
 				}
@@ -856,13 +901,9 @@ func (a *attempt) fill(st *guide.Stage, book *guide.Book, f facts, shares []guid
 
 // write saves the stage's record with the outputs and pictures of its
 // commands.
-func (a *attempt) write(st *guide.Stage, order int, spec analysis.TaskSpec, f facts, out outcome, started time.Time) ([]analysis.ArtifactFile, error) {
-	dir := filepath.Join(a.dir(), st.ID)
+func (a *attempt) write(st *guide.Stage, order int, spec analysis.TaskSpec, f facts, out *outcome, started time.Time) ([]analysis.ArtifactFile, error) {
+	dir := filepath.Join(a.dir(), strings.TrimPrefix(spec.Key, stagedoc.TaskPrefix))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	part, err := a.guide.EncodeStage(st.ID, a.before.Stages[st.ID])
-	if err != nil {
 		return nil, err
 	}
 	commands, files, err := a.evidence.save(filepath.Join(dir, "commands"), out.first, func(n int) int {
@@ -877,6 +918,19 @@ func (a *attempt) write(st *guide.Stage, order int, spec analysis.TaskSpec, f fa
 	if err != nil {
 		return nil, err
 	}
+	if a.initial != nil && executionStage(st.ID) {
+		// File retention limits cannot turn an unsaved output into proof.
+		// Preserve the experiment plan even when the observation was lost.
+		if dropUnsaved(out.talks, commands) {
+			out.incompleteTrial("관측 명령의 전체 출력을 보존하지 못했다")
+			r := a.before.Stages[st.ID]
+			r.Status, r.Reason = out.Status, out.Reason
+		}
+	}
+	part, err := a.guide.EncodeStage(st.ID, a.before.Stages[st.ID])
+	if err != nil {
+		return nil, err
+	}
 	digest := a.guide.SHA256
 	if a.job.Revision != nil {
 		digest = a.job.Revision.GuideSHA256
@@ -885,6 +939,9 @@ func (a *attempt) write(st *guide.Stage, order int, spec analysis.TaskSpec, f fa
 		GuideSHA256: digest, Project: stagedoc.Project(a.before.Project), Result: part, Why: out.Why, Condition: out.condition, Changes: out.Changes,
 		StartedAt: started, EndedAt: time.Now().UTC(), Conversations: out.talks, Commands: commands, ChangedFiles: slices.Clone(out.changed), Findings: f.Findings, Limitations: out.limitations, Saved: a.kept.record(st.ID),
 		Earlier: a.earlier.record(st.ID), Change: a.change.record(st.ID, a.before.Stages[st.ID])}
+	if spec.Key == stagedoc.JudgmentTask {
+		d.Title = spec.Title
+	}
 	if domain.Stage(st.ID) == domain.StageBuild {
 		a.prepared = a.preparation(commands, out.lists["recipes"])
 		d.Preparation = a.prepared
