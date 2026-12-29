@@ -115,6 +115,18 @@ func (c ReviewedClaim) Overlaps(other ReviewedClaim) bool {
 // exact pair. Recheck the original evidence against the final claims.
 func MatchingSuggestions(sessions []Conversation, stable map[string]Cause, claims map[string]ReviewedClaim) map[string]string {
 	pairs := make(map[string]string)
+	for note, other := range jointCauses(sessions, stable) {
+		if claims[note].Standing.Item == guide.ItemImprovement && claims[note].sameCorrection(claims[other.ProblemID], other.Location) {
+			pairs[note] = other.ProblemID
+		}
+	}
+	return pairs
+}
+
+// Each side points to its only peer in the same completed judgment.
+// Sharing a line or obtaining matching digests in separate sessions is insufficient.
+func jointCauses(sessions []Conversation, stable map[string]Cause) map[string]Cause {
+	pairs := make(map[string]Cause)
 	if len(stable) < 2 {
 		return pairs
 	}
@@ -131,21 +143,20 @@ func MatchingSuggestions(sessions []Conversation, stable map[string]Cause, claim
 			continue
 		}
 		for _, cause := range c.Causes {
-			note := cause.ProblemID
-			if claims[note].Standing.Item != guide.ItemImprovement || stable[note] != cause {
+			id := cause.ProblemID
+			if stable[id] != cause {
 				continue
 			}
 			ids := records[key{cause.Signature, cause.Location}]
 			if len(ids) != 2 {
 				continue
 			}
-			issue := ids[0]
-			if issue == note {
-				issue = ids[1]
+			peer := ids[0]
+			if peer == id {
+				peer = ids[1]
 			}
-			if slices.Contains(c.Share, note) && slices.Contains(c.Share, issue) && slices.Contains(c.Causes, stable[issue]) &&
-				claims[note].sameCorrection(claims[issue], cause.Location) {
-				pairs[note] = issue
+			if slices.Contains(c.Share, id) && slices.Contains(c.Share, peer) && slices.Contains(c.Causes, stable[peer]) {
+				pairs[id] = stable[peer]
 			}
 		}
 	}
@@ -160,6 +171,10 @@ func (note ReviewedClaim) sameCorrection(issue ReviewedClaim, location string) b
 		strings.TrimSpace(note.UserHarm) == "" || note.UserHarm != issue.UserHarm {
 		return false
 	}
+	return note.cites(location) && issue.cites(location)
+}
+
+func (c ReviewedClaim) cites(location string) bool {
 	at, ok := guide.ParsePlace(location)
 	if !ok || at.Start <= 0 || at.Start != at.End || DocumentPath(at.Path) {
 		return false
@@ -167,13 +182,13 @@ func (note ReviewedClaim) sameCorrection(issue ReviewedClaim, location string) b
 	includes := func(span guide.Place) bool {
 		return span.Path == at.Path && span.Start <= at.Start && at.Start <= span.End
 	}
-	return slices.ContainsFunc(note.Lines, includes) && slices.ContainsFunc(issue.Lines, includes)
+	return slices.ContainsFunc(c.Lines, includes)
 }
 
 // CodeRepresentatives can attach corroborating suggestions to the issue they
 // describe. This is not used to establish usage, or to bridge QA results.
 func CodeRepresentatives(sessions []Conversation, claims map[string]ReviewedClaim, stable map[string]Cause) map[string]string {
-	return representatives(sessions, claims, MatchingSuggestions(sessions, stable, claims))
+	return representatives(sessions, claims, MatchingSuggestions(sessions, stable, claims), nil)
 }
 
 // Representatives intersects two independent partitions. There is no
@@ -181,10 +196,10 @@ func CodeRepresentatives(sessions []Conversation, claims map[string]ReviewedClai
 // each claim and takes precedence over a matching phrase in a smaller batch.
 // A changed or missing judgment can invalidate the entire original match.
 func Representatives(sessions []Conversation, claims map[string]ReviewedClaim) map[string]string {
-	return representatives(sessions, claims, nil)
+	return representatives(sessions, claims, nil, nil)
 }
 
-func representatives(sessions []Conversation, claims map[string]ReviewedClaim, suggestions map[string]string) map[string]string {
+func representatives(sessions []Conversation, claims map[string]ReviewedClaim, suggestions map[string]string, pending map[string]reproducedPair) map[string]string {
 	type vote struct{ effect, remedy int }
 	exactPair := map[int]bool{}
 	votes := map[string]vote{}
@@ -222,6 +237,11 @@ func representatives(sessions []Conversation, claims map[string]ReviewedClaim, s
 	result := map[string]string{}
 	groups := map[vote][]string{}
 	for id, v := range votes {
+		// Resolve the reproduced errors on their own merits. Disagreement
+		// about an optional suggestion must not split an agreed error pair.
+		if _, ok := pending[id]; ok {
+			continue
+		}
 		result[id] = id
 		if v.effect > 0 && v.remedy > 0 {
 			groups[v] = append(groups[v], id)
@@ -272,8 +292,9 @@ func joinClaims(result map[string]string, ids []string, claims map[string]Review
 // A QA observation can extend a single accepted group. It cannot act as
 // a bridge between earlier decisions, or detach an individual member from
 // its group. Recheck the shared implementation line across every member.
-func TrialRepresentatives(first map[string]string, sessions []Conversation, claims map[string]ReviewedClaim) map[string]string {
-	later := Representatives(sessions, claims)
+func TrialRepresentatives(first map[string]string, initial, sessions []Conversation, claims map[string]ReviewedClaim) map[string]string {
+	notes := TrialSuggestions(first, initial, sessions, claims)
+	later := representatives(sessions, claims, nil, notes)
 	if len(later) == 0 {
 		return first
 	}
@@ -312,6 +333,11 @@ func TrialRepresentatives(first map[string]string, sessions []Conversation, clai
 		}
 		if !conflict {
 			joinClaims(result, append(ids, prior[existing]...), claims)
+		}
+	}
+	for note, pair := range notes {
+		if head := result[pair.issue]; head != "" && result[pair.trial] == head && pair.agreed(note, sessions) {
+			result[note] = head
 		}
 	}
 	return result

@@ -123,7 +123,7 @@ func TestTrialMatchesNeverBridgeEarlierDecisions(t *testing.T) {
 				records[0].Equivalence.Groups = [][]string{}
 			}
 			for range 2 {
-				out := TrialRepresentatives(before, records, rows)
+				out := TrialRepresentatives(before, nil, records, rows)
 				if before["secondary"] != "p" || out["other"] != "other" || out["p"] != out["secondary"] {
 					t.Fatalf("changed an earlier link: %v", out)
 				}
