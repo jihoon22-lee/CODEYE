@@ -10,9 +10,63 @@ import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
+import evaluation_slots
 import instance_model_smoke
 from private_install import private_install, stop_child
 from soak_native import SoakSession, check_db, compare, measure, pressure, run_once
+
+
+class TestEvaluationSlots(unittest.TestCase):
+    def setUp(self):
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, HOME=str(home), USERPROFILE=str(home)))
+
+    def test_shared_between_instances_and_released_on_process_exit(self):
+        script = str(Path(evaluation_slots.__file__).resolve())
+        program = "import sys; print(sys.argv[1], flush=True); sys.stdin.readline()"
+        # A real child holds two inherited locks. Neither checkout nor the
+        # temporary home the evaluated program uses for its service matters.
+        with subprocess.Popen([sys.executable, script, "--slots", "2", "--",
+                               sys.executable, "-c", program, "ready with spaces"],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
+            try:
+                self.assertEqual(child.stdout.readline().strip(), "ready with spaces")
+                with self.assertRaises(TimeoutError), evaluation_slots.reserve(2, timeout=0):
+                    self.fail("overcommitted")
+                with evaluation_slots.reserve(1, timeout=0):
+                    with self.assertRaises(TimeoutError), evaluation_slots.reserve(1, timeout=0):
+                        self.fail("fourth slot")
+            finally:
+                child.kill()
+                child.wait(timeout=10)
+        with evaluation_slots.reserve(3, timeout=0) as seats:
+            self.assertEqual(len(seats), 3)
+
+    def test_partial_acquisition_and_error_do_not_keep_slots(self):
+        for n in (0, -1, 4, True):
+            with self.assertRaises(ValueError), evaluation_slots.reserve(n):
+                self.fail("invalid capacity")
+        with evaluation_slots.reserve(2):
+            with self.assertRaises(TimeoutError), evaluation_slots.reserve(2, timeout=0):
+                self.fail("not enough slots")
+            with self.assertRaisesRegex(RuntimeError, "interrupted"), evaluation_slots.reserve(1, timeout=0):
+                raise RuntimeError("interrupted")
+            with evaluation_slots.reserve(1, timeout=0):
+                pass
+
+    def test_mock_never_takes_a_real_slot(self):
+        def check(*_args):
+            with evaluation_slots.reserve(3, timeout=0):
+                return True
+
+        with patch.object(instance_model_smoke, "run_install", side_effect=check):
+            with patch.object(instance_model_smoke, "REAL", ""):
+                self.assertTrue(instance_model_smoke.run(None, None, None, None))
+            with patch.object(instance_model_smoke, "REAL", "configured"):
+                with self.assertRaises(TimeoutError):
+                    instance_model_smoke.run(None, None, None, None)
+        with evaluation_slots.reserve(3, timeout=0):
+            pass
 
 
 class TestModelFailure(unittest.TestCase):
