@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -281,15 +282,26 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 	}
 	if p.usage != nil {
 		var v guide.Entry
-		if in.List != listVerdicts || json.Unmarshal(in.Entry, &v) != nil || p.subjects[v.Str("problem_id")] == nil ||
-			in.Cause != nil || in.NeedsTrial || in.TrialStage != "" || !useDecision(v) {
-			return refusedText(refuseEntry, "배정된 사용 경로만 confirmed_by_code 또는 unconfirmed로 대조한다. 심각도, 명령, 추가 시험이나 제외 여부를 정하지 않는다.")
+		if in.List != listVerdicts || json.Unmarshal(in.Entry, &v) != nil || p.subjects[v.Str("problem_id")] == nil {
+			return refusedText(refuseEntry, "list는 verdicts다. entry.problem_id에 이번 대화의 ID를 그대로 적는다. 배정된 ID · "+strings.Join(slices.Sorted(maps.Keys(p.subjects)), ", "))
 		}
-		if doc, ok := p.terms[v.Str("problem_id")]; ok && v.Str("verdict") == guide.VerdictByCode && !p.usage.supportsDocument(v, in.Use, doc) {
-			return refusedText(refuseEntry, "문서 차이는 document.location 안의 약속을 rule_location과 rule_quote로 인용한다. setup이면 명시된 시작 조건(stated)과 준비 후에도 발생하는 문제(prepared)를 구분한다. 필요한 도구가 없을 때만 실패하고 그 환경을 보장하지 않았다면 unconfirmed로 남긴다.")
+		id := v.Str("problem_id")
+		retry := func(reason string) stagetools.Result {
+			return refusedText(refuseEntry, "problem_id "+id+" · "+reason+" 근거가 부족하면 use를 생략하고 entry에 같은 problem_id, verdict=unconfirmed, occurs와 확인하지 못한 이유(reason)를 적는다.")
 		}
-		if v.Str("verdict") == guide.VerdictByCode && !p.usage.supportsUse(v, in.Use) {
-			return refusedText(refuseEntry, "entry 옆의 use에 basis, condition과 두 근거를 적는다. location과 quote에는 그 입력이 가능하다는 원문, rule_location과 rule_quote에는 지켜야 하는 동작을 뒷받침하는 별도 원문을 넣는다. 변경 전 값을 다시 쓰는 조건이면 prior_read로 적고 read_location·read_quote에 처음 읽는 곳, change_location·change_quote에 중간 변경, location·quote에 이전 값의 실제 사용을 따로 인용한다. 모든 위치를 직접 읽고 entry.locations에도 쓴다. 하나라도 부족하면 unconfirmed로 남긴다.")
+		if in.Cause != nil || in.NeedsTrial || in.TrialStage != "" || !useDecision(v) {
+			return retry("verdict는 confirmed_by_code 또는 unconfirmed다. 코드로 확정할 때는 entry.locations에 구현 위치를 포함한다. severity, evidence, common_cause와 시험 요청 필드는 생략한다.")
+		}
+		if v.Str("verdict") == guide.VerdictByCode {
+			if doc, ok := p.terms[id]; ok && !p.usage.supportsDocument(v, in.Use, doc) {
+				if doc.location == "" {
+					return retry("이 항목에는 대조할 문서 원문 위치가 없다.")
+				}
+				return retry("문서 차이는 document.location 안의 약속을 rule_location과 rule_quote로 인용한다. setup이면 명시된 시작 조건(stated)과 준비 후에도 발생하는 문제(prepared)를 구분한다.")
+			}
+			if reason := p.usage.useGap(v, in.Use); reason != "" {
+				return retry(reason)
+			}
 		}
 	}
 	if p.trials != nil && p.stage.ID == "test" && in.List == "checks" {

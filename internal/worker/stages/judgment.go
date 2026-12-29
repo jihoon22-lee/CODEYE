@@ -128,19 +128,24 @@ func (a *attempt) settleJudgments(ctx context.Context, st *guide.Stage, f facts,
 // A reader can return several batches. Keep each accepted, individually
 // checked opinion, including a stated uncertainty, even when the reader
 // cannot finish another case. Never infer a decision from its share alone.
-func (s submission) collectOpinions(dst map[string]guide.Entry) {
-	finished := map[string]bool{}
+func (s submission) finishedShares(role string) map[string]string {
+	finished := map[string]string{}
 	for _, c := range s.talks {
-		if c.Role != "referee" || c.Discarded || c.Ended != "" || c.Records == 0 || c.Finish == nil ||
+		if c.Role != role || c.Discarded || c.Ended != "" || c.Records == 0 || c.Finish == nil ||
 			(c.Finish.Status != guide.StatusDone && c.Finish.Status != guide.StatusPartial) {
 			continue
 		}
 		for _, id := range c.Share {
-			finished[id] = true
+			finished[id] = c.Finish.Status
 		}
 	}
+	return finished
+}
+
+func (s submission) collectOpinions(dst map[string]guide.Entry) {
+	finished := s.finishedShares("referee")
 	for _, v := range s.lists[listVerdicts] {
-		if id := v.Str("problem_id"); finished[id] && !excludesProblem(v.Str("verdict")) {
+		if id := v.Str("problem_id"); finished[id] != "" && !excludesProblem(v.Str("verdict")) {
 			dst[id] = v
 		}
 	}
