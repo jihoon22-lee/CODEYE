@@ -40,6 +40,83 @@ func allClaims(g *guide.Pack, r *guide.Result) []guide.Entry {
 	return out
 }
 
+// A present key with an empty stage requests automatic routing. Additional
+// coverage selected by the platform is not a requirement of the reviewer.
+func requestedTrials(talks []stagedoc.Conversation) map[string]string {
+	stages := map[string]string{}
+	for _, c := range talks {
+		if c.Discarded || c.Finish == nil {
+			continue
+		}
+		for _, id := range c.NeedsTrial {
+			stages[id] = c.TrialStages[id]
+		}
+	}
+	return stages
+}
+
+// A repeat after a failed control can still supply a valid comparison.
+// Keep contradictory observations distinct from missing evidence.
+func trialResults(p guide.Entry, observations []stagedoc.Trial) (matched, differed bool) {
+	for _, t := range observations {
+		if t.ProblemID != p.Str("id") || !t.Observed() || t.Condition != normalized(p.Str("condition")) || t.ControlActual != t.ControlExpected {
+			continue
+		}
+		if t.Actual == t.Expected {
+			matched = true
+		} else {
+			differed = true
+		}
+	}
+	return matched, differed
+}
+
+// Resolve conflicts before comparing causes or asking another reader to
+// confirm a usage path. A passing experiment is not proof of an exclusion.
+func (a *attempt) checkTrialDecisions(out *outcome, subject string, shares []guide.Share) {
+	talks := out.talks
+	if a.initial != nil {
+		talks = a.initial.first.talks
+	}
+	requested := requestedTrials(talks)
+	problems := map[string]guide.Entry{}
+	for _, share := range shares {
+		for _, p := range share[subject] {
+			problems[p.Str("id")] = p
+		}
+	}
+	for i, v := range out.lists[listVerdicts] {
+		id := v.Str("problem_id")
+		p := problems[id]
+		s := guide.Stand(p, v)
+		if p == nil || !s.Confirmed() || s.Item == guide.ItemImprovement {
+			continue
+		}
+		_, required := requested[id]
+		observations := a.initial.observations(id)
+		matched, differed := trialResults(p, observations)
+		var why string
+		switch {
+		case matched && differed:
+			why = "같은 조건에서 실행 결과가 엇갈렸다"
+		case matched:
+			why = "문제 조건과 정상 대조가 모두 기대대로 동작해 코드 판단과 일치하지 않는다"
+		case required && !differed && len(observations) > 0:
+			why = "정상 대조가 성립하지 않아 요청한 실행으로는 문제를 확인하지 못했다"
+		case required && !differed:
+			why = "이 조건의 판정에는 정상 입력과의 실행 대조가 필요하다"
+		default:
+			continue
+		}
+		held := maps.Clone(v)
+		held["verdict"] = guide.VerdictUnconfirmed
+		held["reason"] = why + ". 검토 의견 · " + short(v.Str("reason"), 1200)
+		delete(held, "broken_promise")
+		delete(held, "user_harm")
+		out.lists[listVerdicts][i] = held
+	}
+}
+
 func (a *attempt) assess(out outcome) *assessment {
 	h := &assessment{first: out, original: map[string]bool{}}
 	decisions := map[string]guide.Entry{}
@@ -48,17 +125,7 @@ func (a *attempt) assess(out outcome) *assessment {
 	}
 	h.causes = stagedoc.AcceptedCauses(out.talks)
 	h.representatives = stagedoc.CodeRepresentatives(out.talks, a.reviewedClaims(out.lists[listVerdicts]), h.causes)
-	requested := map[string]bool{}
-	stages := map[string]string{}
-	for _, c := range out.talks {
-		if c.Discarded || c.Finish == nil {
-			continue
-		}
-		for _, id := range c.NeedsTrial {
-			requested[id] = true
-			stages[id] = c.TrialStages[id]
-		}
-	}
+	stages := requestedTrials(out.talks)
 	checks := a.before.List("checklist.items")
 	seen := map[string]bool{}
 	for _, e := range allClaims(a.guide, a.before) {
@@ -70,7 +137,7 @@ func (a *attempt) assess(out outcome) *assessment {
 			continue
 		}
 		high := s.Severity == "high" || s.Severity == "critical"
-		if len(a.disputes[id]) == 0 && !requested[id] && !high && s.Verdict != guide.VerdictUnconfirmed {
+		if _, requested := stages[id]; len(a.disputes[id]) == 0 && !requested && !high && s.Verdict != guide.VerdictUnconfirmed {
 			continue
 		}
 		if head, compared := h.representatives[id]; compared {

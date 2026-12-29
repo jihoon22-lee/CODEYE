@@ -334,6 +334,9 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 		if p.referee && excludesProblem(v.Str("verdict")) {
 			return refusedText(refuseEntry, "이견을 검토하는 대화에서는 문제를 제외하지 않는다. 반대 근거와 남은 의문은 unconfirmed의 reason에 적는다.")
 		}
+		if p.requests != nil && (in.NeedsTrial || in.TrialStage != "") && excludesProblem(v.Str("verdict")) {
+			return refusedText(refuseEntry, "실행이 필요한 문제는 먼저 제외할 수 없다. unconfirmed에 대조할 조건을 남기고 실행을 요청한다.")
+		}
 		if v.Str("verdict") == guide.VerdictReproduced {
 			id := v.Str("problem_id")
 			bound := slices.ContainsFunc(p.observations, func(q stagedoc.Trial) bool {

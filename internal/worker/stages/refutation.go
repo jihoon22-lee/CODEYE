@@ -140,6 +140,7 @@ func linkedPlaces(path string, from, to []string) bool {
 // Keep line ranges and command numbers, never a second copy of the text.
 type reviewEvidence struct {
 	problem  guide.Entry
+	differed bool
 	mu       sync.Mutex
 	lines    map[string][]stagetools.LineRange
 	commands map[string]bool
@@ -238,6 +239,9 @@ type comparison struct {
 func (d *documentReader) exclusionGap(v guide.Entry, c comparison) string {
 	switch c.Behavior {
 	case "absent":
+		if d.seen.differed {
+			return "정상 대조가 맞고 원래 조건에서 차이가 관측됐다. absent로 제외할 수 없다. 관측한 동작이 명세와 같다면 present로 해당 규칙을 인용한다."
+		}
 		if c.RuleLocation != "" || c.RuleQuote != "" {
 			return "원래 동작이 일어나지만 약속에 맞는다는 근거라면 comparison.behavior는 present다. absent에는 rule_location과 rule_quote를 쓰지 않는다."
 		}

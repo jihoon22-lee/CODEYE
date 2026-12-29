@@ -174,8 +174,30 @@ func TestPlanLocksComparisonFieldsBeforeRunning(t *testing.T) {
 	}
 }
 
+func TestTrialResultsRequireTheOriginalConditionAndValidControl(t *testing.T) {
+	p := guide.Entry{"id": "month", "condition": "월말  변경"}
+	trial := stagedoc.Trial{ProblemID: "month", Condition: "월말 변경", Expected: "days=30", Actual: "days=31",
+		ControlExpected: "days=7", ControlActual: "days=7", Experiment: "C1", Normal: "C2"}
+	other, differentInput, interrupted, failed := trial, trial, trial, trial
+	other.ProblemID = "week"
+	differentInput.Condition = "월초 변경"
+	interrupted.Normal = ""
+	failed.ControlActual = "days=6"
+	if matched, differed := trialResults(p, []stagedoc.Trial{other, differentInput, interrupted, failed}); matched || differed {
+		t.Error("unrelated or incomplete observations used as evidence")
+	}
+	if matched, differed := trialResults(p, []stagedoc.Trial{failed, trial}); matched || !differed {
+		t.Error("failed setup overrode the successful repeat")
+	}
+	pass := trial
+	pass.Actual = pass.Expected
+	if matched, differed := trialResults(p, []stagedoc.Trial{pass, trial}); !matched || !differed {
+		t.Error("conflicting observations were lost")
+	}
+}
+
 func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
-	for _, variant := range []string{"difference", "matched", "bad-control", "repeat", "interrupted", "extra-field", "bad-quotes", "line"} {
+	for _, variant := range []string{"difference", "matched", "bad-control", "repeat", "interrupted", "extra-field", "bad-quotes", "line", "deny-absence"} {
 		t.Run(variant, func(t *testing.T) {
 			var follow bool
 			pending := variant == "interrupted" || variant == "extra-field" || variant == "bad-quotes"
@@ -196,6 +218,25 @@ func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
 						t.Errorf("unrelated case or missing trial: %v", c.share())
 					}
 					for _, id := range c.share() {
+						if !follow && id == "case-0" {
+							no := object{"problem_id": id, "verdict": "wrong", "occurs": "none", "reason": "실행 대조 필요", "locations": []string{"app/main.py:4"}}
+							denied("record", object{"list": listVerdicts, "entry": no, "needs_trial": true})
+							denied("record", object{"list": listVerdicts, "entry": no, "trial_stage": "test"})
+						}
+						if follow && variant == "deny-absence" {
+							no := object{"problem_id": id, "verdict": "wrong", "occurs": "none", "reason": "재고는 그대로다", "locations": []string{"app/main.py:4"}}
+							args := reviewRecord(c, no)
+							if check, ok := args["comparison"].(object); ok {
+								check["behavior"] = "absent"
+								if msg, refused := c.try("record", args); !refused || !strings.Contains(msg, "absent") {
+									t.Errorf("ignored a controlled difference: %s", msg)
+								}
+								c.record(listVerdicts, object{"problem_id": id, "verdict": "unconfirmed", "occurs": "usual", "reason": "실행과 코드가 다르다"})
+							} else {
+								c.use("record", args)
+							}
+							continue
+						}
 						v := object{"problem_id": id, "verdict": "reproduced", "occurs": "usual", "reason": "수량 계산을 대조했다", "broken_promise": "수량이 늘지 않는다", "user_harm": "수량 증가", "locations": []string{"app/main.py:4"}, "evidence": []string{"C1", "C2"}}
 						denied("record", object{"list": "verdicts", "entry": v})
 						if follow {
@@ -322,6 +363,11 @@ func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
 			if a.before.Stages["recheck"] != nil || len(a.initial.requests) != 1 || len(r.docs["judgment"].Conversations) != 1 {
 				t.Fatalf("bad first decision: %+v", a.initial.requests)
 			}
+			for _, v := range a.initial.first.lists[listVerdicts] {
+				if v.Str("problem_id") == "case-0" && v.Str("verdict") != guide.VerdictUnconfirmed {
+					t.Error("an interrupted run would publish an assertion still awaiting QA")
+				}
+			}
 			r.run(stageTask("test"))
 			if (pending || variant == "bad-control") && r.parts["test"].Status != "partial" {
 				t.Fatalf("incomplete comparison presented as finished: %s", r.parts["test"].Status)
@@ -347,8 +393,25 @@ func TestObservedTrialsUpdateOnlyTheirOwnDecision(t *testing.T) {
 				t.Error("unneeded or missing follow-up")
 			}
 			for _, v := range final {
-				if (v["verdict"] == "reproduced") != ((variant == "difference" || variant == "repeat" || variant == "line") && v["problem_id"] == "case-0") {
-					t.Errorf("unsupported verdict %+v", v)
+				reason := guide.Entry(v).Str("reason")
+				want := "confirmed_by_code"
+				if v["problem_id"] == "case-0" {
+					want = "unconfirmed"
+					if variant == "difference" || variant == "repeat" || variant == "line" {
+						want = "reproduced"
+					}
+				}
+				if v["verdict"] != want {
+					t.Errorf("want %s, got %+v", want, v)
+				}
+				if want == "unconfirmed" && (v["broken_promise"] != nil || v["user_harm"] != nil || !strings.Contains(reason, "수량 계산을 대조했다")) {
+					t.Errorf("invalid provisional explanation: %+v", v)
+				}
+				if want == "unconfirmed" && variant == "matched" && !strings.Contains(reason, "기대대로") {
+					t.Errorf("missing contradiction: %+v", v)
+				}
+				if want == "unconfirmed" && variant == "bad-control" && !strings.Contains(reason, "정상 대조가 성립하지 않아") {
+					t.Errorf("missing control failure: %+v", v)
 				}
 			}
 			if len(work.work) < 2 || !slices.Contains(work.work[1].Predecessors, work.work[0].Key) {
