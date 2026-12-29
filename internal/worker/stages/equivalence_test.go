@@ -82,6 +82,161 @@ func TestCrossBatchReviewIsIndependentAndKeepsIndividualClaims(t *testing.T) {
 	}
 }
 
+func TestSharedCauseSeeksIndependentReadings(t *testing.T) {
+	r := newRig(t, testBase(), Limits{Batch: 4}, func(c *chat) opencode.Reply {
+		prompt := c.texts[0]
+		if strings.Contains(prompt, "대조만 맡는다") {
+			if strings.Contains(prompt, "먼저 계산한다") || strings.Contains(prompt, "case-0") || strings.Contains(prompt, "제외할 제목") {
+				t.Error("judgment or unassigned claim leaked")
+			}
+			c.record("groups", object{"sets": [][]int{{1, 2}}})
+			return c.finish("done", "", "")
+		}
+		c.use("read_file", object{"path": "app/main.py", "start_line": 1, "end_line": 5})
+		for _, id := range c.share() {
+			v := object{"problem_id": id, "verdict": "confirmed_by_code", "occurs": "usual", "reason": "먼저 계산한다", "locations": []string{"app/main.py:4"}, "broken_promise": "재고가 늘지 않는다", "user_harm": "재고 증가"}
+			if id == "case-2" {
+				c.record("verdicts", v)
+				continue
+			}
+			c.use("record", object{"list": "verdicts", "entry": v, "common_cause": object{"location": "app/main.py:4", "cause": "수량 검사 순서", "trigger": "음수 수량 처리", "effect": "수량이 증가함"}})
+		}
+		return c.finish("done", "", "")
+	})
+	j := r.peer()
+	a := initialCases(r)
+	ps := a.before.Stages["code_review"].Lists["problems"]
+	ps[0]["title"], ps[1]["title"] = "음수 주문을 먼저 계산합니다", "주문하면 재고를 늘립니다"
+	ps[0]["severity"] = "critical"
+	ps[2]["title"] = "제외할 제목"
+	r.run(preliminary())
+	c := a.initial.first.talks
+	if len(j.work) != 3 || len(c) != 3 || len(c[0].Share) != 3 || len(c[0].Causes) != 2 {
+		t.Fatalf("received %d jobs, %d conversations", len(j.work), len(c))
+	}
+	for _, i := range []int{1, 2} {
+		if j.work[i].Resource != "read" || len(j.work[i].Predecessors) != 1 || len(c[i].Share) != 2 || c[i].Equivalence == nil {
+			t.Fatalf("unexpected comparison %+v", c[i])
+		}
+	}
+	if c[1].Role != stagedoc.ByEffect || c[2].Role != stagedoc.ByRemedy || c[1].Share[0] != c[2].Share[1] {
+		t.Fatal("missing independent roles or reversed order")
+	}
+	r.run(stageTask("recheck"))
+	if len(r.parts["recheck"].Lists[listVerdicts]) != 3 || len(a.articles()) != 2 || a.initial.representatives["case-1"] != "case-0" {
+		t.Fatal("lost a verdict, changed priority or combined an unsigned claim")
+	}
+}
+
+func TestSharedCauseKeepsPendingClaimsSeparateUntilQA(t *testing.T) {
+	r := newRig(t, testBase(), Limits{}, nil)
+	r.peer()
+	a := editorialCases(r, 3)
+	lists := a.before.Stages["recheck"].Lists
+	vs := lists[listVerdicts]
+	vs[0]["verdict"], vs[1]["verdict"] = "unconfirmed", "unconfirmed"
+	vs[0]["severity"], vs[1]["severity"] = "medium", "high"
+	x := stagedoc.Cause{ProblemID: "case-0", Location: "app/main.py:4", Signature: "same"}
+	y := x
+	y.ProblemID = "case-1"
+	done := &stagedoc.Finish{Status: guide.StatusDone}
+	first := stagedoc.Conversation{Role: "verdict", Number: 1, Share: []string{"case-0", "case-1", "case-2"}, Causes: []stagedoc.Cause{x, y}, Finish: done}
+	out := outcome{lists: lists, talks: []stagedoc.Conversation{first}}
+	rows := a.comparisonRows(out)
+	if len(rows) != 2 || rows[0].Str("id") != x.ProblemID || rows[1].Str("id") != y.ProblemID {
+		t.Fatalf("wrong comparison scope: %+v", rows)
+	}
+	for _, role := range []string{stagedoc.ByEffect, stagedoc.ByRemedy} {
+		pair := []string{x.ProblemID, y.ProblemID}
+		out.talks = append(out.talks, stagedoc.Conversation{Role: role, Share: pair, Finish: done, Equivalence: &stagedoc.Equivalence{Groups: [][]string{pair}}})
+	}
+	match := func() bool {
+		heads := stagedoc.Representatives(out.talks, a.reviewedClaims(vs))
+		return heads[x.ProblemID] == y.ProblemID && heads[y.ProblemID] == y.ProblemID
+	}
+	if match() || len(a.assess(out).requests) != 3 {
+		t.Fatal("deferred claims lost independent QA")
+	}
+	vs[0]["verdict"] = guide.VerdictReproduced
+	if match() {
+		t.Fatal("one observation resolved two claims")
+	}
+	vs[1]["verdict"] = guide.VerdictReproduced
+	if !match() {
+		t.Fatal("concordant observations failed to select the higher-priority representative")
+	}
+	vs[1]["locations"] = []any{"app/main.py:3"}
+	if match() {
+		t.Fatal("changed implementation accepted")
+	}
+	vs[1]["locations"] = []any{"app/main.py:4"}
+	out.talks[2].Equivalence.Groups = [][]string{}
+	if match() {
+		t.Fatal("split vote ignored")
+	}
+}
+
+func TestSharedCauseRequiresCompatibleReceipts(t *testing.T) {
+	for _, variant := range []string{"changed", "repeated", "differentLine", "document", "noDecision", "wrong", "fixed", "improvement", "outside", "incomplete", "discarded", "unassigned", "separate", "conflicting"} {
+		t.Run(variant, func(t *testing.T) {
+			r := newRig(t, testBase(), Limits{}, nil)
+			r.peer()
+			a := editorialCases(r, 2)
+			ps, vs := a.before.Stages["code_review"].Lists[listProblems], a.before.Stages["recheck"].Lists[listVerdicts]
+			vs[1]["verdict"] = "unconfirmed"
+			x := stagedoc.Cause{ProblemID: "case-0", Location: "app/main.py:4", Signature: "same"}
+			y := x
+			y.ProblemID = "case-1"
+			c := stagedoc.Conversation{Number: 1, Role: "verdict", Share: []string{x.ProblemID, y.ProblemID}, Finish: &stagedoc.Finish{Status: guide.StatusDone}}
+			var extra []stagedoc.Conversation
+			switch variant {
+			case "changed":
+				y.Signature = "other"
+			case "repeated":
+				y = x
+			case "differentLine":
+				vs[1]["locations"] = []any{"app/main.py:2"}
+			case "document":
+				x.Location, y.Location = "README.md:4", "README.md:4"
+				for i := range ps {
+					ps[i]["locations"], vs[i]["locations"] = []any{x.Location}, []any{x.Location}
+				}
+			case "noDecision":
+				delete(vs[1], "verdict")
+			case "wrong", "fixed":
+				vs[1]["verdict"] = variant
+			case "improvement":
+				ps[1]["result_item"] = guide.ItemImprovement
+			case "outside":
+				a.change = &change{}
+			case "incomplete":
+				c.Finish.Status = guide.StatusPartial
+			case "discarded":
+				c.Discarded = true
+			case "unassigned":
+				c.Share = c.Share[:1]
+			case "separate", "conflicting":
+				other := c
+				other.Number = 2
+				z := y
+				if variant == "conflicting" {
+					z.Signature = "another claim"
+				} else {
+					c.Share, other.Share = c.Share[:1], c.Share[1:]
+					y = x
+				}
+				other.Causes = []stagedoc.Cause{z}
+				extra = append(extra, other)
+			}
+			c.Causes = []stagedoc.Cause{x, y}
+			out := outcome{lists: a.before.Stages["recheck"].Lists, talks: append([]stagedoc.Conversation{c}, extra...)}
+			if rows := a.comparisonRows(out); len(rows) != 0 {
+				t.Fatalf("unrelated or unverified claims selected: %v", rows)
+			}
+		})
+	}
+}
+
 func TestMatchBatchesPreserveCompleteConditionsAndTheirIndexes(t *testing.T) {
 	var inputs []guide.Entry
 	for n := range 119 {
@@ -111,7 +266,7 @@ func TestMatchBatchesPreserveCompleteConditionsAndTheirIndexes(t *testing.T) {
 	}
 }
 
-func TestMatchAssignmentRequiresSeparateBatchesAndConfirmedEvidence(t *testing.T) {
+func TestUnsignedMatchRequiresSeparateBatchesAndConfirmedEvidence(t *testing.T) {
 	r := newRig(t, testBase(), Limits{}, nil)
 	r.peer()
 	a := editorialCases(r, 3)
