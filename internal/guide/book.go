@@ -238,6 +238,20 @@ func (b *Book) all() map[string][]Entry {
 	return out
 }
 
+// Submitted returns only records still attributed to a conversation.
+// A preset, an automatic fallback or a discarded write is not an opinion.
+func (b *Book) Submitted(list string) []Entry {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var entries []Entry
+	for _, k := range b.lists[list] {
+		if k.hand > 0 {
+			entries = append(entries, k.entry)
+		}
+	}
+	return entries
+}
+
 // Hand is the pen of one conversation.
 type Hand struct {
 	book  *Book

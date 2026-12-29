@@ -773,6 +773,11 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		a.carry(st, book)
 	}
 	out.lists = book.Lists()
+	if a.role == "referee" {
+		// Coverage includes missing assignments. The independent review
+		// itself must not take credit for verdicts inserted by fill.
+		out.lists[listVerdicts] = book.Submitted(listVerdicts)
+	}
 	out.status = domain.TaskSucceeded
 	switch {
 	case uncertain:

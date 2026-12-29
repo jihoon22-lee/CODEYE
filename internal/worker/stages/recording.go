@@ -62,6 +62,7 @@ type pen struct {
 	causes       map[string]stagedoc.Cause
 	recordMu     sync.Mutex
 	direct       bool
+	referee      bool
 	usage        *documentReader
 	terms        map[string]usageDocument
 	read         *reviewEvidence
@@ -306,7 +307,13 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 	}
 	if p.subjects != nil && in.List == listVerdicts {
 		var v guide.Entry
-		if json.Unmarshal(in.Entry, &v) == nil && v.Str("verdict") == guide.VerdictReproduced {
+		if json.Unmarshal(in.Entry, &v) != nil {
+			return refusedText(refuseArguments, "entry에 판정 기록 하나를 준다")
+		}
+		if p.referee && excludesProblem(v.Str("verdict")) {
+			return refusedText(refuseEntry, "이견을 검토하는 대화에서는 문제를 제외하지 않는다. 반대 근거와 남은 의문은 unconfirmed의 reason에 적는다.")
+		}
+		if v.Str("verdict") == guide.VerdictReproduced {
 			id := v.Str("problem_id")
 			bound := slices.ContainsFunc(p.observations, func(q stagedoc.Trial) bool {
 				return q.Condition == normalized(p.subjects[id].Str("condition")) && q.Supports(id, v.Strs("evidence"))

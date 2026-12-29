@@ -92,11 +92,9 @@ func (a *attempt) settleJudgments(ctx context.Context, st *guide.Stage, f facts,
 		a.disputeNotes(st, more)
 		checks := a.readers(ctx, st, f, runner, more)
 		replies = append(replies, checks...)
-		eachSubmission(checks, listVerdicts, func(i int, v guide.Entry) {
-			if checks[i].Status == guide.StatusDone {
-				reconsidered[v.Str("problem_id")] = v
-			}
-		})
+		for _, check := range checks {
+			check.collectOpinions(reconsidered)
+		}
 	}
 	for _, s := range follow {
 		id := s[st.Each[0]][0].Str("id")
@@ -127,6 +125,27 @@ func (a *attempt) settleJudgments(ctx context.Context, st *guide.Stage, f facts,
 	return a.joinReaders(st, f, replies, m.book.Lists(), m.omitted)
 }
 
+// A reader can return several batches. Keep each accepted, individually
+// checked opinion, including a stated uncertainty, even when the reader
+// cannot finish another case. Never infer a decision from its share alone.
+func (s submission) collectOpinions(dst map[string]guide.Entry) {
+	finished := map[string]bool{}
+	for _, c := range s.talks {
+		if c.Role != "referee" || c.Discarded || c.Ended != "" || c.Records == 0 || c.Finish == nil ||
+			(c.Finish.Status != guide.StatusDone && c.Finish.Status != guide.StatusPartial) {
+			continue
+		}
+		for _, id := range c.Share {
+			finished[id] = true
+		}
+	}
+	for _, v := range s.lists[listVerdicts] {
+		if id := v.Str("problem_id"); finished[id] && !excludesProblem(v.Str("verdict")) {
+			dst[id] = v
+		}
+	}
+}
+
 func settleChallenge(first, other guide.Entry) guide.Entry {
 	out := maps.Clone(first)
 	add := "다른 검토를 마치지 못해 이견이 남았다"
@@ -147,6 +166,9 @@ func settleChallenge(first, other guide.Entry) guide.Entry {
 		out["verdict"] = guide.VerdictUnconfirmed
 		delete(out, "broken_promise")
 		delete(out, "user_harm")
+		if other != nil {
+			unionFields(out, other, "locations", "evidence")
+		}
 	}
 	out["reason"] = fmt.Sprintf("첫 판단 · %s / 독립 검토 · %s", short(first.Str("reason"), 1200), short(add, 1200))
 	return out

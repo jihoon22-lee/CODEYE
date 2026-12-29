@@ -278,9 +278,6 @@ func (a *attempt) checkUse(ctx context.Context, st *guide.Stage, runner executor
 				missed++
 			}
 			v := settleChallenge(first, check)
-			if check != nil && v.Str("verdict") == guide.VerdictUnconfirmed {
-				unionFields(v, check, "locations")
-			}
 			if check == nil {
 				v["reason"] = short(first.Str("reason"), 1200) + " / 사용자가 이 조건에 이를 수 있는지 대조를 마치지 못했다"
 			}
