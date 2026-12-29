@@ -56,7 +56,7 @@ func (s *stagesRead) adjudicatedCauses() map[string]stagedoc.Cause {
 // Match only the exact intersection of two independent cross-batch
 // reviews. Recompute eligibility using the published, post-QA evidence.
 // A newer contrary verdict or human disposition must be respected.
-func (s *stagesRead) matchedProblems() map[string]string {
+func (s *stagesRead) matchedProblems(causes map[string]stagedoc.Cause) map[string]string {
 	record := s.records["recheck"]
 	if record == nil || record.doc.Revision == nil || !slices.ContainsFunc(record.doc.Conversations, func(c stagedoc.Conversation) bool { return c.Equivalence != nil }) {
 		return nil
@@ -67,6 +67,7 @@ func (s *stagesRead) matchedProblems() map[string]string {
 			continue
 		}
 		claims[p.e.str("id")] = stagedoc.ReviewedClaim{
+			BrokenPromise: p.f.Problem.BrokenPromise, UserHarm: p.f.Problem.UserHarm,
 			Standing: standingOf(p.f), Lines: stagedoc.ImplementationLines(p.e.strs("locations"), p.verdict.strs("locations")),
 			FromQA: p.stage == "test" || p.stage == "app" || p.stage == "load",
 		}
@@ -75,7 +76,7 @@ func (s *stagesRead) matchedProblems() map[string]string {
 	if source == nil || source.rejected || source.stage == nil || source.stage.doc.Revision == nil {
 		return nil
 	}
-	first := stagedoc.Representatives(source.stage.doc.Conversations, claims)
+	first := stagedoc.CodeRepresentatives(source.stage.doc.Conversations, claims, causes)
 	final := s.states[stagedoc.TaskPrefix+"recheck"]
 	if final == nil || final.rejected || final.stage == nil {
 		return first
@@ -93,7 +94,7 @@ func (s *stagesRead) combineProblems() {
 	}
 	groups := map[problemKey]*group{}
 	causes := s.adjudicatedCauses()
-	matched := s.matchedProblems()
+	matched := s.matchedProblems(causes)
 	if len(matched) > 0 {
 		// Materialize the chosen representative at the first occurrence. Do
 		// not reorder unrelated findings or mutate their public identifiers.
@@ -119,6 +120,12 @@ func (s *stagesRead) combineProblems() {
 		cause := causes[p.e.str("id")]
 		headID, compared := matched[p.f.Problem.ID]
 		if compared {
+			if key.item == ItemImprovement && headID != p.f.Problem.ID {
+				// Only a verified suggestion and its exact matching error can
+				// cross result categories. Keep the error as the public finding.
+				head := s.byID[headID].f
+				key.item, key.category = head.Problem.ResultItem, head.Category
+			}
 			key = problemKey{fingerprint: "agreed:" + headID, item: key.item, category: key.category, outside: key.outside}
 		} else if cause.Signature != "" {
 			key = problemKey{fingerprint: "judged:" + cause.Signature, places: cause.Location, item: key.item, category: key.category, severity: key.severity, outside: key.outside, occurs: key.occurs}

@@ -89,13 +89,14 @@ func intersect(a, b []guide.Place) []guide.Place {
 }
 
 type ReviewedClaim struct {
-	FromQA   bool
-	Standing guide.Standing
-	Lines    []guide.Place
+	FromQA                  bool
+	Standing                guide.Standing
+	Lines                   []guide.Place
+	BrokenPromise, UserHarm string
 }
 
 func (c ReviewedClaim) Overlaps(other ReviewedClaim) bool {
-	if c.Standing.Item != other.Standing.Item {
+	if c.Standing.Item == guide.ItemImprovement || c.Standing.Item != other.Standing.Item {
 		return false
 	}
 	for _, l := range c.Lines {
@@ -108,12 +109,84 @@ func (c ReviewedClaim) Overlaps(other ReviewedClaim) bool {
 	return false
 }
 
+// MatchingSuggestions nominates a suggestion only when a single reviewer
+// explicitly identified the same operation, trigger and effect as one error.
+// The independent impact and remedy readings still have to agree on this
+// exact pair. Recheck the original evidence against the final claims.
+func MatchingSuggestions(sessions []Conversation, stable map[string]Cause, claims map[string]ReviewedClaim) map[string]string {
+	pairs := make(map[string]string)
+	if len(stable) < 2 {
+		return pairs
+	}
+	type key struct{ signature, location string }
+	records := make(map[key][]string)
+	for id, c := range stable {
+		if c.Signature != "" && c.ProblemID == id {
+			k := key{c.Signature, c.Location}
+			records[k] = append(records[k], id)
+		}
+	}
+	for _, c := range sessions {
+		if c.Role != "verdict" || c.Discarded || c.Finish == nil || c.Finish.Status != guide.StatusDone {
+			continue
+		}
+		for _, cause := range c.Causes {
+			note := cause.ProblemID
+			if claims[note].Standing.Item != guide.ItemImprovement || stable[note] != cause {
+				continue
+			}
+			ids := records[key{cause.Signature, cause.Location}]
+			if len(ids) != 2 {
+				continue
+			}
+			issue := ids[0]
+			if issue == note {
+				issue = ids[1]
+			}
+			if slices.Contains(c.Share, note) && slices.Contains(c.Share, issue) && slices.Contains(c.Causes, stable[issue]) &&
+				claims[note].sameCorrection(claims[issue], cause.Location) {
+				pairs[note] = issue
+			}
+		}
+	}
+	return pairs
+}
+
+func (note ReviewedClaim) sameCorrection(issue ReviewedClaim, location string) bool {
+	if issue.Standing.Item != "error" || note.FromQA || issue.FromQA ||
+		note.Standing.Verdict != guide.VerdictByCode || issue.Standing.Verdict != guide.VerdictByCode ||
+		note.Standing.Severity != issue.Standing.Severity || note.Standing.Occurs != issue.Standing.Occurs ||
+		strings.TrimSpace(note.BrokenPromise) == "" || note.BrokenPromise != issue.BrokenPromise ||
+		strings.TrimSpace(note.UserHarm) == "" || note.UserHarm != issue.UserHarm {
+		return false
+	}
+	at, ok := guide.ParsePlace(location)
+	if !ok || at.Start <= 0 || at.Start != at.End || DocumentPath(at.Path) {
+		return false
+	}
+	includes := func(span guide.Place) bool {
+		return span.Path == at.Path && span.Start <= at.Start && at.Start <= span.End
+	}
+	return slices.ContainsFunc(note.Lines, includes) && slices.ContainsFunc(issue.Lines, includes)
+}
+
+// CodeRepresentatives can attach corroborating suggestions to the issue they
+// describe. This is not used to establish usage, or to bridge QA results.
+func CodeRepresentatives(sessions []Conversation, claims map[string]ReviewedClaim, stable map[string]Cause) map[string]string {
+	return representatives(sessions, claims, MatchingSuggestions(sessions, stable, claims))
+}
+
 // Representatives intersects two independent partitions. There is no
 // transitive merge through a third, ambiguous claim. A split vote keeps
 // each claim and takes precedence over a matching phrase in a smaller batch.
 // A changed or missing judgment can invalidate the entire original match.
 func Representatives(sessions []Conversation, claims map[string]ReviewedClaim) map[string]string {
+	return representatives(sessions, claims, nil)
+}
+
+func representatives(sessions []Conversation, claims map[string]ReviewedClaim, suggestions map[string]string) map[string]string {
 	type vote struct{ effect, remedy int }
+	exactPair := map[int]bool{}
 	votes := map[string]vote{}
 	groupIndex := 0
 	for _, c := range sessions {
@@ -124,6 +197,9 @@ func Representatives(sessions []Conversation, claims map[string]ReviewedClaim) m
 		answers := map[string]int{}
 		for _, group := range c.Equivalence.Groups {
 			groupIndex++
+			if len(suggestions) > 0 && len(group) == 2 {
+				exactPair[groupIndex] = true
+			}
 			for _, id := range group {
 				answers[id] = groupIndex
 			}
@@ -151,7 +227,17 @@ func Representatives(sessions []Conversation, claims map[string]ReviewedClaim) m
 			groups[v] = append(groups[v], id)
 		}
 	}
-	for _, ids := range groups {
+	for v, ids := range groups {
+		if len(ids) == 2 && exactPair[v.effect] && exactPair[v.remedy] {
+			if suggestions[ids[0]] == ids[1] {
+				result[ids[0]] = ids[1]
+				continue
+			}
+			if suggestions[ids[1]] == ids[0] {
+				result[ids[1]] = ids[0]
+				continue
+			}
+		}
 		joinClaims(result, ids, claims)
 	}
 	return result

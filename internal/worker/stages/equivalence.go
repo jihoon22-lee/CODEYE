@@ -26,12 +26,15 @@ func (a *attempt) reviewedClaims(decisions []guide.Entry) map[string]stagedoc.Re
 		id := p.Str("id")
 		v := byID[id]
 		at := guide.Stand(p, v)
-		if !at.Confirmed() || at.Item == guide.ItemImprovement || a.change.outside(p) {
+		if !at.Confirmed() || a.change.outside(p) {
 			continue
 		}
 		lines := stagedoc.ImplementationLines(p.Strs("locations"), v.Strs("locations"))
 		if len(lines) > 0 {
-			claims[id] = stagedoc.ReviewedClaim{Standing: at, Lines: lines, FromQA: a.initial != nil && !a.initial.original[id]}
+			claims[id] = stagedoc.ReviewedClaim{
+				Standing: at, Lines: lines, FromQA: a.initial != nil && !a.initial.original[id],
+				BrokenPromise: v.Str("broken_promise"), UserHarm: v.Str("user_harm"),
+			}
 		}
 	}
 	return claims
@@ -87,6 +90,9 @@ func (a *attempt) includeSharedCauses(out outcome, selected map[string]bool, cla
 	if len(accepted) < 2 {
 		return
 	}
+	for suggestion, issue := range stagedoc.MatchingSuggestions(out.talks, accepted, claims) {
+		selected[suggestion], selected[issue] = true, true
+	}
 	problems, decisions := map[string]guide.Entry{}, map[string]guide.Entry{}
 	for _, p := range a.guide.Problems(a.before) {
 		problems[p.Str("id")] = p
@@ -107,16 +113,17 @@ func (a *attempt) includeSharedCauses(out outcome, selected map[string]bool, cla
 				!cause.Within(p.Strs("locations")) || !cause.Within(v.Strs("locations")) {
 				continue
 			}
+			at := guide.Stand(p, v)
 			point, ok := guide.ParsePlace(cause.Location)
-			if !ok || stagedoc.DocumentPath(point.Path) {
+			if at.Item == guide.ItemImprovement || !ok || stagedoc.DocumentPath(point.Path) {
 				continue
 			}
 			if _, confirmed := claims[id]; !confirmed {
 				// A referee may have deferred the primary judgment to QA.
-				if v.Str("verdict") != guide.VerdictUnconfirmed || p.Str("result_item") == guide.ItemImprovement || a.change.outside(p) {
+				if v.Str("verdict") != guide.VerdictUnconfirmed || a.change.outside(p) {
 					continue
 				}
-				claims[id] = stagedoc.ReviewedClaim{Standing: guide.Stand(p, v), Lines: []guide.Place{point}}
+				claims[id] = stagedoc.ReviewedClaim{Standing: at, Lines: []guide.Place{point}}
 			}
 			key := match{cause.Location, cause.Signature, claims[id].Standing.Item}
 			if other := first[key]; other != "" && other != id {

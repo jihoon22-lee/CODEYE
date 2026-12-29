@@ -8,6 +8,82 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
 )
 
+func TestMatchingSuggestionsRequireAnUnchangedCodePair(t *testing.T) {
+	for _, variant := range []string{"same", "promise", "noHarm", "impact", "pending", "trial", "priority", "occurrence", "unrelated", "third", "differentLine", "moved", "noJointReading", "stale", "duplicateVote", "split", "largerGroup"} {
+		t.Run(variant, func(t *testing.T) {
+			claim := ReviewedClaim{
+				Standing: guide.Standing{Item: "error", Verdict: guide.VerdictByCode, Severity: "medium", Occurs: "usual", Promise: true},
+				Lines:    []guide.Place{{Path: "app.go", Start: 8, End: 9}}, BrokenPromise: "같은 단위로 표시한다", UserHarm: "두 값의 크기를 다르게 읽는다",
+			}
+			hint := claim
+			hint.Standing.Item = guide.ItemImprovement
+			first := Conversation{Role: "verdict", Share: []string{"note", "bug"}, Finish: &Finish{Status: guide.StatusDone}, Causes: []Cause{
+				{ProblemID: "note", Location: "app.go:8", Signature: "common"}, {ProblemID: "bug", Location: "app.go:8", Signature: "common"},
+			}}
+			match := func(role string) Conversation {
+				return Conversation{Role: role, Share: []string{"note", "bug"}, Finish: &Finish{Status: guide.StatusDone}, Equivalence: &Equivalence{Groups: [][]string{{"note", "bug"}}}}
+			}
+			sessions := []Conversation{first, match(ByEffect), match(ByRemedy)}
+			stable := AcceptedCauses(sessions)
+			switch variant {
+			case "promise":
+				hint.BrokenPromise = "다른 단위로 표시한다"
+			case "noHarm":
+				hint.UserHarm, claim.UserHarm = "", ""
+			case "impact":
+				hint.UserHarm = "값을 잃는다"
+			case "pending":
+				claim.Standing.Verdict = guide.VerdictUnconfirmed
+			case "trial":
+				hint.FromQA = true
+			case "priority":
+				hint.Standing.Severity = "high"
+			case "occurrence":
+				hint.Standing.Occurs = "rare"
+			case "unrelated":
+				claim.Standing.Item = "doc_gap"
+			case "third":
+				stable["extra"] = Cause{ProblemID: "extra", Location: "app.go:8", Signature: "common"}
+			case "differentLine":
+				hint.Lines = []guide.Place{{Path: "app.go", Start: 9, End: 10}}
+			case "moved":
+				hint.Lines = []guide.Place{{Path: "other.go", Start: 8, End: 9}}
+			case "noJointReading":
+				sessions[0].Share = sessions[0].Share[1:]
+			case "stale":
+				late := first
+				late.Causes = []Cause{{ProblemID: "note", Location: "app.go:8", Signature: "changed"}}
+				stable = AcceptedCauses(sessions, []Conversation{late})
+			case "duplicateVote":
+				sessions = append(sessions, match(ByEffect))
+			case "split":
+				sessions[1].Equivalence.Groups = [][]string{}
+			case "largerGroup":
+				sessions[2].Share = append(sessions[2].Share, "extra")
+				sessions[2].Equivalence.Groups[0] = sessions[2].Share
+			}
+			claims := map[string]ReviewedClaim{"note": hint, "bug": claim}
+			if hint.Overlaps(hint) || len(MatchingSuggestions(sessions, stable, claims)) > 1 {
+				t.Fatal("suggestion was compared from line overlap alone")
+			}
+			if got := Representatives(sessions, claims); got["note"] != "note" || got["bug"] != "bug" {
+				t.Fatal("ordinary review crosses categories")
+			}
+			for range 4 {
+				got := CodeRepresentatives(sessions, claims, stable)
+				want := "note"
+				if variant == "same" {
+					want = "bug"
+				}
+				if got["note"] != want || got["bug"] != "bug" {
+					t.Fatalf("unexpected representatives: %v", got)
+				}
+				slices.Reverse(sessions)
+			}
+		})
+	}
+}
+
 func TestTrialMatchesNeverBridgeEarlierDecisions(t *testing.T) {
 	before := map[string]string{"p": "p", "secondary": "p", "other": "other"}
 	for _, kind := range []string{"extend", "new", "old", "alias", "bridge", "disjoint", "partial", "dispute", "stale"} {
