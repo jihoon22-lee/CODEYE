@@ -181,3 +181,27 @@ func TestAdminSettingsShowSelfRecoveryAndCertificate(t *testing.T) {
 		t.Fatalf("unreadable record: %s", got.raw)
 	}
 }
+
+func TestAdminAgentQueue(t *testing.T) {
+	e := newEnv(t)
+	admin := e.login(e.newAdminAccount("queue-admin"))
+	user := e.login(e.account("queue-user", "", false))
+	const path = "/api/v1/admin/settings"
+	e.do("GET", path, nil, user.o()).want(t, 403, "FORBIDDEN")
+	e.do("PUT", path, map[string]any{"max_active_agents": 5}, user.o()).want(t, 403, "FORBIDDEN")
+	e.do("PUT", path, map[string]any{"max_active_agents": -1}, admin.o()).want(t, 400, "INVALID_REQUEST")
+	e.do("PUT", path, map[string]any{"max_model_requests": 10001}, admin.o()).want(t, 400, "INVALID_REQUEST")
+	original := e.do("GET", path, nil, admin.o()).want(t, 200, "").body["agent_queue"].(map[string]any)
+	if original["max_active_agents"] != float64(2) || original["review_workflow"] != false {
+		t.Fatal(original)
+	}
+	update := map[string]any{"max_active_agents": 5, "max_model_requests": 2, "review_workflow": true}
+	updated := e.do("PUT", path, update, admin.o()).want(t, 200, "").body["agent_queue"].(map[string]any)
+	if updated["max_active_agents"] != float64(5) || updated["max_model_requests"] != float64(2) || updated["review_workflow"] != true {
+		t.Fatal(updated)
+	}
+	final := e.do("GET", path, nil, admin.o()).want(t, 200, "").body["agent_queue"].(map[string]any)
+	if len(final["nodes"].([]any)) != 0 || final["active"] != float64(0) || final["queued"] != float64(0) || final["max_active_agents"] != updated["max_active_agents"] {
+		t.Fatal(final)
+	}
+}

@@ -65,6 +65,13 @@ func (s *Store) RecordAttemptEvent(ctx context.Context, node string, o Ownership
 	if !validIDs(ev.ClientEventID) {
 		return nodeproto.EventResponse{}, domain.ErrInvalid
 	}
+	if ev.Kind == nodeproto.EventAgentWork {
+		var p nodeproto.AgentWorkPayload
+		if domain.DecodeStrict(ev.Payload, &p) != nil {
+			return nodeproto.EventResponse{}, domain.ErrInvalid
+		}
+		return s.agentWork(ctx, node, o, p)
+	}
 	canonical, err := domain.CanonicalJSON(ev.Payload)
 	if err != nil {
 		return nodeproto.EventResponse{}, domain.ErrInvalid

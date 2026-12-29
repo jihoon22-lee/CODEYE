@@ -4,11 +4,19 @@ import { ApiError, createApi, parseRun, runEventsURL } from './api';
 import { json, mockFetch, runView } from './test-utils';
 import runProgress from '../../examples/run-progress.json';
 import stagedRun from '../../examples/run-stages.json';
+import queue from '../../examples/agent-queue.json';
 import schedules from '../../examples/schedules.json';
 
 const rejection = async (promise: Promise<unknown>) => promise.then(() => null, (e: unknown) => e as ApiError);
 
 describe('run progress contract parsing', () => {
+  it('reads scoped agent counts and rejects a missing waiting reason', () => {
+    const withAgents = (agents: unknown) => ({ ...stagedRun, progress: { ...stagedRun.progress, agents } });
+    const { nodes, max_active_agents, max_model_requests, review_workflow, ...agents } = queue;
+    expect(parseRun(withAgents(agents)).progress.stages?.agents).toEqual(agents);
+    expect(() => parseRun(withAgents({ ...agents, waiting: {} }))).toThrow();
+  });
+
   it('parses the repository RunView example with trigger, event_sequence and plan changes', () => {
     const v = parseRun(runProgress);
     expect(v.event_sequence).toBe(22);

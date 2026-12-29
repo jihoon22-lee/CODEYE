@@ -290,6 +290,7 @@ type JobSnapshot struct {
 
 // Job hands one claimed attempt to the worker.
 type Job struct {
+	Revision *domain.AnalysisRevision `json:"analysis_revision,omitempty"`
 	// AllowModelReview: the job's source may be sent to the configured
 	// model (the operator's per-root grant, or the project's choice under
 	// --project-analysis-policy).
@@ -401,9 +402,10 @@ type Shutdown struct {
 
 // HandlerInfo is advertised in ready.
 type HandlerInfo struct {
-	Name       string `json:"name"`
-	Version    string `json:"version"`
-	Capability string `json:"capability"`
+	Revision   *domain.AnalysisRevision `json:"analysis_revision,omitempty"`
+	Name       string                   `json:"name"`
+	Version    string                   `json:"version"`
+	Capability string                   `json:"capability"`
 }
 
 // Ready is the worker's answer to hello.

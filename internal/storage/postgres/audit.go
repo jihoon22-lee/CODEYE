@@ -101,6 +101,7 @@ var auditDetailKeys = map[string]bool{
 	"format": true, "include_code": true, "fingerprint": true, "disposition": true, "finding_id": true,
 	"cron": true, "timezone": true, "enabled": true, "fields": true, "pool": true, "source_root_ids": true,
 	"expires_at": true, "epoch": true, "route": true, "global_max_running": true, "project_max_running": true,
+	"max_active_agents": true, "max_model_requests": true, "review_workflow": true,
 	"artifact_quota_bytes": true, "min_workers": true, "max_workers": true, "policy_revision": true,
 	"run_id": true, "protocol_version": true, "os": true, "arch": true,
 	"link_issued_by": true, "link_purpose": true, "pull_request": true,

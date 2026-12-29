@@ -74,7 +74,7 @@ var usageGroups = []usageGroup{
 		{"node token revoke", "codeye node token revoke --id TOKEN_ID [--config PATH]", ""},
 		{"node list", "codeye node list [--config PATH]", ""},
 		{"node revoke", "codeye node revoke --id NODE_ID [--config PATH]", ""},
-		{"scheduler set", "codeye scheduler set [--global-max-running N] [--project-max-running N] [--artifact-quota-bytes N] [--config PATH]", ""},
+		{"scheduler set", "codeye scheduler set [--max-active-agents N] [--max-model-requests N] [--review-workflow=true|false] [--global-max-running N] [--project-max-running N] [--artifact-quota-bytes N] [--config PATH]", ""},
 		{"pool set", "codeye pool set --name NAME [--min-workers N] [--max-workers N] [--idle-timeout-seconds S]\n" +
 			"                  [--scale-up-cooldown-seconds S] [--scale-down-cooldown-seconds S] [--expect-revision R] [--config PATH]", ""},
 		{"pool list", "codeye pool list [--config PATH]", ""},

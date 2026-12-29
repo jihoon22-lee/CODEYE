@@ -254,6 +254,9 @@ func (s *Store) ListPools(ctx context.Context) ([]PoolStatus, error) {
 type SchedulerLimits struct {
 	GlobalMaxRunning  int
 	ProjectMaxRunning int
+	MaxActiveAgents   int
+	MaxModelRequests  int
+	ReviewWorkflow    bool
 	Revision          int64
 }
 
@@ -261,31 +264,63 @@ type SchedulerLimits struct {
 // attempt limits (nil keeps the value) and bumps the revision when anything
 // changed. Trusted operator action.
 func (s *Store) SetSchedulerLimits(ctx context.Context, global, project *int) (SchedulerLimits, error) {
-	if (global == nil && project == nil) || (global != nil && (*global < 0 || *global > 10000)) || (project != nil && (*project < 1 || *project > 10000)) {
+	return s.ConfigureScheduler(ctx, global, project, nil, nil, nil)
+}
+
+// ConfigureScheduler updates the limits in a single revision. A zero
+// connection limit follows the global agent limit. Running work drains
+// when a limit is lowered. Only new runs adopt a workflow change.
+func (s *Store) ConfigureScheduler(ctx context.Context, global, project, agents, requests *int, review *bool) (SchedulerLimits, error) {
+	if (global == nil && project == nil && agents == nil && requests == nil && review == nil) || (agents != nil && (*agents < 0 || *agents > 10000)) || (requests != nil && (*requests < 0 || *requests > 10000)) || (global != nil && (*global < 0 || *global > 10000)) || (project != nil && (*project < 1 || *project > 10000)) {
 		return SchedulerLimits{}, domain.ErrInvalid
 	}
 	return transaction(ctx, s, func(tx pgx.Tx) (SchedulerLimits, error) {
-		var l SchedulerLimits
-		if err := tx.QueryRow(ctx, "SELECT global_max_running,project_max_running,revision FROM scheduler_limits WHERE singleton FOR UPDATE").Scan(&l.GlobalMaxRunning, &l.ProjectMaxRunning, &l.Revision); err != nil {
-			return l, err
-		}
-		next := l
-		if global != nil {
-			next.GlobalMaxRunning = *global
-		}
-		if project != nil {
-			next.ProjectMaxRunning = *project
-		}
-		if next == l {
-			return l, nil
-		}
-		next.Revision++
-		if _, err := tx.Exec(ctx, "UPDATE scheduler_limits SET global_max_running=$1,project_max_running=$2,revision=$3,updated_at=clock_timestamp() WHERE singleton",
-			next.GlobalMaxRunning, next.ProjectMaxRunning, next.Revision); err != nil {
-			return next, err
-		}
-		e := principalAudit(OperatorPrincipal(), AuditSchedulerLimitsSet).target("scheduler", "limits").
-			with(map[string]any{"global_max_running": next.GlobalMaxRunning, "project_max_running": next.ProjectMaxRunning, "revision": next.Revision})
-		return next, writeAudit(ctx, tx, e)
+		return changeScheduler(ctx, tx, global, project, agents, requests, review, nil)
 	})
+}
+
+func changeScheduler(ctx context.Context, tx pgx.Tx, global, project, agents, requests *int, review *bool, serviceDetail map[string]any) (SchedulerLimits, error) {
+	var l SchedulerLimits
+	if err := tx.QueryRow(ctx, "SELECT global_max_running,project_max_running,max_active_agents,max_model_requests,review_workflow,revision FROM scheduler_limits WHERE singleton FOR UPDATE").Scan(&l.GlobalMaxRunning, &l.ProjectMaxRunning, &l.MaxActiveAgents, &l.MaxModelRequests, &l.ReviewWorkflow, &l.Revision); err != nil {
+		return l, err
+	}
+	next := l
+	if global != nil {
+		next.GlobalMaxRunning = *global
+	}
+	if project != nil {
+		next.ProjectMaxRunning = *project
+	}
+	if agents != nil {
+		next.MaxActiveAgents = *agents
+	}
+	if requests != nil {
+		next.MaxModelRequests = *requests
+	}
+	if review != nil {
+		next.ReviewWorkflow = *review
+	}
+	if next == l {
+		return l, nil
+	}
+	next.Revision++
+	if _, err := tx.Exec(ctx, "UPDATE scheduler_limits SET global_max_running=$1,project_max_running=$2,revision=$3,max_active_agents=$4,max_model_requests=$5,review_workflow=$6,updated_at=clock_timestamp() WHERE singleton",
+		next.GlobalMaxRunning, next.ProjectMaxRunning, next.Revision, next.MaxActiveAgents, next.MaxModelRequests, next.ReviewWorkflow); err != nil {
+		return next, err
+	}
+	if serviceDetail != nil {
+		if next.MaxActiveAgents != l.MaxActiveAgents {
+			serviceDetail["max_active_agents"] = next.MaxActiveAgents
+		}
+		if next.MaxModelRequests != l.MaxModelRequests {
+			serviceDetail["max_model_requests"] = next.MaxModelRequests
+		}
+		if next.ReviewWorkflow != l.ReviewWorkflow {
+			serviceDetail["review_workflow"] = next.ReviewWorkflow
+		}
+		return next, nil
+	}
+	e := principalAudit(OperatorPrincipal(), AuditSchedulerLimitsSet).target("scheduler", "limits").
+		with(map[string]any{"global_max_running": next.GlobalMaxRunning, "project_max_running": next.ProjectMaxRunning, "max_active_agents": next.MaxActiveAgents, "max_model_requests": next.MaxModelRequests, "review_workflow": next.ReviewWorkflow, "revision": next.Revision})
+	return next, writeAudit(ctx, tx, e)
 }

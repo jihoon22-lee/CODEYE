@@ -84,7 +84,7 @@ export function report() {
 }
 
 // The administrator's service tab: the address to share (with its copy button) and the switches.
-export const SETTINGS = { others_model_review: true, others_build_scripts: false, schedule_skip_unchanged: true, schedule_skip_max_age_hours: 168,
+export const SETTINGS = { agent_queue: example('agent-queue.json'), others_model_review: true, others_build_scripts: false, schedule_skip_unchanged: true, schedule_skip_max_age_hours: 168,
   updated_at: ago(HOUR), service_origin: 'https://codeye.example.com', service_addresses: [{ origin: 'https://codeye.example.com', kind: 'configured' }],
   // A certificate inside the 30-day warning, one automatic recovery after the OOM kill, a failed one and the watch giving up.
   tls: { path: '/home/svc/.config/codeye/tls/codeye.example.com.crt', state: 'expiring', not_after: ago(-21 * 24 * HOUR), days_remaining: 21, subject: 'CN=codeye.example.com', position: 1, chain_length: 1 },

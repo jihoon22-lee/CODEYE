@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
 	"github.com/jihoon22-lee/CODEYE/internal/workerproto"
@@ -113,7 +114,8 @@ func Main(ctx context.Context, cfg Config) int {
 	}
 	ready := &workerproto.Ready{Protocol: workerproto.Protocol, PID: os.Getpid(), Handlers: []workerproto.HandlerInfo{}}
 	for _, info := range w.registry.Infos() {
-		ready.Handlers = append(ready.Handlers, workerproto.HandlerInfo{Name: info.Name, Version: info.Version, Capability: info.Capability})
+		h, _ := w.registry.Lookup(info.Capability)
+		ready.Handlers = append(ready.Handlers, workerproto.HandlerInfo{Name: info.Name, Version: info.Version, Capability: info.Capability, Revision: revisionOf(h)})
 	}
 	if err := w.conn.Send(ready); err != nil {
 		return ExitProtocol
@@ -140,6 +142,16 @@ func Main(ctx context.Context, cfg Config) int {
 		return ExitProtocol
 	}
 	return ExitOK
+}
+
+func revisionOf(h analysis.Handler) *domain.AnalysisRevision {
+	if v, ok := h.(interface {
+		Revision() domain.AnalysisRevision
+	}); ok {
+		rev := v.Revision()
+		return &rev
+	}
+	return nil
 }
 
 func (w *worker) awaitHello(ctx context.Context) (*workerproto.Hello, int) {

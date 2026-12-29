@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
+	"github.com/jihoon22-lee/CODEYE/internal/guide"
 )
 
 type Run struct {
@@ -330,8 +331,13 @@ func enqueueTx(ctx context.Context, tx pgx.Tx, actor, project, key string, canon
 			pinText = &t
 		}
 	}
+	pack, err := guide.Default()
+	if err != nil {
+		return Run{}, err
+	}
+	revision := domain.NewAnalysisRevision(pack.SHA256)
 	r, err := readRun(tx.QueryRow(ctx, insertQueuedRunSQL, id, project, actor, key, digest, p.revision,
-		string(canonical), scheduleID, scheduledFor, pinText, event, audit.kind, audit.action, requestIDFrom(ctx), raw))
+		string(canonical), scheduleID, scheduledFor, pinText, event, audit.kind, audit.action, requestIDFrom(ctx), raw, revision))
 	if err != pgx.ErrNoRows {
 		return r, err
 	}
@@ -347,8 +353,10 @@ func enqueueTx(ctx context.Context, tx pgx.Tx, actor, project, key string, canon
 // The queued event is always the first, at the run's initial version.
 // Both dependent writes consume only the inserted row, never a replay.
 const insertQueuedRunSQL = `WITH queued AS (
-	INSERT INTO runs(id,project_id,actor_id,idempotency_key,request_digest,project_revision,status,request,schedule_id,scheduled_for,pull_request,event_sequence)
-	VALUES($1,$2,$3,$4,$5,$6,'queued',$7::text::jsonb,$8,$9,$10::text::jsonb,1)
+	INSERT INTO runs(id,project_id,actor_id,idempotency_key,request_digest,project_revision,status,request,schedule_id,scheduled_for,pull_request,event_sequence,analysis_revision)
+	VALUES($1,$2,$3,$4,$5,$6,'queued',$7::text::jsonb,$8,$9,$10::text::jsonb,1,
+		CASE WHEN ($7::text::jsonb->>'profile')='stages' AND (SELECT review_workflow FROM scheduler_limits WHERE singleton)
+		THEN $16::jsonb END)
 	ON CONFLICT (project_id,actor_id,idempotency_key) DO NOTHING
 	RETURNING id,project_id,actor_id,project_revision,snapshot_id,status,version,event_sequence,lease_epoch,created_at
 ), logged AS (

@@ -574,6 +574,8 @@ func attachRoles(ctx context.Context, tx pgx.Tx, actor string, items []ProjectSu
 // no plan has created tasks yet.
 type RunView struct {
 	Run
+	AnalysisRevision           *domain.AnalysisRevision
+	Agents                     *AgentCounts
 	CompletedTasks, TotalTasks int64
 	// StartedAt is when a node took the run's latest attempt (the newest
 	// attempt.leased event), the same value the run history shows; nil before
@@ -725,7 +727,7 @@ var runViewSQL = stageSelect + `,
 	(SELECT max(content_removed_at) FROM artifacts WHERE run_id=x.id),
 	x.pull_request,` + inputsReasonSQL("x") + `,
 	EXISTS(SELECT 1 FROM attempt_operator_recoveries WHERE run_id=x.id),
-	COALESCE(cred.source_credential,fallback.kind),COALESCE(cred.source_credential_host,fallback.host)
+	COALESCE(cred.source_credential,fallback.kind),COALESCE(cred.source_credential_host,fallback.host),x.analysis_revision,` + runAgentActivitySQL + `
 	` + stageFrom + `
 	LEFT JOIN LATERAL (SELECT id,revision,status,quality_verdict,body_sha256,octet_length(body) AS size_bytes,created_at
 		FROM reports WHERE run_id=x.id ORDER BY revision DESC LIMIT 1) rep ON true
@@ -744,12 +746,16 @@ func buildRunView(ctx context.Context, tx pgx.Tx, id string) (RunView, error) {
 	var scheduleID, kind, host *string
 	var scheduledFor *time.Time
 	var webhook, recovered bool
-	var pin []byte
+	var pin, work []byte
 	f, err := readStageFacts(tx.QueryRow(ctx, runViewSQL, id),
 		&v.ProjectID, &v.ActorID, &v.ProjectRevision, &v.SnapshotID, &v.Version, &v.EventSequence, &v.LeaseEpoch,
 		&scheduleID, &scheduledFor, &webhook,
 		&rep.ID, &rep.Revision, &rep.Status, &rep.QualityVerdict, &rep.BodySHA256, &rep.SizeBytes, &rep.CreatedAt,
-		&v.RawEvidenceRemovedAt, &pin, &v.InputsReason, &recovered, &kind, &host)
+		&v.RawEvidenceRemovedAt, &pin, &v.InputsReason, &recovered, &kind, &host, &v.AnalysisRevision, &work)
+	if err != nil {
+		return RunView{}, err
+	}
+	v.Agents, err = runAgentCounts(work)
 	if err != nil {
 		return RunView{}, err
 	}

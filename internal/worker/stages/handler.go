@@ -139,6 +139,11 @@ func New(cfg Config) (*Handler, error) {
 // (analysis.ExcludedModulesOf).
 func (h *Handler) Unwrap() analysis.Handler { return h.cfg.Base }
 
+// Revision lets the node advertise the precise workflow understood by this handler.
+func (h *Handler) Revision() domain.AnalysisRevision {
+	return domain.NewAnalysisRevision(h.cfg.Guide.SHA256)
+}
+
 func (h *Handler) Info() analysis.HandlerInfo {
 	return analysis.HandlerInfo{Name: domain.ProfileStages, Version: "1", Capability: Capability}
 }
@@ -214,7 +219,7 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, spec analysis.TaskS
 	a := h.attempt(job)
 	id, ok := strings.CutPrefix(spec.Key, stagedoc.TaskPrefix)
 	if !ok {
-		r := h.cfg.Base.Run(ctx, job, spec, runner)
+		r := h.runBase(ctx, job, spec, runner)
 		a.tools.put(spec, r)
 		return r
 	}
@@ -222,5 +227,6 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, spec analysis.TaskS
 	if order < 0 {
 		return pack.Failed(analysis.ReasonHandlerError)
 	}
+	a.takeWork = job.TakeWork
 	return a.stage(ctx, order, spec, runner, job.Conversation)
 }

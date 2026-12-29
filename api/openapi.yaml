@@ -2184,6 +2184,9 @@ paths:
                 others_build_scripts: {type: boolean}
                 schedule_skip_unchanged: {type: boolean}
                 schedule_skip_max_age_hours: {type: integer, minimum: 1, maximum: 8760}
+                max_active_agents: {type: integer, minimum: 0, maximum: 10000, description: 플랫폼 동시 실행 에이전트 수. 0은 신규 배정 정지}
+                max_model_requests: {type: integer, minimum: 0, maximum: 10000, description: 같은 서버별 상한. 0이면 전체 상한을 따른다}
+                review_workflow: {type: boolean, description: 새 단계별 분석에서 역할별 작업 배정 사용}
       responses:
         '200':
           description: 바뀐 뒤의 설정
@@ -2509,6 +2512,8 @@ paths:
         같은 트랜잭션에서 snapshot과 snapshot_locations(이 노드)를 기록한다. 고정 입력 재시도에서는 저장된 snapshot과
         같아야 한다. task_created는 run 안의 key로 기존 task를 재사용한다. run_advance의 expected_version은 선택이다.
         task_progress는 실행 중인 stages 단계 task가 지금 하는 대화의 번호이고 task와 run의 version을 바꾸지 않는다. 실행 중이 아닌 task는 409다.
+        agent_work는 배정 요청 또는 결과를 보고한다. 같은 작업 id로 다시 확인할 때마다 현재 세대와 소유 기한을 대조한다.
+        같은 작업의 같은 결과는 한 번만 기록하며 이전 세대에 보낸 배정 응답을 재사용하지 않는다.
         노드는 task_progress와 task_status의 record_status를 claim 응답의 job에 stage_progress가 있을 때만 보낸다(A219).
         inputs_identified는 소스 확보 뒤 snapshot_fixed 전에 attempt마다 한 번 보내는 분석 입력(소스 내용 digest와 분석 환경 digest)이다.
         controller가 run 요청·프로젝트 설정 revision·보고서 생성기 버전을 더한 입력 키를 attempt에 기록하고 같은 트랜잭션에서
@@ -2528,9 +2533,10 @@ paths:
                 worker_id: {type: string, format: uuid}
                 lease_epoch: {type: integer, minimum: 1}
                 client_event_id: {type: string, format: uuid}
-                kind: {enum: [snapshot_fixed, task_created, task_status, task_progress, run_advance, inputs_identified]}
+                kind: {enum: [snapshot_fixed, task_created, task_status, task_progress, run_advance, inputs_identified, agent_work]}
                 payload:
                   oneOf:
+                    - {$ref: '#/components/schemas/AgentWork'}
                     - type: object
                       additionalProperties: false
                       required: [manifest_digest, kind, consistency, source_sha, manifest_artifact_id]
@@ -2602,6 +2608,15 @@ paths:
                   snapshot_id: {type: string}
                   task_id: {type: string}
                   version: {type: integer, minimum: 1, description: task version}
+                  agent_work:
+                    type: object
+                    additionalProperties: false
+                    required: [id, epoch, state]
+                    properties:
+                      id: {type: string, format: uuid}
+                      epoch: {type: integer, minimum: 1}
+                      state: {enum: [queued, running, succeeded, failed, cancelled, recovery_required]}
+                      reason: {type: string}
                   inputs_decision: {enum: [analyse, skip], description: inputs_identified의 결정}
                   basis_run_id: {type: string, description: inputs_decision이 skip일 때 보고서가 그대로 유효한 run}
                   checklist: {$ref: '#/components/schemas/SavedChecklist'}
@@ -3517,6 +3532,83 @@ components:
         단계의 기록이 적은 결과(schemas/analysis-result.schema.json의 stages[].status와 같다). done(모두 했음), partial(일부만 함),
         not_done(하지 못함), not_applicable(이 프로젝트에 해당하지 않음).
       enum: [done, partial, not_done, not_applicable]
+    AnalysisRevision:
+      type: object
+      additionalProperties: false
+      required: [workflow_version, report_version, guide_sha256]
+      properties:
+        workflow_version: {const: peer-review/1}
+        report_version: {const: assessment/1}
+        guide_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+    AgentWork:
+      type: object
+      additionalProperties: false
+      required: [id, operation, task_id, key, role, scope_sha256, input_sha256, predecessors, resource]
+      properties:
+        id: {type: string, format: uuid}
+        operation: {enum: [acquire, finish]}
+        task_id: {type: string, format: uuid}
+        key: {type: string, pattern: '^[a-z][a-z0-9_.-]{0,63}$'}
+        role: {type: string, pattern: '^[a-z][a-z0-9_.-]{0,63}$'}
+        scope_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        input_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        predecessors:
+          type: array
+          uniqueItems: true
+          maxItems: 2048
+          description: 같은 실행 세대에 등록한 선행 작업 key의 오름차순 목록
+          items: {type: string, pattern: '^[a-z][a-z0-9_.-]{0,63}$'}
+        connection_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        resource: {enum: [read, build, test, browser, load]}
+        outcome: {enum: [succeeded, failed, cancelled, recovery_required]}
+        result_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+      allOf:
+        - if: {properties: {role: {const: tool}}}
+          then:
+            not: {required: [connection_sha256]}
+            properties: {resource: {enum: [build, test, browser, load]}}
+          else: {required: [connection_sha256]}
+        - if: {properties: {operation: {const: acquire}}}
+          then: {not: {anyOf: [{required: [outcome]}, {required: [result_sha256]}]}}
+          else:
+            required: [outcome]
+            if: {properties: {outcome: {enum: [succeeded, failed]}}}
+            then: {required: [result_sha256]}
+            else: {not: {required: [result_sha256]}}
+    AgentCounts:
+      type: object
+      required: [active, queued, finished, failed, recovery_required, work_ms, wait_ms, waiting, active_roles, resources]
+      properties:
+        active: {type: integer, minimum: 0, description: 정리 미확인 포함 점유 중인 에이전트 자리}
+        queued: {type: integer, minimum: 0}
+        finished: {type: integer, minimum: 0, description: 실패·취소 포함 종료 작업}
+        failed: {type: integer, minimum: 0}
+        recovery_required: {type: integer, minimum: 0}
+        wait_ms: {type: integer, minimum: 0, description: 작업별 대기 시간 합계}
+        work_ms: {type: integer, minimum: 0, description: 작업별 점유 시간 합계}
+        waiting: {type: object, additionalProperties: {type: integer, minimum: 0}}
+        active_roles: {type: object, additionalProperties: {type: integer, minimum: 0}}
+        resources: {type: object, additionalProperties: {type: integer, minimum: 0}}
+    AgentQueue:
+      description: 관리자에게만 제공하는 현재 점유·대기 합계. 종료한 일은 과제별 집계에서만 보인다.
+      allOf:
+        - {$ref: '#/components/schemas/AgentCounts'}
+        - type: object
+          required: [max_active_agents, max_model_requests, review_workflow, nodes]
+          properties:
+            max_active_agents: {type: integer, minimum: 0, maximum: 10000}
+            max_model_requests: {type: integer, minimum: 0, maximum: 10000}
+            review_workflow: {type: boolean}
+            nodes:
+              type: array
+              items:
+                allOf:
+                  - {$ref: '#/components/schemas/AgentCounts'}
+                  - type: object
+                    required: [id, name]
+                    properties:
+                      id: {type: string, format: uuid}
+                      name: {type: string}
     AnalysisPhases:
       description: >-
         단계별 분석의 읽기 순서. task의 진행 상태와 분석 결과를 따로 센다. 원래 단계 기록이 없는 실행에는 보내지 않는다.
@@ -4210,6 +4302,7 @@ components:
       additionalProperties: false
       required: [others_model_review, others_build_scripts, schedule_skip_unchanged, schedule_skip_max_age_hours, updated_at, service_origin, service_addresses, tls, self_recovery]
       properties:
+        agent_queue: {$ref: '#/components/schemas/AgentQueue'}
         others_model_review: {type: boolean, description: '"다른 사용자도 모델 검토 사용"(기본 true)'}
         others_build_scripts: {type: boolean, description: '"다른 사용자의 저장소 빌드 스크립트 실행 허용"(기본 false)'}
         schedule_skip_unchanged: {type: boolean, description: 생략 설정을 고르지 않은 예약이 입력이 같을 때 분석을 생략하는지(기본 true)}
@@ -4585,6 +4678,7 @@ components:
       type: object
       required: [id, project_id, status, version, event_sequence, trigger, created_at, started_at, finished_at, duration_seconds, snapshot_id, progress]
       properties:
+        analysis_revision: {$ref: '#/components/schemas/AnalysisRevision'}
         id: {type: string}
         project_id: {type: string}
         status: {$ref: '#/components/schemas/RunStatus'}
@@ -4675,6 +4769,7 @@ components:
           properties:
             stage: {type: string, description: run 상태와 같다(기존 의미 유지). 세부 단계는 stages.}
             detail: {$ref: '#/components/schemas/StageDetail'}
+            agents: {$ref: '#/components/schemas/AgentCounts'}
             phases: {$ref: '#/components/schemas/AnalysisPhases'}
             stages: {type: array, items: {$ref: '#/components/schemas/StageView'}, description: 프로젝트 activity.stages와 같은 집계. not_recorded이면 빈 배열.}
             last_event_at: {type: [string, 'null'], format: date-time}
@@ -4744,6 +4839,7 @@ components:
       properties:
         profile: {enum: [deep-review, with-tests, focused, stages]}
         scope: {$ref: '#/components/schemas/Scope'}
+        analysis_revision: {$ref: '#/components/schemas/AnalysisRevision'}
         stage_progress: {type: boolean, description: controller가 단계의 기록 상태와 대화 번호를 읽는다(A219). 이전 controller는 보내지 않고 노드는 그때 둘 다 보내지 않는다.}
         excluded_modules: {type: boolean, description: controller가 저장소 설정 기록의 excluded_modules를 읽는다(A219). 이전 controller는 보내지 않고 노드는 그때 그 모듈을 기록하지 않는다.}
         analysis:

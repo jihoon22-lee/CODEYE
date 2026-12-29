@@ -92,21 +92,22 @@ func (s *Server) createRun(q *request) {
 // stage view computed exactly like the project activity and the plan
 // revision and weighted estimate (progress.Plan, same computation).
 type progressView struct {
-	Stage            string           `json:"stage"`
-	PlanRevision     *int             `json:"plan_revision"`
-	CompletedTasks   int64            `json:"completed_tasks"`
-	TotalTasks       *int64           `json:"total_tasks"`
-	EstimatedPercent *float64         `json:"estimated_percent"`
-	PlannedWeight    *int             `json:"planned_weight"`
-	FinishedWeight   *int             `json:"finished_weight"`
-	WeightBasis      *string          `json:"weight_basis"`
-	PlanChanges      []planChangeView `json:"plan_changes"`
-	WaitingReason    *string          `json:"waiting_reason"`
-	Detail           string           `json:"detail"`
-	Stages           []stageView      `json:"stages"`
-	Phases           []progress.Phase `json:"phases,omitempty"`
-	LastEventAt      *time.Time       `json:"last_event_at"`
-	CheckedAt        time.Time        `json:"checked_at"`
+	Agents           *postgres.AgentCounts `json:"agents,omitempty"`
+	Stage            string                `json:"stage"`
+	PlanRevision     *int                  `json:"plan_revision"`
+	CompletedTasks   int64                 `json:"completed_tasks"`
+	TotalTasks       *int64                `json:"total_tasks"`
+	EstimatedPercent *float64              `json:"estimated_percent"`
+	PlannedWeight    *int                  `json:"planned_weight"`
+	FinishedWeight   *int                  `json:"finished_weight"`
+	WeightBasis      *string               `json:"weight_basis"`
+	PlanChanges      []planChangeView      `json:"plan_changes"`
+	WaitingReason    *string               `json:"waiting_reason"`
+	Detail           string                `json:"detail"`
+	Stages           []stageView           `json:"stages"`
+	Phases           []progress.Phase      `json:"phases,omitempty"`
+	LastEventAt      *time.Time            `json:"last_event_at"`
+	CheckedAt        time.Time             `json:"checked_at"`
 }
 
 // planChangeView explains one plan revision after the first: which task
@@ -129,12 +130,13 @@ type triggerView struct {
 }
 
 type runView struct {
-	ID            string      `json:"id"`
-	ProjectID     string      `json:"project_id"`
-	Status        string      `json:"status"`
-	Version       int64       `json:"version"`
-	EventSequence int64       `json:"event_sequence"`
-	Trigger       triggerView `json:"trigger"`
+	AnalysisRevision *domain.AnalysisRevision `json:"analysis_revision,omitempty"`
+	ID               string                   `json:"id"`
+	ProjectID        string                   `json:"project_id"`
+	Status           string                   `json:"status"`
+	Version          int64                    `json:"version"`
+	EventSequence    int64                    `json:"event_sequence"`
+	Trigger          triggerView              `json:"trigger"`
 	// CreatedAt, StartedAt, FinishedAt and DurationSeconds mean what they
 	// mean in the run list (RunListItem), so the run screen and the history
 	// show the same times for one run.
@@ -306,6 +308,7 @@ func runViewOf(v postgres.RunView, admin bool) runView {
 	detail, stages := stagesOf(&v.Stages.View)
 	out.Progress.Detail, out.Progress.Stages = *detail, stages
 	out.Progress.Phases = v.Stages.Phases
+	out.AnalysisRevision, out.Progress.Agents = v.AnalysisRevision, v.Agents
 	plan := v.Stages.View.Plan
 	out.Progress.PlanRevision, out.Progress.EstimatedPercent, out.Progress.PlannedWeight = plan.Revision, plan.EstimatedPercent, plan.PlannedWeight
 	out.Progress.PlanChanges = []planChangeView{}

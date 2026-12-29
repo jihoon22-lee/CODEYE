@@ -40,6 +40,7 @@ var jobFields = map[string]string{
 	"PullRequest":            "kept",
 	"SourceExcerptEditions":  "kept",
 	"ProjectID":              "names the node's build cache of the project, not a result (A105)",
+	"Revision":               "kept",
 	"StageProgress":          "how the run's progress is told, not a result (A219)",
 	"GoBuildCacheRefused":    "whether the node lets the attempt use the project build cache, not a result (A105)",
 

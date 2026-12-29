@@ -15,6 +15,7 @@ import { announcement, isWorking, recoveryExplanation, type RecoveryExplanation,
 import { CancelFlow, RunStatusLine } from './RunProgressParts';
 import type { StreamMode } from './runStream';
 import { StageList } from './StageView';
+import { AgentActivity } from './AgentActivity';
 import { CopyText } from './CopyText';
 import { useRunPolling } from './useRunPolling';
 import { reportKo } from './locales/report-ko';
@@ -367,6 +368,7 @@ function RunDetails({ run, sentenceId, confirmedAt }: { run: RunView; sentenceId
         <span><span className="visually-hidden">{t.runs.verdict} </span><strong>{Object.hasOwn(t.runs.verdictLabels, run.quality_verdict) ? t.runs.verdictLabels[run.quality_verdict] : t.runs.statusUnknown}</strong></span>
       </p>}
     </div>
+    {stages?.agents && <AgentActivity work={stages.agents} />}
     <StageList summary={stages} runStatus={run.status} confirmedAt={null} showTimes={false} />
     <details className="disclosure">
       <summary>{t.runs.details}</summary>

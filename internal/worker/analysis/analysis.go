@@ -27,6 +27,10 @@ type HandlerInfo struct{ Name, Version, Capability string }
 
 // Job is one attempt as seen by a handler.
 type Job struct {
+	// Revision is fixed at enqueue. TakeWork is scoped to this task and
+	// assigned only while the worker is actually running it.
+	Revision *domain.AnalysisRevision
+	TakeWork TakeWork
 	// AllowModelReview is set from the node operator's explicit source grant.
 	AllowModelReview bool
 	// AllowRepositoryCode is the node operator's explicit grant to run

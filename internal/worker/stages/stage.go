@@ -54,6 +54,8 @@ const failuresInARow = 3
 // attempt is what the stages of one attempt share. The stages run one after
 // another; only the tool results are written from several goroutines.
 type attempt struct {
+	takeWork analysis.TakeWork
+	work     agentHistory
 	h        *Handler
 	guide    *guide.Pack
 	limits   Limits
@@ -536,7 +538,12 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 				}
 				return prompt(in)
 			}}
-		r := t.run(ctx, runner)
+		r, queueErr := a.converse(ctx, runner, t)
+		if queueErr != nil {
+			// A missing grant or an unaccepted result cannot support a
+			// verdict. No provisional decision from this turn is published.
+			return a.queueFailure(st, f, r, queueErr)
+		}
 		if commands && a.restore(ctx, &out) != nil {
 			limit(LimNotRestored)
 			commands, lacking, a.site.code = false, ReasonWorkspace, ReasonWorkspace
