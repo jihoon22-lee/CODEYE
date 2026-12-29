@@ -278,6 +278,18 @@ func TestEarlierValueNeedsEvidenceOfReadChangeAndReuse(t *testing.T) {
 				c.record("verdicts", e)
 				continue
 			}
+			if id == "case-1" {
+				// A public operation can violate the documented invariant
+				// even on current input. No intervening write is needed.
+				e["locations"] = []string{locations[0], locations[3]}
+				e["reason"] = "공개 저장 함수에서 마지막 가격을 확인하지 않는다"
+				c.use("record", object{"list": "verdicts", "entry": e, "use": object{
+					"condition": "exception", "basis": "contract",
+					"location": locations[3], "quote": "save(original)",
+					"rule_location": locations[0], "rule_quote": "저장 전에 최신 가격을 확인한다",
+				}})
+				continue
+			}
 			source := object{
 				"condition": "prior_read", "basis": "caller", "location": locations[3], "quote": "save(original)",
 				"read_location": locations[1], "read_quote": "original = read_price()",

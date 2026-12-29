@@ -138,9 +138,9 @@ func (p *pen) Definitions() []stagetools.Definition {
 	if p.usage != nil {
 		fields := map[string]any{
 			"basis":           map[string]any{"type": "string", "enum": []string{"caller", "contract", "example", "entry"}},
-			"condition":       map[string]any{"type": "string", "enum": []string{"ordinary", "exception", "prior_read"}, "description": "Use prior_read whenever the claimed outcome depends on using a value read before a later change."},
+			"condition":       map[string]any{"type": "string", "enum": []string{"ordinary", "exception", "prior_read"}, "description": "Use prior_read only when the claim requires an older value to be used after a change. A rule violated even on the current value does not require a prior read."},
 			"location":        text("One location from entry.locations showing that the application or its callers support this input and order."),
-			"quote":           text("Exact contiguous source showing how this input can arise. A helper signature does not establish that."),
+			"quote":           text("Exact source showing how this input can arise, or the public operation that must enforce a documented constraint. A helper signature does not establish that."),
 			"read_location":   text("For prior_read only. Where the earlier value is read and kept."),
 			"read_quote":      text("For prior_read only. Source showing that original read."),
 			"change_location": text("For prior_read only. Where that state can change before use."),
