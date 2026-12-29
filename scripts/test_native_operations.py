@@ -31,22 +31,23 @@ class TestEvaluationSlots(unittest.TestCase):
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
             try:
                 self.assertEqual(child.stdout.readline().strip(), "ready with spaces")
-                with self.assertRaises(TimeoutError), evaluation_slots.reserve(2, timeout=0):
+                with self.assertRaises(TimeoutError), evaluation_slots.reserve(3, timeout=0):
                     self.fail("overcommitted")
-                with evaluation_slots.reserve(1, timeout=0):
+                with evaluation_slots.reserve(2, timeout=0) as seats:
+                    self.assertEqual(len(seats), 2)
                     with self.assertRaises(TimeoutError), evaluation_slots.reserve(1, timeout=0):
-                        self.fail("fourth slot")
+                        self.fail("fifth slot")
             finally:
                 child.kill()
                 child.wait(timeout=10)
-        with evaluation_slots.reserve(3, timeout=0) as seats:
-            self.assertEqual(len(seats), 3)
+        with evaluation_slots.reserve(4, timeout=0) as seats:
+            self.assertEqual(len(seats), 4)
 
     def test_partial_acquisition_and_error_do_not_keep_slots(self):
-        for n in (0, -1, 4, True):
+        for n in (0, -1, 5, True):
             with self.assertRaises(ValueError), evaluation_slots.reserve(n):
                 self.fail("invalid capacity")
-        with evaluation_slots.reserve(2):
+        with evaluation_slots.reserve(3):
             with self.assertRaises(TimeoutError), evaluation_slots.reserve(2, timeout=0):
                 self.fail("not enough slots")
             with self.assertRaisesRegex(RuntimeError, "interrupted"), evaluation_slots.reserve(1, timeout=0):
@@ -56,7 +57,7 @@ class TestEvaluationSlots(unittest.TestCase):
 
     def test_mock_never_takes_a_real_slot(self):
         def check(*_args):
-            with evaluation_slots.reserve(3, timeout=0):
+            with evaluation_slots.reserve(4, timeout=0):
                 return True
 
         with patch.object(instance_model_smoke, "run_install", side_effect=check):
@@ -65,7 +66,7 @@ class TestEvaluationSlots(unittest.TestCase):
             with patch.object(instance_model_smoke, "REAL", "configured"):
                 with self.assertRaises(TimeoutError):
                     instance_model_smoke.run(None, None, None, None)
-        with evaluation_slots.reserve(3, timeout=0):
+        with evaluation_slots.reserve(4, timeout=0):
             pass
 
 

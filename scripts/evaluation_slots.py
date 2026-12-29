@@ -13,7 +13,7 @@ else:
     import fcntl
 
 
-CAPACITY = 3
+CAPACITY = 4
 
 
 def _lock(handle):
