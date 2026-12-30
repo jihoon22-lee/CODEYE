@@ -289,10 +289,38 @@ func joinClaims(result map[string]string, ids []string, claims map[string]Review
 	}
 }
 
+// Only a claim explicitly left open and first proved by its own trial is
+// new evidence. A missing judgment, an earlier match or even a split vote
+// must not be treated as a deferral.
+func firstReproductions[T ~map[string]any](decisions []T, initial []Conversation, claims map[string]ReviewedClaim) map[string]bool {
+	fresh := make(map[string]bool)
+	for _, row := range decisions {
+		v := guide.Entry(row)
+		id := v.Str("problem_id")
+		c := claims[id]
+		if c.FromQA || c.Standing.Item != "error" || c.Standing.Verdict != guide.VerdictReproduced {
+			continue
+		}
+		_, repeated := fresh[id]
+		fresh[id] = !repeated && v.Str("verdict") == guide.VerdictUnconfirmed
+	}
+	for _, c := range initial {
+		if c.Role == ByEffect || c.Role == ByRemedy {
+			for _, id := range c.Share {
+				delete(fresh, id)
+			}
+		}
+		for _, cause := range c.Causes {
+			delete(fresh, cause.ProblemID)
+		}
+	}
+	return fresh
+}
+
 // A QA observation can extend a single accepted group. It cannot act as
 // a bridge between earlier decisions, or detach an individual member from
 // its group. Recheck the shared implementation line across every member.
-func TrialRepresentatives(first map[string]string, initial, sessions []Conversation, claims map[string]ReviewedClaim) map[string]string {
+func TrialRepresentatives[T ~map[string]any](first map[string]string, initial, sessions []Conversation, claims map[string]ReviewedClaim, decisions []T) map[string]string {
 	notes := TrialSuggestions(first, initial, sessions, claims)
 	later := representatives(sessions, claims, nil, notes)
 	if len(later) == 0 {
@@ -315,14 +343,20 @@ func TrialRepresentatives(first map[string]string, initial, sessions []Conversat
 		}
 		groups[head] = append(groups[head], id)
 	}
+	deferred := firstReproductions(decisions, initial, claims)
 	for _, ids := range groups {
 		if len(ids) < 2 {
 			continue
 		}
+		// Both readers must have directly grouped the deferred claim with
+		// a separately reproduced QA finding. A code opinion is insufficient.
+		reproduced := slices.ContainsFunc(ids, func(id string) bool {
+			return claims[id].FromQA && claims[id].Standing.Verdict == guide.VerdictReproduced
+		})
 		existing := ""
 		conflict := false
 		for _, id := range ids {
-			if claims[id].FromQA {
+			if claims[id].FromQA || reproduced && deferred[id] && first[id] == "" {
 				continue
 			}
 			if existing != "" || (first[id] != "" && first[id] != id) {
