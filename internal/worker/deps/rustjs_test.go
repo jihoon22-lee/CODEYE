@@ -477,6 +477,47 @@ func TestJSFetchRecordsMemberTrees(t *testing.T) {
 	}
 }
 
+func TestJSInstallationKeepsEngineErrorAndActualVersion(t *testing.T) {
+	for _, tc := range []struct{ manager, lock, contents, diagnostic string }{
+		{ManagerPnpm, "pnpm-lock.yaml", pnpmLock, "[ERR_PNPM_UNSUPPORTED_ENGINE] Unsupported environment\nExpected version: 9.0.0"},
+		{ManagerNpm, "package-lock.json", npmLock, "npm error code EBADENGINE\nnpm error engine Unsupported engine"},
+	} {
+		t.Run(tc.manager, func(t *testing.T) {
+			job, _ := jsJob(t, map[string]string{"package.json": pkgJSON, tc.lock: tc.contents, "tsconfig.json": "{}", "app.ts": "export {};"})
+			calls := 0
+			r := &fakeRunner{fn: jsScript(func(executor.Spec) executor.Result {
+				calls++
+				return exited(1, "", tc.diagnostic)
+			})}
+			result := handler(t, jsTools(t)).Run(t.Context(), job, analysis.TaskSpec{Key: "deps.javascript"}, r)
+			record := readRecord(t, job, "deps.javascript")
+			if calls != 1 || result.Status != domain.TaskFailed || result.Reason != ReasonEngineMismatch || record.Reason == nil || *record.Reason != ReasonEngineMismatch ||
+				record.Manager.Name != tc.manager || record.Manager.Version == nil || *record.Manager.Version != "11.16.0" || record.TreeUsable() {
+				t.Fatalf("installs=%d status=%s reason=%s manager=%+v", calls, result.Status, result.Reason, record.Manager)
+			}
+			if _, err := os.Stat(filepath.Join(job.Snapshot.WorkspaceDir, "node_modules")); !os.IsNotExist(err) {
+				t.Fatal("unusable tree remains")
+			}
+		})
+	}
+}
+
+func TestJSEngineWarningsDoNotMaskInstallationFailures(t *testing.T) {
+	for _, tc := range []struct{ manager, text, want string }{
+		{ManagerPnpm, "\u2009ERR_PNPM_UNSUPPORTED_ENGINE\u2009 Invalid Node.js", ReasonEngineMismatch},
+		{ManagerNpm, "npm ERR! code EBADENGINE\r\n", ReasonEngineMismatch},
+		{ManagerNpm, "npm warn EBADENGINE Unsupported engine\nnpm error code ENOTFOUND", depdoc.ReasonRegistryUnreachable},
+		{ManagerNpm, "npm warn EBADENGINE Unsupported engine\nnpm error code E404", ReasonDependencyNotFound},
+		{ManagerNpm, "npm error code EBADENGINE_OTHER", depdoc.ReasonFetchFailed},
+		{ManagerPnpm, "WARN updated ERR_PNPM_UNSUPPORTED_ENGINE\nERR_PNPM_OUTDATED_LOCKFILE", ReasonLockfileOutdated},
+		{ManagerYarn, "npm error code EBADENGINE", depdoc.ReasonFetchFailed},
+	} {
+		if got := classifyJS(tc.manager, tc.text); got != tc.want {
+			t.Errorf("%q: got %s want %s", tc.text, got, tc.want)
+		}
+	}
+}
+
 func TestClassifyJSAndVersion(t *testing.T) {
 	for text, want := range map[string]string{
 		" ERR_PNPM_OUTDATED_LOCKFILE  Cannot install with \"frozen-lockfile\"":                ReasonLockfileOutdated,

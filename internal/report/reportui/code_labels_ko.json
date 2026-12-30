@@ -472,6 +472,7 @@
     "compiler_version_differs": "저장소가 고정한 TypeScript 판(앞)과 다른 판(뒤)으로 타입 검사해 이 작업의 진단은 참고로 접음 (분석 공백)",
     "repository_imports_unresolved": "저장소 파일을 가리키는 import 일부를 찾지 못해, 그 파일들과 이를 가져오는 파일의 결과는 판단하지 않고 나머지 파일의 결과를 냄 (분석 공백)",
     "packages_not_analyzed": "타입 검사에 실패한 패키지는 빼고 나머지 패키지를 분석함 (분석 공백)",
+    "package_engine_mismatch": "Node.js 또는 패키지 관리자 버전이 설치에 필요한 범위와 맞지 않음 (실패)",
     "package_errors": "패키지·crate의 타입·컴파일 오류로 분석을 끝내지 못함 (실패)",
     "package_load_error": "go list가 패키지 로딩 오류를 보고해 일부 패키지를 분석하지 못함 (실패)",
     "package_manager_not_configured": "노드에 이 생태계의 패키지 관리자(Go는 go toolchain)가 설정되지 않아 받지 않음 (미지원)",

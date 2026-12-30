@@ -200,6 +200,7 @@ func (w *toolWork) of(stage string) facts {
 		}
 		w.static(&f)
 		if w.job.Revision != nil {
+			f.add("자동 검사 사본의 의존성 준비 결과", w.dependencies()...)
 			w.tests(&f)
 		}
 	case domain.StageStructure:
@@ -288,6 +289,9 @@ func (w *toolWork) dependencies() []string {
 			continue
 		}
 		line := fmt.Sprintf("%s(%s): %s, 받음 %d", d.Module.Path, d.Manager.Name, d.State, d.Counts.Prepared)
+		if w.job.Revision != nil && d.Manager.Version != nil && d.Module.Ecosystem == "javascript" {
+			line += ", 확인한 패키지 관리자 버전 " + *d.Manager.Version
+		}
 		if d.Counts.Declared != nil {
 			line += fmt.Sprintf(", 적힌 수 %d", *d.Counts.Declared)
 		}

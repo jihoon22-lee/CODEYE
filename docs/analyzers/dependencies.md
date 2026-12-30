@@ -169,6 +169,7 @@
 - **사유.**
   - `lockfile_outdated`(frozen lockfile이 package.json과 맞지 않고, 고정하지 않은 설치도 다시 `lockfile_outdated`로 끝남)
   - `lockfile_version_unsupported`
+  - `package_engine_mismatch`(npm의 `EBADENGINE` 오류나 pnpm의 `ERR_PNPM_UNSUPPORTED_ENGINE`으로 설치 실패). `package.json`의 `engines`와 실행 노드의 Node.js·패키지 관리자 버전을 대조한다. 경고나 설치 도구의 버전 확인 실패는 이 사유로 분류하지 않는다.
   - `lockfile_format_unsupported`
   - `manifest_invalid`
   - `dependency_not_found`(레지스트리에 없음, `failed_items`에 이름)
