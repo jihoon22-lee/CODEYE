@@ -1,6 +1,7 @@
 package stages
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -71,23 +72,71 @@ func forReview(before *guide.Result, subject string, items []guide.Entry) *guide
 	return &copy
 }
 
-// Prefer nearby operations in one conversation. The form's order is kept
-// for publication and the same subject never belongs to two different pairs.
+type reviewTarget struct {
+	at   guide.Place
+	item guide.Entry
+}
+
+// The two balanced sizes differ by at most one. Prefer to cut between
+// files, then between distinct ranges. A shared citation is only a hint
+// about which records to read together, never a reason to drop a claim.
+func nextReviewBatch(positions []reviewTarget, remaining int) int {
+	n, extra := len(positions)/remaining, len(positions)%remaining
+	if extra == 0 {
+		return n
+	}
+	split := func(at int) int {
+		a, b := positions[at-1].at, positions[at].at
+		switch {
+		case a.Path == "" || a.Path != b.Path:
+			return 0
+		case a == b:
+			return 2
+		default:
+			return 1
+		}
+	}
+	small, large := split(n), split(n+1)
+	if large < small || large == small && 2*extra > remaining {
+		return n + 1
+	}
+	return n
+}
+
+// Partition the full list before assigning pairs. Splitting each lane
+// separately can leave one extra conversation per reader. Keep the form
+// order intact and give the partners identical, non-overlapping batches.
 func pairedReaders(before *guide.Result, subject string, lanes, limit int) []reader {
-	items := slices.Clone(before.List(subject))
-	if len(items) == 0 {
+	source := before.List(subject)
+	if len(source) == 0 {
 		return nil
 	}
-	slices.SortStableFunc(items, func(a, b guide.Entry) int {
-		return strings.Compare(pathOf(a.Str("location")), pathOf(b.Str("location")))
+	order := make([]reviewTarget, len(source))
+	for i, item := range source {
+		at, _ := guide.ParsePlace(item.Str("location"))
+		order[i] = reviewTarget{at, item}
+	}
+	slices.SortStableFunc(order, func(a, b reviewTarget) int {
+		return cmp.Or(strings.Compare(a.at.Path, b.at.Path), cmp.Compare(a.at.Start, b.at.Start), cmp.Compare(a.at.End, b.at.End))
 	})
+	items := make([]guide.Entry, len(order))
+	for i, v := range order {
+		items[i] = v.item
+	}
+
 	lanes = min(len(items), max(1, lanes))
-	var jobs []reader
+	groups := max(lanes, 1+(len(items)-1)/max(1, limit))
+	cuts := make([]int, groups+1)
+	for i := range groups {
+		cuts[i+1] = cuts[i] + nextReviewBatch(order[cuts[i]:], groups-i)
+	}
+	jobs := make([]reader, 0, 2*lanes)
 	for i := range lanes {
-		group := items[i*len(items)/lanes : (i+1)*len(items)/lanes]
-		var shares []guide.Share
-		for part := range slices.Chunk(group, max(1, limit)) {
-			shares = append(shares, guide.Share{subject: part})
+		first, end := i*groups/lanes, (i+1)*groups/lanes
+		group := items[cuts[first]:cuts[end]:cuts[end]]
+		shares := make([]guide.Share, 0, end-first)
+		for j := first; j < end; j++ {
+			shares = append(shares, guide.Share{subject: items[cuts[j]:cuts[j+1]:cuts[j+1]]})
 		}
 		for _, role := range []string{"trace", "counterexample"} {
 			jobs = append(jobs, reader{role: role, shares: shares, scope: forReview(before, subject, group)})
