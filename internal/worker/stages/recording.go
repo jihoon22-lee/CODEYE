@@ -152,13 +152,13 @@ func (p *pen) Definitions() []stagetools.Definition {
 			"rule_quote":      text("A distinct excerpt read there showing the expected behavior. Use a documented rule, existing test, caller or necessary invariant, never the expectation of the generated trial."),
 		}
 		for _, term := range p.terms {
-			if term.kind != "setup" {
-				continue
+			if term.kind == "setup" {
+				fields["setup"] = map[string]any{"type": "string", "enum": []string{"stated", "prepared"}, "description": "For a setup promise only. Use stated for an expressly supported starting environment, prepared only if it fails even after preparation."}
 			}
-			fields["setup"] = map[string]any{"type": "string", "enum": []string{"stated", "prepared"}, "description": "For a setup promise only. Use stated for an expressly supported starting environment, prepared only if it fails even after preparation."}
-			fields["scope_location"] = text("For stated, a location in the original document that explicitly specifies the starting environment.")
-			fields["scope_quote"] = text("For stated, the exact text supporting that environment. A command alone does not establish a prerequisite.")
-			break
+			if term.kind == "setup" || term.checkScope() {
+				fields["scope_location"] = text("For stated setup or document.check_scope, the document location governing the starting condition or the input that differs from the control.")
+				fields["scope_quote"] = text("Exact text establishing the scope. For document.check_scope, cite the qualifying clause separately from the promised effect in rule_quote.")
+			}
 		}
 		record["use"] = schema([]string{"basis", "condition", "location", "quote", "rule_location", "rule_quote"}, fields)
 	} else if p.subjects != nil {
@@ -305,6 +305,9 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 			if doc, ok := p.terms[id]; ok && !p.usage.supportsDocument(v, in.Use, doc) {
 				if doc.location == "" {
 					return retry("이 항목에는 대조할 문서 원문 위치가 없다.")
+				}
+				if doc.checkScope() {
+					return retry("rule_location과 rule_quote에는 연결된 약속의 결과를, scope_location과 scope_quote에는 정상 대조와 달라진 조건에도 적용된다는 별도 원문을 적는다. 두 위치를 locations에 넣고 같은 구절을 반복하지 않는다.")
 				}
 				return retry("문서 차이는 document.location 안의 약속을 rule_location과 rule_quote로 인용한다. setup이면 명시된 시작 조건(stated)과 준비 후에도 발생하는 문제(prepared)를 구분한다.")
 			}

@@ -16,13 +16,27 @@ import (
 // Only the location and the type of the extracted promise go to the
 // reviewer. The original passage must be read independently, including
 // any prerequisites missing from the first reviewer's paraphrase.
-type usageDocument struct{ kind, location string }
+type usageDocument struct {
+	kind, location string
+	observed       bool
+}
 
-func usageDocuments(before *guide.Result, share guide.Share) map[string]usageDocument {
+func (d usageDocument) checkScope() bool { return d.observed && d.kind != "setup" }
+
+// A trial shows what happened. For an error tied to a promise, the
+// original passage must also support the expectation for that input.
+func observedPromise(p guide.Entry, trials []stagedoc.Trial) bool {
+	return p.Str("promise_id") != "" && slices.ContainsFunc(trials, func(t stagedoc.Trial) bool {
+		return t.ProblemID == p.Str("id") && t.Observed()
+	})
+}
+
+func usageDocuments(before *guide.Result, share guide.Share, trials []stagedoc.Trial) map[string]usageDocument {
 	var documents, byID map[string]usageDocument
 	for _, subjects := range share {
 		for _, subject := range subjects {
-			if subject.Str("result_item") != "doc_gap" {
+			observed := observedPromise(subject, trials)
+			if subject.Str("result_item") != "doc_gap" && !observed {
 				continue
 			}
 			if documents == nil {
@@ -34,7 +48,9 @@ func usageDocuments(before *guide.Result, share guide.Share) map[string]usageDoc
 			}
 			// Keep an unresolved document reference distinct from a code
 			// claim, for which the contract can also come from its callers.
-			documents[subject.Str("id")] = byID[subject.Str("promise_id")]
+			doc := byID[subject.Str("promise_id")]
+			doc.observed = observed
+			documents[subject.Str("id")] = doc
 		}
 	}
 	return documents
@@ -63,7 +79,11 @@ func usagePrompt(in promptInput, observations []stagedoc.Trial, documents map[st
 		id := p.Str("id")
 		question := guide.Entry{"id": id, "condition": p.Str("condition"), "locations": p.Strs("locations")}
 		if doc, ok := documents[id]; ok {
-			question["document"] = guide.Entry{"kind": doc.kind, "location": doc.location}
+			term := guide.Entry{"kind": doc.kind, "location": doc.location}
+			if doc.checkScope() {
+				term["check_scope"] = true
+			}
+			question["document"] = term
 		} else {
 			question["title"] = p.Str("title")
 		}
@@ -184,6 +204,19 @@ func (d *documentReader) supportsDocument(v guide.Entry, s *usageSource, doc usa
 	if !ok || !located || term.Start < 1 || at.Path != term.Path || at.Start < term.Start || at.End > term.End {
 		return false
 	}
+	if doc.checkScope() {
+		// The qualifying clause can be in another document or on the
+		// same line as the promised effect. The implementation itself
+		// cannot establish the documented scope of that effect.
+		scope, ok := guide.ParsePlace(s.ScopeLocation)
+		if !ok || scope.Path != term.Path && !stagedoc.DocumentPath(scope.Path) ||
+			!slices.Contains(v.Strs("locations"), s.ScopeLocation) ||
+			overlappingQuotes(comparableQuote(s.RuleQuote), comparableQuote(s.ScopeQuote)) {
+			return false
+		}
+		_, ok = d.verifiedQuote(s.ScopeLocation, s.ScopeQuote)
+		return ok
+	}
 	if doc.kind != "setup" {
 		return true
 	}
@@ -226,9 +259,16 @@ func (a *attempt) useCases(out outcome) (map[string]string, []guide.Entry) {
 		return nil, nil
 	}
 	reviewed := map[string]bool{}
+	problems := a.guide.Problems(a.before)
+	verifyRule := map[string]bool{}
 	if a.initial != nil {
 		for _, v := range a.initial.first.lists[listVerdicts] {
 			reviewed[v.Str("problem_id")] = v.Str("verdict") == guide.VerdictByCode
+		}
+		for _, p := range problems {
+			if observedPromise(p, a.initial.trials) {
+				verifyRule[p.Str("id")] = true
+			}
 		}
 	}
 	decisions := map[string]guide.Entry{}
@@ -238,14 +278,19 @@ func (a *attempt) useCases(out outcome) (map[string]string, []guide.Entry) {
 	heads := stagedoc.Representatives(out.talks, a.reviewedClaims(out.lists[listVerdicts]))
 	pending := map[string]string{}
 	var cases []guide.Entry
-	for _, p := range a.guide.Problems(a.before) {
+	for _, p := range problems {
 		id := p.Str("id")
 		s := guide.Stand(p, decisions[id])
-		if !s.Confirmed() || reviewed[id] || s.Item != "error" && s.Item != "doc_gap" || a.change.outside(p) {
+		if !s.Confirmed() || s.Item != "error" && s.Item != "doc_gap" || a.change.outside(p) {
+			continue
+		}
+		if reviewed[id] && !(verifyRule[id] && s.Verdict == guide.VerdictReproduced) {
 			continue
 		}
 		head := heads[id]
-		if head == "" {
+		// A shared implementation cannot establish another claim's
+		// documented scope. A skipped head cannot provide an answer either.
+		if head == "" || verifyRule[id] || verifyRule[head] || reviewed[head] {
 			head = id
 		}
 		pending[id] = head
