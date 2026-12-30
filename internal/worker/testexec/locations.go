@@ -67,7 +67,7 @@ func linkResultCases(ctx context.Context, job analysis.Job, p testPlan, runner, 
 				continue
 			}
 			file = filepath.ToSlash(rel)
-		} else if runner != "maven" && runner != "gradle" {
+		} else if runner != "maven" && runner != "gradle" && p.workspacePytest == nil {
 			file = path.Join(p.dir, filepath.ToSlash(file))
 		}
 		if !sourceexcerpt.SafePath(file) || !pack.UnderDir(file, p.dir) || !pack.PathInScope(file, job.Scope) {

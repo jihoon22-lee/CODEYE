@@ -95,8 +95,7 @@ func (h *Handler) commandWith(goTool *govet.Handler, job analysis.Job, p testPla
 		if h.tools.Python == "" {
 			return executor.Spec{}, toolUnavailable
 		}
-		env := nativeEnv(joinPath([]string{filepath.Dir(h.tools.Python)}, toolPath))
-		env["PYTHONNOUSERSITE"], env["PYTHONDONTWRITEBYTECODE"], env["PYTHONIOENCODING"] = "1", "1", "utf-8"
+		env := pythonEnv(filepath.Dir(h.tools.Python), toolPath)
 		// Additional discovery roots share the owning module's dependency tree.
 		moduleTask, _, _ := strings.Cut(p.spec.Key, ".dir")
 		site := python.PreparedSite(job, h.tools.DependencyCacheRoot, moduleTask, "test."+key, p.dir)
@@ -107,14 +106,7 @@ func (h *Handler) commandWith(goTool *govet.Handler, job analysis.Job, p testPla
 		if key == pythonRootSuite {
 			args = append([]string{"-B", "-m", "unittest", "--verbose"}, p.args...)
 		} else if p.runner == "pytest" {
-			args = []string{"-B", "-m", "pytest", "-o", "junit_family=xunit1",
-				"--junitxml=" + filepath.Join(scratch, "framework-report")}
-			// A single setup error can repeat the full source context in
-			// both stdout and JUnit for every affected test.
-			if job.Revision != nil {
-				args = append(args, "--tb=short")
-			}
-			args = append(args, p.args...)
+			args = pytestArgs(scratch, job.Revision != nil, p.args)
 		} else {
 			args = append([]string{"-B", "-m", "unittest", "discover", "--verbose", "-s"}, p.args...)
 		}
@@ -145,6 +137,23 @@ func (h *Handler) commandWith(goTool *govet.Handler, job analysis.Job, p testPla
 	default:
 		return executor.Spec{}, toolUnavailable
 	}
+}
+
+func pythonEnv(bin string, tools []string) map[string]string {
+	env := nativeEnv(joinPath([]string{bin}, tools))
+	env["PYTHONNOUSERSITE"], env["PYTHONDONTWRITEBYTECODE"], env["PYTHONIOENCODING"] = "1", "1", "utf-8"
+	return env
+}
+
+func pytestArgs(scratch string, peer bool, selection []string) []string {
+	args := []string{"-B", "-m", "pytest", "-o", "junit_family=xunit1",
+		"--junitxml=" + filepath.Join(scratch, "framework-report")}
+	// A single setup error can repeat the full source context in
+	// both stdout and JUnit for every affected test.
+	if peer {
+		args = append(args, "--tb=short")
+	}
+	return append(args, selection...)
 }
 
 func javascriptDependencies(job analysis.Job, module string) bool {
