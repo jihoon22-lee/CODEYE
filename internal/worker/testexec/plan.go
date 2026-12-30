@@ -34,6 +34,7 @@ type testPlan struct {
 	unsupportedScope bool
 	runner           string
 	pythonSource     bool // import the current module's src layout in an existing suite
+	workspacePytest  *pytestWorkspace
 	// nodeReporter: a node-test script names its own --test-reporter, so
 	// the runner's output is whatever that reporter writes.
 	nodeReporter   bool

@@ -187,6 +187,8 @@
 
 `deps.python`·`deps.python.mNN` task가 mypy·pyright와 같은 모듈 계획으로 모듈마다 제3자 패키지를 wheel로만 받아 트리 하나에 설치한다([의존성 준비](../ARCHITECTURE.md#의존성-준비), 결정 A44). mypy나 pyright가 이 노드에서 쓸 수 없으면 `no_dependency_consumer`로 건너뛴다. 저장소 코드(`setup.py`, build backend)는 실행하지 않는다.
 
+교차 검토에서 [기존 pytest 실행](../EXECUTION.md#기존-테스트-실행)은 이번 시도에 준비한 루트 패키지를 사용할 수 있다. `uv.lock`의 멤버는 설치하지 않고 멤버와 시험 범위가 모두 확인된 경우에만 작업 사본의 `src/`를 연결한다. 모듈별 타입 검사에는 해당 모듈의 기존 트리를 사용한다.
+
 **읽는 선언.** 모듈 디렉터리의 다음을 읽어 CODEYE의 요구사항 파일을 새로 쓴다. 저장소의 파일을 설치 도구에 그대로 넘기지 않는다.
 
 | 선언 | 읽는 방법 |

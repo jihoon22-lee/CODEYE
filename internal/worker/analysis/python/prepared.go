@@ -69,6 +69,7 @@ type prepared struct {
 	// minor of the site-packages directory name ("" on Windows).
 	tree, site, minor string
 	partial           bool
+	rootUVLock        bool
 }
 
 // limitation is the limitation code of a checker that read the tree.
@@ -109,6 +110,8 @@ func preparedTree(job analysis.Job, cfg Config, taskKey, name, moduleDir string)
 		return nil
 	}
 	p := &prepared{tree: tree, partial: rec.State == depdoc.StatePartial}
+	p.rootUVLock = !p.partial && rec.Pinned && rec.Manager.Name == "uv" &&
+		rec.Lockfile != nil && rec.Lockfile.Path == "uv.lock"
 	if runtime.GOOS == "windows" {
 		p.site = filepath.Join(tree, SitePackagesRel(""))
 	} else {
@@ -134,6 +137,16 @@ func PreparedSite(job analysis.Job, cacheRoot, taskKey, name, moduleDir string) 
 		return tree.site
 	}
 	return ""
+}
+
+// PreparedWorkspaceSite returns only the complete environment resolved
+// from this snapshot's root uv.lock, never a single member's packages.
+func PreparedWorkspaceSite(job analysis.Job, cacheRoot string) string {
+	tree := preparedTree(job, Config{DependencyCacheRoot: cacheRoot}, "", "", ".")
+	if tree == nil || !tree.rootUVLock {
+		return ""
+	}
+	return tree.site
 }
 
 // mypyShim writes the virtual environment mypy's --python-executable

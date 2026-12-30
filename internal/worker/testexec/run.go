@@ -124,6 +124,9 @@ func (h *Handler) Run(ctx context.Context, job analysis.Job, spec analysis.TaskS
 			if len(p.omittedModules) > 0 {
 				return analysis.TaskResult{Status: domain.TaskUnsupported, Reason: analysis.ReasonTestModuleLimit, OmittedModules: p.omittedModules}
 			}
+			if p.runner == "pytest" {
+				p.workspacePytest = h.pytestWorkspace(job, list, p.dir)
+			}
 			return h.run(ctx, job, p, runner)
 		}
 	}
@@ -164,6 +167,14 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner 
 	var reason, toolchainNote string
 	if key == "cmake" {
 		spec, before, reason = h.cmakeCommand(scratch, dir)
+	} else if w := p.workspacePytest; w != nil {
+		dir = workspace
+		venv, err := os.MkdirTemp(dir, ".codeye-venv-*")
+		if err != nil {
+			return pack.Failed("scratch_unavailable")
+		}
+		defer os.RemoveAll(venv)
+		spec, before = h.workspacePytestCommand(w, scratch, venv)
 	} else {
 		goTool := h.goTool
 		if key == "go" && goTool != nil {
