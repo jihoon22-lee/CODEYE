@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -106,16 +107,20 @@ func TestPackages(job analysis.Job) ([]TestPackage, []string, error) {
 		}
 	}
 	var out []TestPackage
+	complete := len(omitted) == 0
+	hooks := map[string]bool{}
 	n := 0
 	full := job
 	full.Scope = domain.Scope{Kind: "full"}
 	for _, file := range anypack.Files(full, func(p string) bool { return path.Base(p) == "package.json" }, true) {
 		if excluded[path.Dir(file.Path)] || file.Size == nil || *file.Size > 1<<20 || anypack.ThirdPartyDirectory(file.Path) {
+			complete = false
 			continue
 		}
 		body, err := govet.ReadSnapshotFile(job.Snapshot.SnapshotDir, file.Path)
 		var pkg packageScripts
 		if err != nil || json.Unmarshal(body, &pkg) != nil {
+			complete = false
 			continue
 		}
 		dir := path.Dir(file.Path)
@@ -125,13 +130,112 @@ func TestPackages(job analysis.Job) ([]TestPackage, []string, error) {
 		}
 		tp := TestPackage{Dir: dir, WholeModule: whole, Scripts: SelectTestScripts(pkg.Scripts),
 			Dependencies: declaredDependencies(pkg.Dependencies, pkg.DevDependencies, pkg.OptionalDependencies)}
+		for _, s := range tp.Scripts {
+			if pkg.Scripts["pre"+s.Name] != "" || pkg.Scripts["post"+s.Name] != "" {
+				hooks[Join(dir, s.Name)] = true
+			}
+		}
 		if dir != "." {
 			n++
 			tp.Suffix = fmt.Sprintf(".m%02d", n)
 		}
 		out = append(out, tp)
 	}
+	if complete && job.Revision != nil && (job.Scope.Kind == "full" || job.Scope.Kind == "") {
+		dropWorkspaceForwarders(job, out, hooks)
+	}
 	return out, omitted, nil
+}
+
+var (
+	workspaceForward = regexp.MustCompile(`^pnpm[ \t]+--filter[ \t]+(@[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*)[ \t]+(?:run[ \t]+)?([a-z:-]+)$`)
+	workspacePath    = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)*(/\*)?$`)
+)
+
+// Only recognize a simple, positive packages list. Exclusions, other
+// settings and more complex YAML leave the original scripts in place.
+func workspaceMembers(body string) []string {
+	header, rest, ok := strings.Cut(body, "\n")
+	if !ok || strings.TrimSuffix(header, "\r") != "packages:" {
+		return nil
+	}
+	indent := -1
+	var dirs []string
+	for raw := range strings.SplitSeq(rest, "\n") {
+		line := strings.TrimLeft(raw, " ")
+		width := len(raw) - len(line)
+		line = strings.TrimRight(line, " \r")
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if indent >= 0 && width != indent {
+			return nil
+		}
+		indent = width
+		p, ok := strings.CutPrefix(line, "- ")
+		if !ok {
+			return nil
+		}
+		if len(p) >= 2 && (p[0] == '\'' || p[0] == '"') && p[0] == p[len(p)-1] {
+			p = p[1 : len(p)-1]
+		}
+		if !workspacePath.MatchString(p) {
+			return nil
+		}
+		dirs = append(dirs, p)
+	}
+	return dirs
+}
+
+// Root scripts that do nothing except invoke an already selected member
+// test would run the same suite twice. Keep module suffixes stable and
+// let the member task collect its own framework report.
+func dropWorkspaceForwarders(job analysis.Job, pkgs []TestPackage, hooks map[string]bool) {
+	root := slices.IndexFunc(pkgs, func(p TestPackage) bool { return p.Dir == "." && p.WholeModule })
+	if root < 0 || !slices.ContainsFunc(pkgs[root].Scripts, func(s TestScript) bool { return workspaceForward.MatchString(s.Command) }) {
+		return
+	}
+	files := Included(job.Snapshot.Manifest)
+	dir := job.Snapshot.SnapshotDir
+	const config = "pnpm-workspace.yaml"
+	if e := files[config]; e.Size == nil || *e.Size > 1<<20 {
+		return
+	}
+	body, ok := readData(dir, files, config)
+	if !ok {
+		return
+	}
+	dirs := workspaceMembers(string(body))
+	if len(dirs) == 0 {
+		return
+	}
+	targets := map[string]*TestPackage{}
+	for i := range pkgs {
+		p := &pkgs[i]
+		name := ModuleName(dir, files, p.Dir)
+		if _, exists := targets[name]; exists {
+			targets[name] = nil
+		} else {
+			targets[name] = p
+		}
+	}
+	pkgs[root].Scripts = slices.DeleteFunc(pkgs[root].Scripts, func(s TestScript) bool {
+		m := workspaceForward.FindStringSubmatch(s.Command)
+		if m == nil || m[2] != s.Name || hooks[s.Name] {
+			return false
+		}
+		p := targets[m[1]]
+		if p == nil || p.Dir == "." || !p.WholeModule || hooks[Join(p.Dir, s.Name)] {
+			return false
+		}
+		if !slices.ContainsFunc(p.Scripts, func(child TestScript) bool { return child.Name == s.Name }) {
+			return false
+		}
+		return slices.ContainsFunc(dirs, func(pattern string) bool {
+			match, _ := path.Match(pattern, p.Dir)
+			return match
+		})
+	})
 }
 
 func declaredDependencies(groups ...json.RawMessage) bool {
