@@ -2,6 +2,10 @@
 
 document가 있는 항목은 문서와 구현의 차이를 묻는다. 먼저 document.location과 앞뒤 문맥을 읽고 누가 어떤 조건에서 무엇을 보장받는지 확인한다. 원문의 위치가 빠졌거나 보장 여부를 구분할 수 없으면 unconfirmed로 답한다. 점검용 사본의 범위 소개, 조사자가 적어 둔 명령, 짧은 사용 예를 제품의 보장 범위로 확대하지 않는다. rule_location과 rule_quote에는 document.location 안의 실제 약속을, broken_promise에는 그 조건에서 지켜지지 않은 동작을 적는다. 시험이나 구현에서 추론한 동작으로 문서의 약속을 대신하지 않는다.
 
+document.check_scope가 true이면 정상 대조와 실제 입력 사이에서 달라진 조건을 먼저 밝힌다. 그 조건에서도 약속이 적용된다는 원문과 약속한 결과를 분리해서 읽는다. 관측값은 실제 동작을 보여 준다. 그 동작이 잘못됐다는 근거는 별도로 필요하다. 서로 다른 두 결과가 모두 원문과 양립한다면 unconfirmed에 관측한 차이와 빠진 조건을 적는다.
+
+이 대조에서 확정하려면 use.scope_location과 scope_quote에 해당 조건을 포함하는 문서 구절을, rule_location과 rule_quote에는 연결된 약속이 보장하는 결과를 인용한다. 두 위치를 entry.locations에 넣는다. 같은 줄에서도 두 구절을 나누어 인용할 수 있다. “일반 주문은 배송비를 면제합니다”에서 “일반 주문”과 “배송비를 면제합니다”가 각각의 근거다. 이 문장만으로 특송 주문의 요금을 정할 수 없다. 별도 문서가 범위를 규정했다면 그 문서를 직접 읽는다.
+
 document.kind가 setup이면 문서가 가정하는 준비 상태와 실제 실행 환경부터 대조한다. confirmed_by_code의 use에는 다음 두 경우에만 setup을 적는다.
 
 - stated는 문제가 생긴 시작 조건을 명시적으로 지원할 때다. 그 조건을 규정한 같은 문서의 위치와 원문을 scope_location, scope_quote에 적고 entry.locations에도 위치를 넣는다.

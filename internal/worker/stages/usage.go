@@ -16,13 +16,27 @@ import (
 // Only the location and the type of the extracted promise go to the
 // reviewer. The original passage must be read independently, including
 // any prerequisites missing from the first reviewer's paraphrase.
-type usageDocument struct{ kind, location string }
+type usageDocument struct {
+	kind, location string
+	observed       bool
+}
 
-func usageDocuments(before *guide.Result, share guide.Share) map[string]usageDocument {
+func (d usageDocument) checkScope() bool { return d.observed && d.kind != "setup" }
+
+// A trial shows what happened. For an error tied to a promise, the
+// original passage must also support the expectation for that input.
+func observedPromise(p guide.Entry, trials []stagedoc.Trial) bool {
+	return p.Str("promise_id") != "" && slices.ContainsFunc(trials, func(t stagedoc.Trial) bool {
+		return t.ProblemID == p.Str("id") && t.Observed()
+	})
+}
+
+func usageDocuments(before *guide.Result, share guide.Share, trials []stagedoc.Trial) map[string]usageDocument {
 	var documents, byID map[string]usageDocument
 	for _, subjects := range share {
 		for _, subject := range subjects {
-			if subject.Str("result_item") != "doc_gap" {
+			observed := observedPromise(subject, trials)
+			if subject.Str("result_item") != "doc_gap" && !observed {
 				continue
 			}
 			if documents == nil {
@@ -34,7 +48,9 @@ func usageDocuments(before *guide.Result, share guide.Share) map[string]usageDoc
 			}
 			// Keep an unresolved document reference distinct from a code
 			// claim, for which the contract can also come from its callers.
-			documents[subject.Str("id")] = byID[subject.Str("promise_id")]
+			doc := byID[subject.Str("promise_id")]
+			doc.observed = observed
+			documents[subject.Str("id")] = doc
 		}
 	}
 	return documents
@@ -63,7 +79,11 @@ func usagePrompt(in promptInput, observations []stagedoc.Trial, documents map[st
 		id := p.Str("id")
 		question := guide.Entry{"id": id, "condition": p.Str("condition"), "locations": p.Strs("locations")}
 		if doc, ok := documents[id]; ok {
-			question["document"] = guide.Entry{"kind": doc.kind, "location": doc.location}
+			term := guide.Entry{"kind": doc.kind, "location": doc.location}
+			if doc.checkScope() {
+				term["check_scope"] = true
+			}
+			question["document"] = term
 		} else {
 			question["title"] = p.Str("title")
 		}
@@ -122,7 +142,7 @@ func overlappingQuotes(a, b string) bool {
 // should correct a citation, not keep changing an already valid one.
 func (d *documentReader) useGap(v guide.Entry, s *usageSource) string {
 	if s == nil {
-		return "entry와 같은 깊이에 use를 적는다."
+		return "entry와 같은 깊이에 use 객체가 빠졌다. list, entry, use를 나란히 두고 인용 필드는 use 안에 넣는다."
 	}
 	locations := v.Strs("locations")
 	switch {
@@ -173,35 +193,65 @@ func (d *documentReader) useGap(v guide.Entry, s *usageSource) string {
 	return ""
 }
 
-// A reference to a dependency proves it is used. It does not promise
-// that a fresh environment already contains it.
-func (d *documentReader) supportsDocument(v guide.Entry, s *usageSource, doc usageDocument) bool {
-	if s == nil || normalized(v.Str("broken_promise")) == "" {
-		return false
+// After useGap has verified the caller and the rule, check that the
+// rule belongs to the linked passage and covers the tested condition.
+func (d *documentReader) documentGap(v guide.Entry, s *usageSource, doc usageDocument) string {
+	if normalized(v.Str("broken_promise")) == "" {
+		return "entry.broken_promise에 해당 조건에서 지켜지지 않은 문서의 약속을 적는다."
 	}
 	term, ok := guide.ParsePlace(doc.location)
+	if !ok || term.Start < 1 {
+		return "이 항목에는 대조할 문서 원문 위치가 없다."
+	}
 	at, located := guide.ParsePlace(s.RuleLocation)
-	if !ok || !located || term.Start < 1 || at.Path != term.Path || at.Start < term.Start || at.End > term.End {
-		return false
+	if !located || at.Path != term.Path || at.Start < term.Start || at.End > term.End {
+		return "use.rule_location은 document.location 범위 안에서 보장한 결과를 인용한 위치여야 한다."
+	}
+	if doc.checkScope() {
+		// The qualifying clause can be in another document or on the
+		// same line as the promised effect. The implementation itself
+		// cannot establish the documented scope of that effect.
+		scope, ok := guide.ParsePlace(s.ScopeLocation)
+		switch {
+		case !ok || scope.Path != term.Path && !stagedoc.DocumentPath(scope.Path):
+			return "use.scope_location에는 정상 대조와 달라진 조건까지 포함하는 문서의 위치를 적는다."
+		case !slices.Contains(v.Strs("locations"), s.ScopeLocation):
+			return "적용 조건을 확인한 use.scope_location도 entry.locations에 적는다."
+		case comparableQuote(s.ScopeQuote) == "":
+			return "use.scope_quote에는 달라진 조건까지 포함하는 원문을 적는다."
+		case overlappingQuotes(comparableQuote(s.RuleQuote), comparableQuote(s.ScopeQuote)):
+			return "use.scope_quote에는 적용 조건을, use.rule_quote에는 보장한 결과를 인용한다. 한쪽에 다른 인용 전체가 들어가지 않도록 두 구절을 나눈다."
+		}
+		if _, ok := d.verifiedQuote(s.ScopeLocation, s.ScopeQuote); !ok {
+			return "read_file로 use.scope_location에서 읽은 원문과 use.scope_quote를 대조한다."
+		}
+		return ""
 	}
 	if doc.kind != "setup" {
-		return true
+		return ""
 	}
+	// A reference to a dependency does not promise a fresh environment
+	// already contains it.
 	switch s.Setup {
 	case "prepared":
 		// A documented operation that fails even on the configured system
 		// needs a separate implementation-side observation.
 		operation, ok := guide.ParsePlace(s.Location)
-		return ok && !stagedoc.DocumentPath(operation.Path)
+		if !ok || stagedoc.DocumentPath(operation.Path) {
+			return "준비 후에도 발생하는 문제는 use.location에 구현 위치를 적는다."
+		}
 	case "stated":
 		scope, ok := guide.ParsePlace(s.ScopeLocation)
 		if !ok || scope.Path != term.Path || !slices.Contains(v.Strs("locations"), s.ScopeLocation) {
-			return false
+			return "use.scope_location은 같은 문서에서 시작 조건을 명시한 위치다. entry.locations에도 적는다."
 		}
-		_, ok = d.verifiedQuote(s.ScopeLocation, s.ScopeQuote)
-		return ok
+		if _, ok := d.verifiedQuote(s.ScopeLocation, s.ScopeQuote); !ok {
+			return "read_file로 use.scope_location에서 읽은 시작 조건과 use.scope_quote를 대조한다."
+		}
+	default:
+		return "use.setup에 명시된 시작 조건(stated)과 준비 후에도 발생하는 문제(prepared)를 구분한다."
 	}
-	return false
+	return ""
 }
 
 func useDecision(v guide.Entry) bool {
@@ -226,9 +276,16 @@ func (a *attempt) useCases(out outcome) (map[string]string, []guide.Entry) {
 		return nil, nil
 	}
 	reviewed := map[string]bool{}
+	problems := a.guide.Problems(a.before)
+	verifyRule := map[string]bool{}
 	if a.initial != nil {
 		for _, v := range a.initial.first.lists[listVerdicts] {
 			reviewed[v.Str("problem_id")] = v.Str("verdict") == guide.VerdictByCode
+		}
+		for _, p := range problems {
+			if observedPromise(p, a.initial.trials) {
+				verifyRule[p.Str("id")] = true
+			}
 		}
 	}
 	decisions := map[string]guide.Entry{}
@@ -238,14 +295,19 @@ func (a *attempt) useCases(out outcome) (map[string]string, []guide.Entry) {
 	heads := stagedoc.Representatives(out.talks, a.reviewedClaims(out.lists[listVerdicts]))
 	pending := map[string]string{}
 	var cases []guide.Entry
-	for _, p := range a.guide.Problems(a.before) {
+	for _, p := range problems {
 		id := p.Str("id")
 		s := guide.Stand(p, decisions[id])
-		if !s.Confirmed() || reviewed[id] || s.Item != "error" && s.Item != "doc_gap" || a.change.outside(p) {
+		if !s.Confirmed() || s.Item != "error" && s.Item != "doc_gap" || a.change.outside(p) {
+			continue
+		}
+		if reviewed[id] && !(verifyRule[id] && s.Verdict == guide.VerdictReproduced) {
 			continue
 		}
 		head := heads[id]
-		if head == "" {
+		// A shared implementation cannot establish another claim's
+		// documented scope. A skipped head cannot provide an answer either.
+		if head == "" || verifyRule[id] || verifyRule[head] || reviewed[head] {
 			head = id
 		}
 		pending[id] = head

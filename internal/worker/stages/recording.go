@@ -152,13 +152,13 @@ func (p *pen) Definitions() []stagetools.Definition {
 			"rule_quote":      text("A distinct excerpt read there showing the expected behavior. Use a documented rule, existing test, caller or necessary invariant, never the expectation of the generated trial."),
 		}
 		for _, term := range p.terms {
-			if term.kind != "setup" {
-				continue
+			if term.kind == "setup" {
+				fields["setup"] = map[string]any{"type": "string", "enum": []string{"stated", "prepared"}, "description": "For a setup promise only. Use stated for an expressly supported starting environment, prepared only if it fails even after preparation."}
 			}
-			fields["setup"] = map[string]any{"type": "string", "enum": []string{"stated", "prepared"}, "description": "For a setup promise only. Use stated for an expressly supported starting environment, prepared only if it fails even after preparation."}
-			fields["scope_location"] = text("For stated, a location in the original document that explicitly specifies the starting environment.")
-			fields["scope_quote"] = text("For stated, the exact text supporting that environment. A command alone does not establish a prerequisite.")
-			break
+			if term.kind == "setup" || term.checkScope() {
+				fields["scope_location"] = text("For stated setup or document.check_scope, the document location governing the starting condition or the input that differs from the control.")
+				fields["scope_quote"] = text("Exact text establishing the scope. For document.check_scope, cite the qualifying clause separately from the promised effect in rule_quote.")
+			}
 		}
 		record["use"] = schema([]string{"basis", "condition", "location", "quote", "rule_location", "rule_quote"}, fields)
 	} else if p.subjects != nil {
@@ -302,14 +302,13 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 			return retry("verdict는 confirmed_by_code 또는 unconfirmed다. 코드로 확정할 때는 entry.locations에 구현 위치를 포함한다. severity, evidence, common_cause와 시험 요청 필드는 생략한다.")
 		}
 		if v.Str("verdict") == guide.VerdictByCode {
-			if doc, ok := p.terms[id]; ok && !p.usage.supportsDocument(v, in.Use, doc) {
-				if doc.location == "" {
-					return retry("이 항목에는 대조할 문서 원문 위치가 없다.")
-				}
-				return retry("문서 차이는 document.location 안의 약속을 rule_location과 rule_quote로 인용한다. setup이면 명시된 시작 조건(stated)과 준비 후에도 발생하는 문제(prepared)를 구분한다.")
-			}
 			if reason := p.usage.useGap(v, in.Use); reason != "" {
 				return retry(reason)
+			}
+			if doc, ok := p.terms[id]; ok {
+				if reason := p.usage.documentGap(v, in.Use, doc); reason != "" {
+					return retry(reason)
+				}
 			}
 		}
 	}
