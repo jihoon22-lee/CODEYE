@@ -89,6 +89,55 @@ def test_fails():
 	})
 }
 
+func TestPytestRepeatedSetupErrorsRetainLocationsAndFailure(t *testing.T) {
+	python := availableTool(t, "python3")
+	if err := exec.CommandContext(t.Context(), python, "-m", "pytest", "--version").Run(); err != nil {
+		t.Skip("pytest is not installed")
+	}
+	job := packtest.NewFixture(t, "", map[string]string{
+		"pyproject.toml": "[tool.pytest.ini_options]\n",
+		"tests/test_cart.py": `import pytest
+
+@pytest.fixture
+def cart():
+    raise RuntimeError("cart setup failed")
+
+@pytest.mark.parametrize("value", [1, 2])
+def test_price(cart, value):
+    pass
+
+def test_total():
+    assert 1 == 2
+
+def test_empty():
+    pass
+
+def test_optional():
+    pytest.skip("not configured")
+`,
+	}, domain.Scope{}).Job
+	rev := domain.NewAnalysisRevision(strings.Repeat("a", 64))
+	job.Revision, job.AllowRepositoryCode = &rev, true
+	job.RunID, job.AttemptID = domain.NewID(), domain.NewID()
+	runFrameworkJob(t, Config{Python: python}, job, pythonKey, func(doc resultdoc.Document, task analysis.TaskResult) {
+		if doc.Counts != (resultdoc.Counts{Passed: 1, Failed: 3, Skipped: 1}) ||
+			task.Status != domain.TaskFailed || task.Reason != "test_command_failed" {
+			t.Fatalf("unexpected pytest outcome: %+v %s %s", doc.Counts, task.Status, task.Reason)
+		}
+		var setup int
+		for _, c := range doc.Cases {
+			if c.Status == resultdoc.Failed && strings.Contains(c.Name, "test_price[") &&
+				c.Path == "tests/test_cart.py" && c.Line > 0 {
+				setup++
+			}
+		}
+		stdout := task.Executions[len(task.Executions)-1].Result.Stdout.Data
+		if setup != 2 || !strings.Contains(string(stdout), "cart setup failed") {
+			t.Fatalf("missing setup error details: %+v", doc.Cases)
+		}
+	})
+}
+
 func TestCTestJUnitFromIsolatedBuild(t *testing.T) {
 	cmake, ctest := availableTool(t, "cmake"), availableTool(t, "ctest")
 	availableTool(t, "cc")

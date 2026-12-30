@@ -107,8 +107,14 @@ func (h *Handler) commandWith(goTool *govet.Handler, job analysis.Job, p testPla
 		if key == pythonRootSuite {
 			args = append([]string{"-B", "-m", "unittest", "--verbose"}, p.args...)
 		} else if p.runner == "pytest" {
-			args = append([]string{"-B", "-m", "pytest", "-o", "junit_family=xunit1",
-				"--junitxml=" + filepath.Join(scratch, "framework-report")}, p.args...)
+			args = []string{"-B", "-m", "pytest", "-o", "junit_family=xunit1",
+				"--junitxml=" + filepath.Join(scratch, "framework-report")}
+			// A single setup error can repeat the full source context in
+			// both stdout and JUnit for every affected test.
+			if job.Revision != nil {
+				args = append(args, "--tb=short")
+			}
+			args = append(args, p.args...)
 		} else {
 			args = append([]string{"-B", "-m", "unittest", "discover", "--verbose", "-s"}, p.args...)
 		}
