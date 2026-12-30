@@ -27,6 +27,7 @@ import (
 const (
 	ReasonLockfileFormatUnsupported  = "lockfile_format_unsupported"
 	ReasonLockfileVersionUnsupported = "lockfile_version_unsupported"
+	ReasonEngineMismatch             = "package_engine_mismatch"
 	// LimMultipleLockfiles: the install root holds lockfiles of several
 	// package managers; the one package.json names (packageManager), else
 	// the first of jsts.Lockfiles, was used.
@@ -920,6 +921,28 @@ func failedPackages(text string) []depdoc.Failed {
 	return out
 }
 
+// Only an error code from the active manager is conclusive. In particular
+// npm often warns about an engine before failing for an unrelated reason.
+func engineMismatch(manager, lower string) bool {
+	for line := range strings.Lines(lower) {
+		switch manager {
+		case ManagerPnpm:
+			for first := range strings.FieldsSeq(line) {
+				if first == "[err_pnpm_unsupported_engine]" || first == "err_pnpm_unsupported_engine" {
+					return true
+				}
+				break
+			}
+		case ManagerNpm:
+			switch strings.TrimSpace(line) {
+			case "npm error code ebadengine", "npm err! code ebadengine":
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // classifyJS maps package manager error text to a reason.
 func classifyJS(manager, text string) string {
 	t := strings.ToLower(text)
@@ -932,6 +955,8 @@ func classifyJS(manager, text string) string {
 		return false
 	}
 	switch {
+	case has("err_pnpm_unsupported_engine", "ebadengine") && engineMismatch(manager, t):
+		return ReasonEngineMismatch
 	case has("err_pnpm_outdated_lockfile", "lockfile needs to be updated", "are in sync", "missing from lock file", "does not satisfy", "err_pnpm_lockfile_config_mismatch", "err_pnpm_lockfile_missing_dependency"):
 		return ReasonLockfileOutdated
 	case has("err_pnpm_lockfile_breaking_change", "not compatible lockfile", "unsupported lockfile", "lockfile version", "lockfileversion"):

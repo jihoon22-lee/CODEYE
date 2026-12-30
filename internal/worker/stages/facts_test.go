@@ -211,3 +211,32 @@ func TestAppGetsPreparationAndRunResultsForEachModule(t *testing.T) {
 		}
 	}
 }
+
+func TestPreparationShowsManagerVersionWithTheAffectedModule(t *testing.T) {
+	w := &toolWork{results: map[string]analysis.TaskResult{}}
+	const reason = "package_engine_mismatch"
+	putTask(t, w, "deps.javascript.m01", domain.StageEnvironment, domain.TaskFailed, reason, depdoc.MediaType,
+		depdoc.Record{Module: depdoc.Module{Path: "ui", Ecosystem: "javascript"}, Manager: depdoc.Manager{Name: "pnpm", Version: ptr("11.1.0")}, Reason: ptr(reason), State: depdoc.StateFailed})
+	putTask(t, w, "deps.javascript.m02", domain.StageEnvironment, domain.TaskSucceeded, "", depdoc.MediaType,
+		depdoc.Record{Module: depdoc.Module{Path: "site", Ecosystem: "javascript"}, Manager: depdoc.Manager{Name: "npm", Version: ptr("10.0.1")}, State: depdoc.StatePrepared, InstalledDirs: []string{"site/node_modules"}})
+	if strings.Contains(w.of("build").text(), "11.1.0") {
+		t.Fatal("changed the legacy prompt")
+	}
+	rev := domain.NewAnalysisRevision(domain.Digest(nil))
+	w.job.Revision = &rev
+	for _, stage := range []string{"build", "static_analysis", "app"} {
+		lines := strings.Split(w.of(stage).text(), "\n")
+		var failed, prepared bool
+		for _, line := range lines {
+			if strings.Contains(line, "ui(pnpm)") {
+				failed = strings.Contains(line, "11.1.0") && strings.Contains(line, "버전") && strings.Contains(line, "맞지 않음") && !strings.Contains(line, "10.0.1")
+			}
+			if strings.Contains(line, "site(npm)") {
+				prepared = strings.Contains(line, "10.0.1") && !strings.Contains(line, "11.1.0")
+			}
+		}
+		if !failed || !prepared {
+			t.Errorf("missing version or wrong module in %s: %v", stage, lines)
+		}
+	}
+}

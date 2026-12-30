@@ -27,6 +27,8 @@ func TestTaskGap(t *testing.T) {
 		{"failed", "go_modules_not_cached", false},
 		{"failed", "dependency_unavailable", false},
 		{"unsupported", "dependency_unavailable", false},
+		{"unsupported", "package_engine_mismatch", false},
+		{"failed", "package_engine_mismatch", false},
 		{"unsupported", "static_analysis_gap:rust", true},
 		{"unsupported", "go_packages_unavailable", false},
 		{"unsupported", "registry_unreachable", false},
