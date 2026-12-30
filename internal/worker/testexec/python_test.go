@@ -16,6 +16,40 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/resultdoc"
 )
 
+func TestPytestTracebackDoesNotChangeCollection(t *testing.T) {
+	h := &Handler{tools: Config{Python: "python"}}
+	scratch := t.TempDir()
+	p := task(pythonKey, ".", "Python", "--ignore=nested", "--ignore=more")
+	p.runner = "pytest"
+	var job analysis.Job
+	rev := domain.NewAnalysisRevision(strings.Repeat("a", 64))
+	want := []string{"-B", "-m", "pytest", "-o", "junit_family=xunit1", "--junitxml=" + filepath.Join(scratch, "framework-report")}
+	for _, peer := range []bool{false, true} {
+		if peer {
+			job.Revision = &rev
+			want = append(want, "--tb=short")
+		}
+		spec, reason := h.command(job, p, "python", scratch, scratch)
+		if reason != "" || !slices.Equal(spec.Args, slices.Concat(want, p.args)) {
+			t.Fatalf("peer=%v: %q %s", peer, spec.Args, reason)
+		}
+	}
+	p.runner, p.args = "unittest", []string{"tests"}
+	spec, reason := h.command(job, p, "python", scratch, scratch)
+	if reason != "" || slices.Contains(spec.Args, "--tb=short") {
+		t.Fatalf("unittest: %q %s", spec.Args, reason)
+	}
+}
+
+func TestPytestIncompleteReportCannotCountEarlierPasses(t *testing.T) {
+	const prefix = `<testsuite><testcase name="first"/><testcase name="second"><failure>`
+	for _, body := range []string{prefix, prefix + strings.Repeat(" ", maxResultFile) + "</failure></testcase></testsuite>"} {
+		if r, valid := xmlResults([]byte(body), "pytest"); valid || r.hasTests() || r.confirmed {
+			t.Fatal("accepted test counts from a truncated or oversized report")
+		}
+	}
+}
+
 func TestPeerPythonImportsSourcesFromTheOwningModule(t *testing.T) {
 	python := availableTool(t, "python3")
 	files := map[string]string{
