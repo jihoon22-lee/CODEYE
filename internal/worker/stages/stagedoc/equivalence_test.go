@@ -123,7 +123,7 @@ func TestTrialMatchesNeverBridgeEarlierDecisions(t *testing.T) {
 				records[0].Equivalence.Groups = [][]string{}
 			}
 			for range 2 {
-				out := TrialRepresentatives(before, nil, records, rows)
+				out := TrialRepresentatives(before, nil, records, rows, []guide.Entry{})
 				if before["secondary"] != "p" || out["other"] != "other" || out["p"] != out["secondary"] {
 					t.Fatalf("changed an earlier link: %v", out)
 				}
@@ -131,6 +131,63 @@ func TestTrialMatchesNeverBridgeEarlierDecisions(t *testing.T) {
 					t.Fatalf("wrong group: %v", out)
 				}
 				slices.Reverse(records)
+			}
+		})
+	}
+}
+
+func TestDeferredTrialCannotBridgeEarlierEvidence(t *testing.T) {
+	for _, mode := range []string{"deferred", "cause", "compared", "cancelled", "changed", "excluded", "linked", "code", "two-prior", "no-qa"} {
+		t.Run(mode, func(t *testing.T) {
+			prior := map[string]string{"known": "known", "related": "known"}
+			claim := ReviewedClaim{
+				Standing: guide.Standing{Item: "error", Verdict: guide.VerdictReproduced, Severity: "high", Occurs: "usual"},
+				Lines:    []guide.Place{{Path: "limit.go", Start: 2, End: 3}},
+			}
+			observed := claim
+			observed.FromQA = true
+			claims := map[string]ReviewedClaim{"known": claim, "related": claim, "open": claim, "qa": observed}
+			verdicts := []guide.Entry{{"problem_id": "open", "verdict": guide.VerdictUnconfirmed}}
+			ids := []string{"known", "open", "qa"}
+			var earlier []Conversation
+			switch mode {
+			case "cause":
+				earlier = []Conversation{{Role: "verdict", Causes: []Cause{{ProblemID: "open", Signature: "cause"}}}}
+			case "compared", "cancelled":
+				earlier = []Conversation{{Role: ByEffect, Share: []string{"known", "open"}, Discarded: mode == "cancelled"}}
+			case "changed":
+				verdicts = append(verdicts, guide.Entry{"problem_id": "open", "verdict": guide.VerdictByCode})
+			case "excluded":
+				verdicts[0]["verdict"] = guide.VerdictWrong
+			case "linked":
+				prior["open"] = "open"
+			case "code":
+				claim.Standing.Verdict = guide.VerdictByCode
+				claims["open"] = claim
+			case "two-prior":
+				claims["other"] = claim
+				ids = append(ids, "other")
+			case "no-qa":
+				ids = ids[:2]
+			}
+			var readings []Conversation
+			for _, role := range []string{ByEffect, ByRemedy} {
+				readings = append(readings, Conversation{Role: role, Share: ids, Finish: &Finish{Status: guide.StatusDone}, Equivalence: &Equivalence{Groups: [][]string{ids}}})
+			}
+			original := maps.Clone(prior)
+			for range 2 {
+				out := TrialRepresentatives(prior, earlier, readings, claims, verdicts)
+				if !maps.Equal(prior, original) || out["related"] != out["known"] {
+					t.Fatalf("earlier group changed: %v", out)
+				}
+				if mode == "deferred" {
+					if out["open"] != out["known"] || out["qa"] != out["known"] {
+						t.Errorf("direct match did not include both reproductions: %v", out)
+					}
+				} else if out["known"] != "known" || out["open"] != prior["open"] || out["qa"] != "" && out["qa"] != "qa" {
+					t.Errorf("earlier decisions joined via QA: %v", out)
+				}
+				slices.Reverse(readings)
 			}
 		})
 	}

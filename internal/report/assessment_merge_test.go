@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
@@ -8,6 +9,91 @@ import (
 
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
+
+func TestFirstReproductionJoinsOnlyAfterDirectQAAgreement(t *testing.T) {
+	for _, mode := range []string{"agreed", "independent", "missing", "only-code", "split"} {
+		t.Run(mode, func(t *testing.T) {
+			s := assessmentRun(t)
+			const original, deferred, fresh = "limit-rule", "loan-limit", "limit-at-desk"
+			for _, item := range []struct{ stage, id string }{{"structure", original}, {"test", fresh}} {
+				p := maps.Clone(s.entry(t, "code_review", "problems", "id", deferred))
+				p["id"], p["severity"] = item.id, "medium"
+				delete(p, "checklist_id")
+				s.set(item.stage, "problems", []any{p})
+				v := maps.Clone(s.entry(t, "recheck", "verdicts", "problem_id", deferred))
+				v["problem_id"] = item.id
+				if item.id == original || mode == "only-code" {
+					v["verdict"] = "confirmed_by_code"
+					delete(v, "evidence")
+				} else {
+					v["evidence"] = []any{"C4", "C5"}
+				}
+				s.set("recheck", "verdicts", append(s.list("recheck", "verdicts"), v))
+			}
+			for i, id := range []string{"C4", "C5"} {
+				cmd := s.commands[i+1]
+				cmd.ID = id
+				s.commands = append(s.commands, cmd)
+			}
+			s.amendJudgment = func(d *stagedoc.Document) {
+				if mode == "missing" {
+					return
+				}
+				d.Conversations[0].Share = []string{original, deferred}
+				status := "unconfirmed"
+				if mode == "independent" {
+					status = "confirmed_by_code"
+				}
+				d.Result, _ = json.Marshal(map[string]any{"status": "done", "verdicts": []any{
+					map[string]string{"problem_id": original, "verdict": "confirmed_by_code", "occurs": "usual", "reason": "한도 초과 신청을 받습니다."},
+					map[string]string{"problem_id": deferred, "verdict": status, "occurs": "usual", "reason": "한도에 걸친 신청을 대조합니다."},
+				}})
+			}
+			setup := s.amend
+			s.amend = func(d *stagedoc.Document) {
+				setup(d)
+				switch d.Stage {
+				case "test":
+					c := &d.Conversations[0]
+					extra := c.Trials[0]
+					extra.ProblemID, extra.Normal, extra.Experiment = fresh, "C4", "C5"
+					c.Trials = append(c.Trials, extra)
+				case "recheck":
+					for _, role := range []string{stagedoc.ByEffect, stagedoc.ByRemedy} {
+						c := d.Conversations[0]
+						c.Number, c.Role, c.WorkKey = len(d.Conversations)+1, role, "recheck."+role+".1"
+						c.Share = []string{original, deferred, fresh}
+						c.Equivalence = &stagedoc.Equivalence{Groups: [][]string{c.Share}}
+						if mode == "split" && role == stagedoc.ByRemedy {
+							c.Equivalence.Groups = [][]string{}
+						}
+						d.Conversations = append(d.Conversations, c)
+					}
+				}
+			}
+			r := s.build(t)
+			x := r.Analysis.Assessment
+			f := r.finding(t, "problem_"+deferred)
+			if mode == "agreed" {
+				if len(x.Cases) != 3 || len(x.Cases[0].Trials) != 2 || f.Problem.Verdict != "reproduced" || f.Severity != "critical" {
+					t.Fatalf("expected one reproduced case with both trials, got %d cases and %d trials", len(x.Cases), len(x.Cases[0].Trials))
+				}
+				for _, command := range []string{"C2", "C3", "C4", "C5"} {
+					if !slices.Contains(f.Problem.Commands, command) {
+						t.Errorf("lost command %s", command)
+					}
+				}
+			} else if len(x.Cases) != 5 {
+				t.Errorf("joined claims without sufficient evidence: %d cases", len(x.Cases))
+			}
+			for _, code := range []bool{false, true} {
+				if err := ValidateStored(Project(r, code)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
 
 func TestPostQAComparisonLinksNewEvidenceWithoutChangingTheVerdict(t *testing.T) {
 	for _, mode := range []string{"accepted", "different", "missing", "disputed", "changed-file"} {

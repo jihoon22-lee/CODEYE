@@ -97,7 +97,7 @@ func TestTrialSuggestionRequiresDirectAgreementOnAllRecords(t *testing.T) {
 			}
 			prior := maps.Clone(first)
 			for range 2 {
-				got := TrialRepresentatives(first, early, late, claims)
+				got := TrialRepresentatives(first, early, late, claims, []guide.Entry{})
 				if change == "agree" {
 					if got["issue"] == "" || got["note"] != got["issue"] || got["trial"] != got["issue"] || got["note"] == "note" {
 						t.Fatalf("expected a single reproduced error: %v", got)
