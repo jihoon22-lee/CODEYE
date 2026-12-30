@@ -315,6 +315,7 @@
 | [A329](decisions/execution.md#소스와-실행) | pnpm 작업 공간에서 하위 패키지의 같은 시험을 한 번만 실행한다 |
 | [A330](decisions/stages.md#분석-단계) | 구조에서 관찰한 관계와 실제 경로에서 확인한 영향을 구분한다 |
 | [A331](decisions/execution.md#소스와-실행) | pytest가 반복하는 준비 실패의 출력량을 줄이고 판정은 유지한다 |
+| [A332](decisions/stages.md#분석-단계) | 실행 전후에 같은 문제로 확인한 근거와 미확인 조건을 분리한다 |
 
 ## 지운 기능의 결정
 

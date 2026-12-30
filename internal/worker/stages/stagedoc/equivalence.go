@@ -49,17 +49,18 @@ func (e Equivalence) Valid(share []string) bool {
 // It does not establish a cause. Require a single implementation line
 // present both in the original claim and in the independent judgment.
 func ImplementationLines(claim, decision []string) []guide.Place {
-	parse := func(rows []string) []guide.Place {
-		var out []guide.Place
-		for _, row := range rows {
-			at, ok := guide.ParsePlace(row)
-			if ok && at.Start > 0 && at.End >= at.Start && !DocumentPath(at.Path) {
-				out = append(out, at)
-			}
+	return intersect(implementationPlaces(claim), implementationPlaces(decision))
+}
+
+func implementationPlaces(rows []string) []guide.Place {
+	var out []guide.Place
+	for _, row := range rows {
+		at, ok := guide.ParsePlace(row)
+		if ok && at.Start > 0 && at.End >= at.Start && !DocumentPath(at.Path) {
+			out = append(out, at)
 		}
-		return out
 	}
-	return intersect(parse(claim), parse(decision))
+	return out
 }
 
 func intersect(a, b []guide.Place) []guide.Place {
@@ -292,19 +293,16 @@ func joinClaims(result map[string]string, ids []string, claims map[string]Review
 // Only a claim explicitly left open and first proved by its own trial is
 // new evidence. A missing judgment, an earlier match or even a split vote
 // must not be treated as a deferral.
-func firstReproductions[T ~map[string]any](decisions []T, initial []Conversation, claims map[string]ReviewedClaim) map[string]bool {
+func (r comparisonRound) firstReproductions(claims map[string]ReviewedClaim) map[string]bool {
 	fresh := make(map[string]bool)
-	for _, row := range decisions {
-		v := guide.Entry(row)
-		id := v.Str("problem_id")
+	for id, verdict := range r.verdicts {
 		c := claims[id]
 		if c.FromQA || c.Standing.Item != "error" || c.Standing.Verdict != guide.VerdictReproduced {
 			continue
 		}
-		_, repeated := fresh[id]
-		fresh[id] = !repeated && v.Str("verdict") == guide.VerdictUnconfirmed
+		fresh[id] = verdict.Str("verdict") == guide.VerdictUnconfirmed
 	}
-	for _, c := range initial {
+	for _, c := range r.sessions {
 		if c.Role == ByEffect || c.Role == ByRemedy {
 			for _, id := range c.Share {
 				delete(fresh, id)
@@ -320,7 +318,7 @@ func firstReproductions[T ~map[string]any](decisions []T, initial []Conversation
 // A QA observation can extend a single accepted group. It cannot act as
 // a bridge between earlier decisions, or detach an individual member from
 // its group. Recheck the shared implementation line across every member.
-func TrialRepresentatives[T ~map[string]any](first map[string]string, initial, sessions []Conversation, claims map[string]ReviewedClaim, decisions []T) map[string]string {
+func TrialRepresentatives[T ~map[string]any](first map[string]string, initial, sessions []Conversation, claims map[string]ReviewedClaim, before, after []T) map[string]string {
 	notes := TrialSuggestions(first, initial, sessions, claims)
 	later := representatives(sessions, claims, nil, notes)
 	if len(later) == 0 {
@@ -343,7 +341,9 @@ func TrialRepresentatives[T ~map[string]any](first map[string]string, initial, s
 		}
 		groups[head] = append(groups[head], id)
 	}
-	deferred := firstReproductions(decisions, initial, claims)
+	early := comparisonRound{initial, verdictIndex(before)}
+	late := comparisonRound{sessions, verdictIndex(after)}
+	deferred := early.firstReproductions(claims)
 	for _, ids := range groups {
 		if len(ids) < 2 {
 			continue
@@ -367,10 +367,12 @@ func TrialRepresentatives[T ~map[string]any](first map[string]string, initial, s
 		}
 		if !conflict {
 			joinClaims(result, append(ids, prior[existing]...), claims)
+		} else if reproduced && reconfirmedGroup(ids, first, prior, claims, early, late) {
+			joinClaims(result, ids, claims)
 		}
 	}
 	for note, pair := range notes {
-		if head := result[pair.issue]; head != "" && result[pair.trial] == head && pair.agreed(note, sessions) {
+		if head := result[pair.issue]; head != "" && result[pair.trial] == head && agreedGroup([]string{note, pair.issue, pair.trial}, sessions) {
 			result[note] = head
 		}
 	}

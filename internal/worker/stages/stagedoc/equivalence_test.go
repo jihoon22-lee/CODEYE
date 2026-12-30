@@ -123,7 +123,7 @@ func TestTrialMatchesNeverBridgeEarlierDecisions(t *testing.T) {
 				records[0].Equivalence.Groups = [][]string{}
 			}
 			for range 2 {
-				out := TrialRepresentatives(before, nil, records, rows, []guide.Entry{})
+				out := TrialRepresentatives(before, nil, records, rows, []guide.Entry{}, nil)
 				if before["secondary"] != "p" || out["other"] != "other" || out["p"] != out["secondary"] {
 					t.Fatalf("changed an earlier link: %v", out)
 				}
@@ -176,7 +176,7 @@ func TestDeferredTrialCannotBridgeEarlierEvidence(t *testing.T) {
 			}
 			original := maps.Clone(prior)
 			for range 2 {
-				out := TrialRepresentatives(prior, earlier, readings, claims, verdicts)
+				out := TrialRepresentatives(prior, earlier, readings, claims, verdicts, nil)
 				if !maps.Equal(prior, original) || out["related"] != out["known"] {
 					t.Fatalf("earlier group changed: %v", out)
 				}

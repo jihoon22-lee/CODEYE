@@ -81,7 +81,8 @@ func (s *stagesRead) matchedProblems(causes map[string]stagedoc.Cause) map[strin
 	if final == nil || final.rejected || final.stage == nil {
 		return first
 	}
-	return stagedoc.TrialRepresentatives(first, source.stage.doc.Conversations, final.stage.doc.Conversations, claims, source.stage.part.Lists["verdicts"])
+	return stagedoc.TrialRepresentatives(first, source.stage.doc.Conversations, final.stage.doc.Conversations, claims,
+		source.stage.part.Lists["verdicts"], final.stage.part.Lists["verdicts"])
 }
 
 // Keep one finding and all the records that led to it, in stage order.

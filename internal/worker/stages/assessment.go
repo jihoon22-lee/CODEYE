@@ -407,7 +407,8 @@ func (a *attempt) afterTrials(ctx context.Context, st *guide.Stage, f facts, run
 	claims := a.reviewedClaims(post.lists[listVerdicts])
 	first := stagedoc.CodeRepresentatives(h.first.talks, claims, h.causes)
 	a.requestAgreement(ctx, st, runner, &post, a.trialComparisons(first, claims, post.talks))
-	h.representatives = stagedoc.TrialRepresentatives(first, h.first.talks, post.talks, claims, h.first.lists[listVerdicts])
+	h.representatives = stagedoc.TrialRepresentatives(first, h.first.talks, post.talks, claims,
+		h.first.lists[listVerdicts], post.lists[listVerdicts])
 	post.limitations = uniqueStrings(append(slices.Clone(base.limitations), post.limitations...))
 	var gaps []string
 	for _, r := range []outcome{base, post} {

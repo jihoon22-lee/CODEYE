@@ -267,3 +267,90 @@ func TestAgreedFindingsKeepAllReferencesAfterQA(t *testing.T) {
 		})
 	}
 }
+
+func TestReconfirmedEvidenceLeavesUnresolvedQuestionVisible(t *testing.T) {
+	s := assessmentRun(t)
+	const hold = "unverified-limit"
+	const observed = "limit-observed"
+	confirmed := []string{"counter-limit", "display-limit"}
+	first := append(slices.Clone(confirmed), hold)
+	final := append(slices.Clone(confirmed), observed)
+	var prior []any
+	for _, id := range append(slices.Clone(first), observed) {
+		stage := "structure"
+		p := maps.Clone(s.entry(t, "code_review", "problems", "id", "loan-limit"))
+		v := maps.Clone(s.entry(t, "recheck", "verdicts", "problem_id", "loan-limit"))
+		p["id"], v["problem_id"] = id, id
+		delete(p, "checklist_id")
+		if id == observed {
+			stage = "test"
+			v["evidence"] = []any{"C4", "C5"}
+		} else {
+			p["severity"] = "medium"
+			v["verdict"] = "confirmed_by_code"
+			delete(v, "evidence")
+			prior = append(prior, maps.Clone(v))
+			if id == hold {
+				v["verdict"], v["reason"] = "unconfirmed", "다른 입력 조건을 대조하지 못했습니다."
+				delete(v, "broken_promise")
+				delete(v, "user_harm")
+			}
+		}
+		s.set(stage, "problems", append(s.list(stage, "problems"), p))
+		s.set("recheck", "verdicts", append(s.list("recheck", "verdicts"), v))
+	}
+	for i, id := range []string{"C4", "C5"} {
+		cmd := s.commands[i+1]
+		cmd.ID = id
+		s.commands = append(s.commands, cmd)
+	}
+	agree := func(d *stagedoc.Document, ids []string) {
+		for _, role := range []string{stagedoc.ByEffect, stagedoc.ByRemedy} {
+			c := d.Conversations[0]
+			c.Number, c.Role, c.WorkKey = len(d.Conversations)+1, role, "recheck."+role+".1"
+			c.Share = ids
+			c.Equivalence = &stagedoc.Equivalence{Groups: [][]string{ids}}
+			d.Conversations = append(d.Conversations, c)
+		}
+	}
+	s.amendJudgment = func(d *stagedoc.Document) {
+		d.Conversations[0].Share = first
+		d.Result, _ = json.Marshal(map[string]any{"status": "done", "verdicts": prior})
+		agree(d, first)
+	}
+	setup := s.amend
+	s.amend = func(d *stagedoc.Document) {
+		setup(d)
+		switch d.Stage {
+		case "test":
+			c := &d.Conversations[0]
+			extra := c.Trials[0]
+			extra.ProblemID, extra.Normal, extra.Experiment = observed, "C4", "C5"
+			c.Trials = append(c.Trials, extra)
+		case "recheck":
+			agree(d, final)
+		}
+	}
+	r := s.build(t)
+	if got := len(r.Analysis.Assessment.Cases); got != 5 {
+		t.Fatalf("expected three unrelated cases, one observation and one open question, got %d", got)
+	}
+	question := r.finding(t, "problem_"+hold)
+	if question.Problem.Verdict != "unconfirmed" || len(question.Problem.Commands) != 0 || !strings.Contains(question.Problem.VerdictReason, "입력 조건") {
+		t.Fatal("lost the unanswered question")
+	}
+	issue := r.finding(t, "problem_"+observed)
+	if issue.Problem.Verdict != "reproduced" || !slices.Contains(issue.Problem.Commands, "C4") || !slices.Contains(issue.Problem.Commands, "C5") {
+		t.Fatal("lost paired execution")
+	}
+	for _, id := range confirmed {
+		if slices.Contains(r.Analysis.Results.Error.FindingIDs, "problem_"+id) {
+			t.Fatalf("duplicate %s", id)
+		}
+	}
+	for _, code := range []bool{false, true} {
+		if err := ValidateStored(Project(r, code)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

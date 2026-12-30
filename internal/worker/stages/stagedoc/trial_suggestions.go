@@ -1,7 +1,6 @@
 package stagedoc
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
@@ -54,30 +53,4 @@ func TrialSuggestions(first map[string]string, initial, final []Conversation, cl
 		}
 	}
 	return eligible
-}
-
-// Both readers must explicitly group exactly these three records in one
-// completed submission each. Never infer agreement from overlapping pairs.
-func (p reproducedPair) agreed(note string, sessions []Conversation) bool {
-	member := func(id string) bool { return id == note || id == p.issue || id == p.trial }
-	effect, remedy := 0, 0
-	for _, c := range sessions {
-		if c.Role != ByEffect && c.Role != ByRemedy || c.Discarded || !slices.ContainsFunc(c.Share, member) {
-			continue
-		}
-		if c.Finish == nil || c.Finish.Status != guide.StatusDone || c.Equivalence == nil || !c.Equivalence.Valid(c.Share) {
-			return false
-		}
-		if !slices.ContainsFunc(c.Equivalence.Groups, func(group []string) bool {
-			return len(group) == 3 && member(group[0]) && member(group[1]) && member(group[2])
-		}) {
-			return false
-		}
-		if c.Role == ByEffect {
-			effect++
-		} else {
-			remedy++
-		}
-	}
-	return effect == 1 && remedy == 1
 }
