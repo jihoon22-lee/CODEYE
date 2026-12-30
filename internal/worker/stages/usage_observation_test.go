@@ -41,23 +41,30 @@ func TestObservedPromiseUsesOriginalRuleAfterCodeReview(t *testing.T) {
 					"rule_location": "README.md:3", "rule_quote": rule,
 				}
 				proof := object{"list": listVerdicts, "entry": decision, "use": evidence}
-				if _, blocked := c.try("record", proof); !blocked {
-					t.Error("an unrelated rule was accepted")
+				if feedback, blocked := c.try("record", object{"list": listVerdicts, "entry": decision}); !blocked || !strings.Contains(feedback, "entry와 같은 깊이에 use") {
+					t.Errorf("missing use needs a specific correction: %s", feedback)
+				}
+				if feedback, blocked := c.try("record", proof); !blocked || mode != "missing" && !strings.Contains(feedback, "use.rule_location") {
+					t.Errorf("the rule must be in the linked passage: %s", feedback)
 				}
 				evidence["rule_location"] = "README.md:2"
 				if mode == "supported" || mode == "related" {
-					for _, bad := range []object{
-						{}, {"scope_location": "README.md:2"},
-						{"scope_location": "app/main.py:1", "scope_quote": caller},
-						{"scope_location": "README.md:2", "scope_quote": "알림을 보냅니다."},
-						{"scope_location": "README.md:2", "scope_quote": "시험 구독"},
-						{"scope_location": "terms.md:1", "scope_quote": "정기 구독"},
+					for _, bad := range []struct {
+						fields object
+						hint   string
+					}{
+						{object{}, "use.scope_location"},
+						{object{"scope_location": "README.md:2"}, "use.scope_quote"},
+						{object{"scope_location": "app/main.py:1", "scope_quote": caller}, "use.scope_location"},
+						{object{"scope_location": "README.md:2", "scope_quote": "알림을 보냅니다."}, "use.rule_quote"},
+						{object{"scope_location": "README.md:2", "scope_quote": "시험 구독"}, "read_file"},
+						{object{"scope_location": "terms.md:1", "scope_quote": "정기 구독"}, "entry.locations"},
 					} {
 						scope := maps.Clone(evidence)
 						scope["rule_quote"] = "알림을 보냅니다."
-						maps.Copy(scope, bad)
-						if _, blocked := c.try("record", object{"list": listVerdicts, "entry": decision, "use": scope}); !blocked {
-							t.Errorf("accepted unverified scope %v", bad)
+						maps.Copy(scope, bad.fields)
+						if feedback, blocked := c.try("record", object{"list": listVerdicts, "entry": decision, "use": scope}); !blocked || !strings.Contains(feedback, bad.hint) || strings.Contains(feedback, "시험 구독") {
+							t.Errorf("expected hint %q without the supplied quote, got %s", bad.hint, feedback)
 						}
 					}
 					evidence["rule_quote"] = "알림을 보냅니다."

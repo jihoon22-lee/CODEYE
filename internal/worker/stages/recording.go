@@ -302,17 +302,13 @@ func (p *pen) record(args json.RawMessage) stagetools.Result {
 			return retry("verdict는 confirmed_by_code 또는 unconfirmed다. 코드로 확정할 때는 entry.locations에 구현 위치를 포함한다. severity, evidence, common_cause와 시험 요청 필드는 생략한다.")
 		}
 		if v.Str("verdict") == guide.VerdictByCode {
-			if doc, ok := p.terms[id]; ok && !p.usage.supportsDocument(v, in.Use, doc) {
-				if doc.location == "" {
-					return retry("이 항목에는 대조할 문서 원문 위치가 없다.")
-				}
-				if doc.checkScope() {
-					return retry("rule_location과 rule_quote에는 연결된 약속의 결과를, scope_location과 scope_quote에는 정상 대조와 달라진 조건에도 적용된다는 별도 원문을 적는다. 두 위치를 locations에 넣고 같은 구절을 반복하지 않는다.")
-				}
-				return retry("문서 차이는 document.location 안의 약속을 rule_location과 rule_quote로 인용한다. setup이면 명시된 시작 조건(stated)과 준비 후에도 발생하는 문제(prepared)를 구분한다.")
-			}
 			if reason := p.usage.useGap(v, in.Use); reason != "" {
 				return retry(reason)
+			}
+			if doc, ok := p.terms[id]; ok {
+				if reason := p.usage.documentGap(v, in.Use, doc); reason != "" {
+					return retry(reason)
+				}
 			}
 		}
 	}
