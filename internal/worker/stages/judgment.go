@@ -85,7 +85,7 @@ func (a *attempt) settleJudgments(ctx context.Context, st *guide.Stage, f facts,
 		}
 	}
 	reconsidered := map[string]guide.Entry{}
-	if len(follow) > 0 && ctx.Err() == nil && !recovering && time.Until(a.deadline) > a.limits.closing()+shortestMessage {
+	if len(follow) > 0 && ctx.Err() == nil && !recovering && time.Until(a.judgmentDeadline()) > shortestMessage {
 		more := judgingReaders(st, a.before, follow, planReview(a.before).judges, min(4, a.limits.Batch))
 		for i := range more {
 			more[i].role = "referee"
