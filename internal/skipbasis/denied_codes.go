@@ -138,6 +138,7 @@ var DeniedByDefault = []string{
 	"suppression_diff_inconsistent", "syntax_error", "syntax_errors", "system_includes_not_parsed",
 	"task_not_in_result_manifest", "task_not_started", "temp_unavailable", "test_command_failed",
 	"test_preparation_failed", "test_ran_as_namespace_root", "test_results_unavailable", "test_script_reported_exit_only",
+	"test_suite_failed",
 	"third_party_packages_not_installed", "third_party_packages_partially_prepared",
 	"third_party_packages_prepared", "timed_out", "timeout", "too_many_files", "too_many_requirements",
 	"tool_config_unavailable", "tool_errors_truncated", "tool_information_messages", "tool_not_probed",

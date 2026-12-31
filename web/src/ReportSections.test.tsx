@@ -124,6 +124,24 @@ describe('existing test results', () => {
     expect(within(table).queryByText('test.go')).toBeNull();
   });
 
+  it('keeps the runner failure separate from passed assertions behind a zero exit', () => {
+    const doc = testReport();
+    doc.builder.version = '19';
+    const key = 'test.javascript-unit';
+    doc.tasks.push({ key, status: 'failed', reason: 'test_suite_failed' });
+    doc.executions.push({ name: 'test.run', task_key: key, status: 'exited', exit_code: 0, cleanup: 'confirmed',
+      stdout_truncated: false, stderr_truncated: false, cwd: '.',
+      test_cases: { runner: 'vitest', counts: { passed: 2, failed: 0, skipped: 0 } } });
+    const report = parseAnalysisReport(doc, doc.run_id);
+    expect(report.testResults?.tasks.find(task => task.key === key)?.result).toBe('failed');
+    const { container } = render(<ReportDocument report={report} />);
+    const table = container.querySelector<HTMLElement>('.report-test-results table')!;
+    const row = within(table).getByText('vitest').closest('tr')!;
+    expect(within(row).getByText(t.tests.caseCounts(2, 0, 0))).toBeTruthy();
+    expect(within(row).getByText(t.tests.commandExit(0))).toBeTruthy();
+    expect(row.textContent).toContain('테스트 실행기가 실패를 보고함');
+  });
+
   it('labels separate unittest roots with their relative discovery paths', () => {
     const doc = testReport();
     doc.builder.version = '19';

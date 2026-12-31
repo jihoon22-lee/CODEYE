@@ -223,6 +223,10 @@ type TaskResult struct {
 	Artifacts   []ArtifactFile
 	Limitations []string
 
+	// UncollectedSuites counts failed test files without individual
+	// results for the worker's basic checks. It is not a test case count.
+	UncollectedSuites int
+
 	// StoppedAtLimit names, by process identity, the processes the
 	// handler's own calls ended at a limit they apply (a model call's time
 	// limit, its step limit, its tool budget) and that the task's outcome

@@ -18,6 +18,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/rustpack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/deps/depdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/resultdoc"
 )
 
 const (
@@ -367,6 +368,9 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner 
 		out.Status, out.Reason = domain.TaskUnsupported, "no_tests_executed"
 	case p.runner == "unittest" && pack.ExitCode(&res) == 5 && unittestRanNone(res.Stderr.Data):
 		out.Status, out.Reason = domain.TaskUnsupported, "no_tests_executed"
+	case results.frameworkFailed && (results.uncollectedSuites > 0 || results.counts.Failed == 0):
+		out.Status, out.Reason = domain.TaskFailed, resultdoc.ReasonSuiteFailed
+		out.UncollectedSuites = results.uncollectedSuites
 	case !pack.ExitedZero(&res):
 		out.Status, out.Reason = domain.TaskFailed, "test_command_failed"
 		if reason := missingEnvironment(key, p.runner, res, results); reason != "" {

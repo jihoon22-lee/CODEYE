@@ -90,6 +90,8 @@ JS/TS·Python·Rust·Java·CMake에서 모듈이나 빌드 루트 전체가 필�
 
 각 테스트 명령은 최대 10분이며 stdout 8 MiB와 stderr 2 MiB를 기록한다. 완료한 테스트 중 통과한 항목이 하나 이상 있고, 실패가 없으며, 프로세스가 정상 종료한 경우에 작업을 성공으로 기록한다. 실행 결과가 비어 있거나 전부 건너뛴 경우는 `no_tests_executed`다. 확인할 수 있는 reporter 산출물이 없으면 `test_results_unavailable`다. 취소·제한시간·정리 불확실 상태는 기존 실행기 규칙을 적용한다. Java XML은 실행 전에 있었던 표준 보고서의 해시와 대조해 새로 작성되거나 내용이 바뀐 파일만 읽는다.
 
+Jest와 Vitest는 명령이 종료 코드 0을 반환해도 결과에 파일 실패나 전체 실패가 있으면 통과하지 않는다. 개별 시험 실패만 있는 경우에는 기존 `test_command_failed`를 유지한다. 개별 결과 없이 실패한 파일이 있거나 개별 시험 실패로 설명할 수 없는 실행기 실패는 `test_suite_failed`다. 중첩된 그룹을 세는 전체 실패 묶음 수에서 파일 수를 추정하지 않는다. 기본 검사에서 파일별 기록 중 실패했고 개별 결과가 없는 행만 따로 세어 후속 검토에 전달한다.
+
 [테스트 결과 산출물](../schemas/test-results.schema.json)은 실행·시도·스냅샷·작업 키·`test.run`의 stdout·stderr SHA-256에 묶인다. [합성 예시](../examples/test-results.json)
 
 - reporter를 읽어 확인한 통과·실패·건너뜀 건수와 최대 128개의 예를 남기며 실패 예를 우선한다.

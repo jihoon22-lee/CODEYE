@@ -831,8 +831,9 @@ export function parseAnalysisReport(
         const e = executions.get(task.key);
         const exit = typeof e?.exit_code === 'number' && Number.isSafeInteger(e.exit_code) ? e.exit_code : null;
         const confirmed = e?.status === 'exited' && e.cleanup === 'confirmed' && exit !== null && exit >= 0;
+        const failed = exit !== 0 || task.reason === 'test_suite_failed' || (caseResults.get(task.key)?.failed ?? 0) > 0;
         const result = confirmed && task.status === 'succeeded' && exit === 0 ? 'passed' :
-          confirmed && task.status === 'failed' && (exit !== 0 || (caseResults.get(task.key)?.failed ?? 0) > 0) && task.reason !== 'no_tests_executed' ? 'failed' : 'unverified';
+          confirmed && task.status === 'failed' && failed && task.reason !== 'no_tests_executed' ? 'failed' : 'unverified';
         const cwd = typeof e?.cwd === 'string' ? e.cwd : '';
         const directory = testDirectory(task.key, cwd, e?.argv);
         return { ...task, part: testPart(task.key, e?.argv), attempted: e !== undefined, directory, exit, result, failures: failedTests.get(task.key) ?? [], cases: caseResults.get(task.key) };

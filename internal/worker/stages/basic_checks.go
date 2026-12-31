@@ -34,18 +34,25 @@ func (b *basicChecks) suite(t work, c *resultdoc.Counts, runner string) guide.En
 			e["result"] = "missing"
 		}
 		e["note"] = "기존 시험의 실행 결과 미확인"
-		if t.result.Status != domain.TaskSucceeded {
-			e["note"] = fmt.Sprintf("%s. %s", e["note"], whyText(t.result.Status, t.result.Reason))
-		}
 		if c != nil && c.Skipped > 0 {
-			e["note"] = fmt.Sprintf("기존 시험 %s %d개를 모두 건너뛰었다", runner, c.Skipped)
+			if t.result.Reason == resultdoc.ReasonSuiteFailed {
+				e["note"] = fmt.Sprintf("기존 시험 %s 건너뜀 %d. %s", runner, c.Skipped, testOutcome(t))
+			} else {
+				e["note"] = fmt.Sprintf("기존 시험 %s %d개를 모두 건너뛰었다", runner, c.Skipped)
+			}
+		} else if t.result.Status != domain.TaskSucceeded {
+			e["note"] = fmt.Sprintf("%s. %s", e["note"], testOutcome(t))
 		}
 		b.gaps = append(b.gaps, t.spec.Key+" (시험 실행 결과 미확인)")
 		return e
 	}
 	b.observed = true
 	e["note"] = fmt.Sprintf("기존 시험 %s 통과 %d, 실패 %d, 건너뜀 %d", runner, c.Passed, c.Failed, c.Skipped)
-	if t.result.Status == domain.TaskFailed && c.Failed == 0 {
+	if t.result.Reason == resultdoc.ReasonSuiteFailed {
+		gap := testOutcome(t)
+		e["note"] = fmt.Sprintf("%s. %s", e["note"], gap)
+		b.gaps = append(b.gaps, fmt.Sprintf("%s (%s)", t.spec.Key, gap))
+	} else if t.result.Status == domain.TaskFailed && c.Failed == 0 {
 		b.gaps = append(b.gaps, t.spec.Key+" (일부 시험 결과만 확인)")
 	} else if c.Skipped > 0 {
 		b.gaps = append(b.gaps, fmt.Sprintf("%s (시험 %d개 건너뜀)", t.spec.Key, c.Skipped))

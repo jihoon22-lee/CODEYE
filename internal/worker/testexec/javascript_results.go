@@ -11,19 +11,32 @@ import (
 
 func jestResults(body []byte) (out testResults) {
 	var report struct {
-		TestResults []struct {
-			Name             string
+		Success             *bool
+		NumFailedTestSuites int
+		NumFailedTests      int
+		TestResults         []struct {
+			Name, Status     string
 			AssertionResults []struct {
 				Status, FullName, Title string
 				Location                struct{ Line int }
 			}
 		}
 	}
-	if json.Unmarshal(body, &report) != nil {
+	if json.Unmarshal(body, &report) != nil || report.TestResults == nil {
 		return out
 	}
-	out.confirmed = report.TestResults != nil
+	out.confirmed = true
+	// A wrapper can mask the runner's exit code. The aggregate suite
+	// count can include nested groups, so only count actual file rows
+	// that failed without yielding any individual results.
+	out.frameworkFailed = report.Success != nil && !*report.Success || report.NumFailedTestSuites > 0 || report.NumFailedTests > 0
 	for _, suite := range report.TestResults {
+		if suite.Status == resultdoc.Failed {
+			out.frameworkFailed = true
+			if len(suite.AssertionResults) == 0 {
+				out.uncollectedSuites++
+			}
+		}
 		for _, test := range suite.AssertionResults {
 			status := mapStatus(test.Status)
 			if status == "" {
