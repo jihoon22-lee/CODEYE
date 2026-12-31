@@ -345,7 +345,7 @@ func TestTrialReadersSeeTheSuggestionOnlyAfterReproduction(t *testing.T) {
 			}}}
 	}
 	a.initial = &assessment{first: outcome{talks: pair("case-0", "case-1")}, original: map[string]bool{"case-0": true, "case-1": true}}
-	late := pair("case-1", "case-2")
+	late := outcome{talks: pair("case-1", "case-2")}
 	for _, state := range []string{guide.VerdictByCode, guide.VerdictReproduced} {
 		verdicts[1]["verdict"], verdicts[2]["verdict"] = state, state
 		claims := a.reviewedClaims(verdicts)
@@ -372,4 +372,62 @@ func TestTrialReadersSeeTheSuggestionOnlyAfterReproduction(t *testing.T) {
 	if len(rows) != 2 || rows[0].Str("id") != "case-1" || rows[1].Str("id") != "case-2" || len(comparisonJobs(rows, room)) != 2 {
 		t.Fatal("oversized suggestion displaced the original comparison")
 	}
+}
+
+func TestTrialComparisonsRevisitOnlyIntactCodeDecisions(t *testing.T) {
+	r := newRig(t, testBase(), Limits{}, nil)
+	r.peer()
+	a := editorialCases(r, 5)
+	problems := a.before.Stages["code_review"].Lists[listProblems]
+	decisions := a.before.Stages["recheck"].Lists[listVerdicts]
+	for i := 3; i < 5; i++ {
+		problems[i]["locations"] = []any{"app/main.py:8"}
+		decisions[i]["locations"] = []any{"app/main.py:8"}
+	}
+	ids := []string{"case-0", "case-1", "case-2"}
+	a.initial = &assessment{original: map[string]bool{}, first: outcome{lists: map[string][]guide.Entry{listVerdicts: decisions[:4]}}}
+	for i := range 5 {
+		a.initial.original[problems[i].Str("id")] = true
+	}
+	for _, role := range []string{stagedoc.ByEffect, stagedoc.ByRemedy} {
+		a.initial.first.talks = append(a.initial.first.talks, stagedoc.Conversation{Role: role, Share: ids, Finish: &stagedoc.Finish{Status: "done"}, Equivalence: &stagedoc.Equivalence{Groups: [][]string{ids}}})
+	}
+	after := slices.Clone(decisions)
+	after[2] = guide.Entry{"problem_id": "case-2", "verdict": guide.VerdictUnconfirmed}
+	post := outcome{lists: map[string][]guide.Entry{listVerdicts: after}}
+	check := func(want ...string) {
+		t.Helper()
+		claims := a.reviewedClaims(after)
+		first := stagedoc.CodeRepresentatives(a.initial.first.talks, claims, nil)
+		rows := a.trialComparisons(first, claims, post)
+		var got []string
+		for _, row := range rows {
+			got = append(got, row.Str("id"))
+			if row.Str("verdict") != "" || row.Str("reason") != "" {
+				t.Fatal("disclosed an earlier judgment")
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+		if len(want) > 0 {
+			jobs := comparisonJobs(rows, a.limits.PromptBytes)
+			if len(jobs) != 2 || len(jobs[0].shares) != 1 || len(jobs[1].shares) != 1 {
+				t.Fatal("expected one assignment per reader")
+			}
+			back := shareIDs(jobs[1].shares[0])
+			slices.Reverse(back)
+			if !slices.Equal(back, want) {
+				t.Fatal("readers saw different groups")
+			}
+		}
+	}
+	check("case-0", "case-1")
+	after[2] = decisions[2]
+	check()
+	after[2] = guide.Entry{"problem_id": "case-2", "verdict": guide.VerdictUnconfirmed}
+	delete(a.initial.original, "case-4")
+	check("case-0", "case-1", "case-3", "case-4")
+	problems[0]["title"] = strings.Repeat("x", a.limits.PromptBytes)
+	check("case-3", "case-4")
 }

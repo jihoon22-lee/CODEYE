@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -134,9 +135,9 @@ func (a *attempt) includeSharedCauses(out outcome, selected map[string]bool, cla
 	}
 }
 
-// Review only overlaps involving newly reported QA claims. The two
-// readers see the prior representative, without the votes or its ranking.
-func (a *attempt) trialComparisons(first map[string]string, claims map[string]stagedoc.ReviewedClaim, sessions []stagedoc.Conversation) []guide.Entry {
+// Compare new QA claims first. Revisit a broken match only with enough
+// room for every remaining peer, without the earlier votes or rankings.
+func (a *attempt) trialComparisons(first map[string]string, claims map[string]stagedoc.ReviewedClaim, post outcome) []guide.Entry {
 	selected := map[string]bool{}
 	for id, q := range claims {
 		if !q.FromQA {
@@ -149,29 +150,39 @@ func (a *attempt) trialComparisons(first map[string]string, claims map[string]st
 			selected[id], selected[other] = true, true
 		}
 	}
-	if len(selected) == 0 {
-		return nil
+	rows := a.matchRows(selected, claims)
+	include := func(ids []string) {
+		if len(ids) == 0 {
+			return
+		}
+		expanded := maps.Clone(selected)
+		for _, id := range ids {
+			expanded[id] = true
+		}
+		if len(expanded) == len(selected) {
+			return
+		}
+		next := a.matchRows(expanded, claims)
+		jobs := comparisonJobs(next, a.limits.PromptBytes)
+		if len(jobs) > 0 && len(jobs[0].shares) == 1 && len(jobs[0].shares[0][comparisonClaims]) == len(expanded) {
+			selected, rows = expanded, next
+		}
 	}
-	notes := stagedoc.TrialSuggestions(first, a.initial.first.talks, sessions, claims)
-	if len(notes) > 0 {
-		for id := range notes {
-			selected[id] = true
-		}
-		rows := a.matchRows(selected, claims)
-		// Additional evidence must never split the original QA comparisons
-		// or leave a new single-record batch with no reader.
-		jobs := comparisonJobs(rows, a.limits.PromptBytes)
-		if len(jobs) > 0 && len(jobs[0].shares) == 1 && len(jobs[0].shares[0][comparisonClaims]) == len(rows) {
-			return rows
-		}
-		for id := range notes {
-			delete(selected, id)
-		}
+	early := a.initial.first
+	if len(selected) > 0 {
+		notes := stagedoc.TrialSuggestions(first, early.talks, post.talks, claims)
+		include(slices.Collect(maps.Keys(notes)))
 	}
-	return a.matchRows(selected, claims)
+	for _, ids := range stagedoc.RemainingClaims(first, early.talks, claims, early.lists[listVerdicts], post.lists[listVerdicts]) {
+		include(ids)
+	}
+	return rows
 }
 
 func (a *attempt) matchRows(selected map[string]bool, claims map[string]stagedoc.ReviewedClaim) []guide.Entry {
+	if len(selected) == 0 {
+		return nil
+	}
 	var rows []guide.Entry
 	for _, p := range a.guide.Problems(a.before) {
 		id := p.Str("id")

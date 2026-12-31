@@ -328,12 +328,7 @@ func TrialRepresentatives[T ~map[string]any](first map[string]string, initial, s
 	if result == nil {
 		result = map[string]string{}
 	}
-	prior := map[string][]string{}
-	for id, head := range first {
-		if id != head {
-			prior[head] = append(prior[head], id)
-		}
-	}
+	prior := aliases(first)
 	groups := map[string][]string{}
 	for id, head := range later {
 		if claims[id].FromQA {
@@ -368,6 +363,14 @@ func TrialRepresentatives[T ~map[string]any](first map[string]string, initial, s
 		if !conflict {
 			joinClaims(result, append(ids, prior[existing]...), claims)
 		} else if reproduced && reconfirmedGroup(ids, first, prior, claims, early, late) {
+			joinClaims(result, ids, claims)
+		}
+	}
+	// A second exact match can stand on its own without a new QA finding.
+	// Never infer a smaller match by subtracting the uncertain peers from
+	// an earlier vote or by intersecting two different later groups.
+	for _, ids := range early.remaining(first, prior, claims, late.verdicts) {
+		if agreedGroup(ids, sessions) {
 			joinClaims(result, ids, claims)
 		}
 	}
