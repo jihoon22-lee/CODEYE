@@ -18,10 +18,10 @@ import (
 // any prerequisites missing from the first reviewer's paraphrase.
 type usageDocument struct {
 	kind, location string
-	observed       bool
+	requireScope   bool
 }
 
-func (d usageDocument) checkScope() bool { return d.observed && d.kind != "setup" }
+func (d usageDocument) checkScope() bool { return d.requireScope && d.kind != "setup" }
 
 // A trial shows what happened. For an error tied to a promise, the
 // original passage must also support the expectation for that input.
@@ -35,8 +35,11 @@ func usageDocuments(before *guide.Result, share guide.Share, trials []stagedoc.T
 	var documents, byID map[string]usageDocument
 	for _, subjects := range share {
 		for _, subject := range subjects {
-			observed := observedPromise(subject, trials)
-			if subject.Str("result_item") != "doc_gap" && !observed {
+			// A claim that cites a promise needs support for its input even
+			// before QA. Setup promises have their own prerequisite check.
+			linkedError := subject.Str("result_item") == "error" && subject.Str("promise_id") != ""
+			requireScope := linkedError || observedPromise(subject, trials)
+			if subject.Str("result_item") != "doc_gap" && !requireScope {
 				continue
 			}
 			if documents == nil {
@@ -49,7 +52,7 @@ func usageDocuments(before *guide.Result, share guide.Share, trials []stagedoc.T
 			// Keep an unresolved document reference distinct from a code
 			// claim, for which the contract can also come from its callers.
 			doc := byID[subject.Str("promise_id")]
-			doc.observed = observed
+			doc.requireScope = requireScope
 			documents[subject.Str("id")] = doc
 		}
 	}
@@ -214,11 +217,11 @@ func (d *documentReader) documentGap(v guide.Entry, s *usageSource, doc usageDoc
 		scope, ok := guide.ParsePlace(s.ScopeLocation)
 		switch {
 		case !ok || scope.Path != term.Path && !stagedoc.DocumentPath(scope.Path):
-			return "use.scope_location에는 정상 대조와 달라진 조건까지 포함하는 문서의 위치를 적는다."
+			return "use.scope_location에는 이 입력 조건까지 포함하는 문서의 위치를 적는다."
 		case !slices.Contains(v.Strs("locations"), s.ScopeLocation):
 			return "적용 조건을 확인한 use.scope_location도 entry.locations에 적는다."
 		case comparableQuote(s.ScopeQuote) == "":
-			return "use.scope_quote에는 달라진 조건까지 포함하는 원문을 적는다."
+			return "use.scope_quote에는 이 입력 조건까지 포함하는 원문을 적는다."
 		case overlappingQuotes(comparableQuote(s.RuleQuote), comparableQuote(s.ScopeQuote)):
 			return "use.scope_quote에는 적용 조건을, use.rule_quote에는 보장한 결과를 인용한다. 한쪽에 다른 인용 전체가 들어가지 않도록 두 구절을 나눈다."
 		}
@@ -266,6 +269,16 @@ func useDecision(v guide.Entry) bool {
 	return v.Str("verdict") == guide.VerdictUnconfirmed
 }
 
+// A shared implementation does not make two documented promises or input
+// conditions interchangeable. Only reuse identical document questions.
+func canShareUseCheck(a, b guide.Entry) bool {
+	if a.Str("promise_id") == "" && b.Str("promise_id") == "" {
+		return true
+	}
+	return a.Str("promise_id") == b.Str("promise_id") && a.Str("result_item") == b.Str("result_item") &&
+		a.Str("condition") == b.Str("condition") && slices.Equal(a.Strs("locations"), b.Strs("locations"))
+}
+
 // Check a common root once, after both matchers have independently
 // established it. A verdict still pending at QA needs the check if it
 // would be promoted, even if the test called the function directly.
@@ -296,6 +309,12 @@ func (a *attempt) useCases(out outcome) (map[string]string, []guide.Entry) {
 		decisions[v.Str("problem_id")] = v
 	}
 	heads := stagedoc.Representatives(out.talks, a.reviewedClaims(out.lists[listVerdicts]))
+	questions := map[string]guide.Entry{}
+	for _, p := range problems {
+		if id := p.Str("id"); heads[id] == id {
+			questions[id] = p
+		}
+	}
 	pending := map[string]string{}
 	var cases []guide.Entry
 	for _, p := range problems {
@@ -310,7 +329,7 @@ func (a *attempt) useCases(out outcome) (map[string]string, []guide.Entry) {
 		head := heads[id]
 		// A shared implementation cannot establish another claim's
 		// documented scope. A skipped head cannot provide an answer either.
-		if head == "" || verifyRule[id] || verifyRule[head] || reviewed[head] {
+		if head == "" || verifyRule[id] || verifyRule[head] || reviewed[head] || !canShareUseCheck(p, questions[head]) {
 			head = id
 		}
 		pending[id] = head

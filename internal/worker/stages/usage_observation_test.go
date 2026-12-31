@@ -13,15 +13,28 @@ import (
 )
 
 func TestObservedPromiseUsesOriginalRuleAfterCodeReview(t *testing.T) {
+	checkPromiseScope(t, true)
+}
+
+func TestLinkedErrorRequiresOriginalScopeBeforeQA(t *testing.T) {
+	checkPromiseScope(t, false)
+}
+
+func checkPromiseScope(t *testing.T, observed bool) {
 	const rule = "정기 구독은 알림을 보냅니다."
 	const caller = "return notify(plan)"
 	for _, mode := range []string{"supported", "related", "outside", "missing"} {
 		t.Run(mode, func(t *testing.T) {
 			r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
 				text := c.texts[0]
-				for _, seen := range []string{"actual_count", "normal_count", "연결된 문서의 약속과 전제", `"check_scope":true`} {
+				for _, seen := range []string{"연결된 문서의 약속과 전제", `"check_scope":true`} {
 					if !strings.Contains(text, seen) {
 						t.Errorf("missing %s", seen)
+					}
+				}
+				for _, value := range []string{"actual_count", "normal_count"} {
+					if strings.Contains(text, value) != observed {
+						t.Errorf("unexpected observation context for %s", value)
 					}
 				}
 				for _, hidden := range []string{"assumed_count", "미리 정한 답", "누구나 알림을 받는다"} {
@@ -114,25 +127,32 @@ func TestObservedPromiseUsesOriginalRuleAfterCodeReview(t *testing.T) {
 				"problem_id": "case-0", "verdict": guide.VerdictByCode, "reason": "코드 판정",
 				"occurs": "usual", "user_harm": "알림 누락", "locations": []any{"app/main.py:4"},
 			}
-			a.initial = a.assess(outcome{lists: map[string][]guide.Entry{listVerdicts: {first}}})
-			a.initial.trials = []stagedoc.Trial{{
-				ProblemID: "case-0", Condition: p.Str("condition"), Expected: "assumed_count", Actual: "actual_count", Experiment: "C1",
-				Control: "기준 구독", ControlExpected: "normal_count", ControlActual: "normal_count", Normal: "C2",
-			}}
-			second := maps.Clone(first)
-			second["verdict"], second["reason"], second["evidence"] = guide.VerdictReproduced, "실행 관측", []any{"C1", "C2"}
-			out := outcome{lists: map[string][]guide.Entry{listVerdicts: {second}}, status: domain.TaskSucceeded}
+			candidate := maps.Clone(first)
+			if observed {
+				a.initial = a.assess(outcome{lists: map[string][]guide.Entry{listVerdicts: {first}}})
+				a.initial.trials = []stagedoc.Trial{{
+					ProblemID: "case-0", Condition: p.Str("condition"), Expected: "assumed_count", Actual: "actual_count", Experiment: "C1",
+					Control: "기준 구독", ControlExpected: "normal_count", ControlActual: "normal_count", Normal: "C2",
+				}}
+				candidate["verdict"], candidate["reason"], candidate["evidence"] = guide.VerdictReproduced, "실행 관측", []any{"C1", "C2"}
+			}
+			out := outcome{lists: map[string][]guide.Entry{listVerdicts: {candidate}}, status: domain.TaskSucceeded}
 			out.Status = guide.StatusDone
 			a.checkUse(t.Context(), a.guide.Stage("recheck"), nil, &out)
 			v := out.lists[listVerdicts][0]
-			want := guide.VerdictUnconfirmed
-			if mode == "supported" || mode == "related" {
-				want = guide.VerdictReproduced
+			want, reason := guide.VerdictByCode, "코드 판정"
+			var commands []string
+			if observed {
+				want, reason = guide.VerdictReproduced, "실행 관측"
+				commands = []string{"C1", "C2"}
+			}
+			if mode != "supported" && mode != "related" {
+				want = guide.VerdictUnconfirmed
 			}
 			if len(out.talks) != 1 || v.Str("verdict") != want || first.Str("verdict") != guide.VerdictByCode ||
-				!strings.Contains(v.Str("reason"), "독립 검토") || !strings.Contains(v.Str("reason"), "실행 관측") ||
-				!slices.Equal(v.Strs("evidence"), []string{"C1", "C2"}) {
-				t.Fatalf("trial not checked against its promise: %d reviews, %v", len(out.talks), v)
+				!strings.Contains(v.Str("reason"), "독립 검토") || !strings.Contains(v.Str("reason"), reason) ||
+				!slices.Equal(v.Strs("evidence"), commands) {
+				t.Fatalf("claim not checked against its promise: %d reviews, %v", len(out.talks), v)
 			}
 		})
 	}
@@ -179,5 +199,73 @@ func TestObservedPromiseKeepsOwnEvidenceInMatchedGroup(t *testing.T) {
 	a.initial.trials[0].Normal = ""
 	if p, cs := a.useCases(out); len(cs) != 1 || p[pair[1]] != pair[1] {
 		t.Fatalf("used incomplete observation: %v", p)
+	}
+}
+
+func TestUsageDocumentsKeepSetupAndPlainCodeDistinct(t *testing.T) {
+	before := &guide.Result{Stages: map[string]*guide.StageResult{
+		"documents": {Lists: map[string][]guide.Entry{"promises": {
+			{"id": "operation", "kind": "feature", "location": "README.md:5"},
+			{"id": "prepare", "kind": "setup", "location": "README.md:8"},
+		}}},
+	}}
+	scope := guide.Share{"problems": {
+		{"id": "claim", "result_item": "error", "promise_id": "operation"},
+		{"id": "setup", "result_item": "error", "promise_id": "prepare"},
+		{"id": "gap", "result_item": "doc_gap", "promise_id": "operation"},
+		{"id": "plain", "result_item": "error"},
+	}}
+	got := usageDocuments(before, scope, nil)
+	if len(got) != 3 || !got["claim"].checkScope() || got["claim"].location != "README.md:5" || got["gap"].checkScope() || got["gap"].location != "README.md:5" ||
+		got["setup"].kind != "setup" || got["setup"].checkScope() || got["setup"].location != "README.md:8" {
+		t.Fatalf("unexpected document checks: %v", got)
+	}
+	if _, has := got["plain"]; has {
+		t.Error("unlinked error received a document requirement")
+	}
+}
+
+func TestIndependentScopeForCodeMatches(t *testing.T) {
+	for _, mode := range []string{"same", "different-rule", "different-condition", "different-location", "only-head", "only-member", "unlinked"} {
+		t.Run(mode, func(t *testing.T) {
+			r := newRig(t, testBase(), Limits{}, nil)
+			r.peer()
+			a := editorialCases(r, 2)
+			usageEntry(a)
+			ps := a.before.List("code_review.problems")
+			ps[0]["promise_id"], ps[1]["promise_id"] = "order", "order"
+			switch mode {
+			case "different-rule":
+				ps[1]["promise_id"] = "special"
+			case "different-condition":
+				ps[1]["condition"] = "첫 주문을 취소한 직후"
+			case "different-location":
+				ps[1]["locations"] = []any{"app/main.py:3-5"}
+			case "only-head":
+				delete(ps[1], "promise_id")
+			case "only-member":
+				delete(ps[0], "promise_id")
+			case "unlinked":
+				delete(ps[0], "promise_id")
+				delete(ps[1], "promise_id")
+			}
+			out := outcome{lists: a.before.Stages["recheck"].Lists}
+			pair := []string{"case-0", "case-1"}
+			for _, role := range []string{stagedoc.ByEffect, stagedoc.ByRemedy} {
+				out.talks = append(out.talks, stagedoc.Conversation{Role: role, Share: pair, Finish: &stagedoc.Finish{Status: guide.StatusDone}, Equivalence: &stagedoc.Equivalence{Groups: [][]string{pair}}})
+			}
+			heads := stagedoc.Representatives(out.talks, a.reviewedClaims(out.lists[listVerdicts]))
+			if heads[pair[1]] != pair[0] {
+				t.Fatalf("expected a shared implementation: %v", heads)
+			}
+			pending, cases := a.useCases(out)
+			if mode == "same" || mode == "unlinked" {
+				if len(cases) != 1 || pending[pair[1]] != pair[0] {
+					t.Fatalf("repeated identical check %v", pending)
+				}
+			} else if len(cases) != 2 || pending[pair[0]] != pair[0] || pending[pair[1]] != pair[1] {
+				t.Fatalf("borrowed another claim's document evidence: %v", pending)
+			}
+		})
 	}
 }
