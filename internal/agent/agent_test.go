@@ -884,6 +884,21 @@ func TestLocalAgentFollowsLoopbackControllerAddress(t *testing.T) {
 // directory when the worker exits.
 func TestWorkerTestTempRootFollowsTheWorker(t *testing.T) {
 	h := newHarness(t, "succeed")
+	// The operator can provide the parent on a separate filesystem.
+	// Hold it open to detect replacement even if its name is reused.
+	parent := filepath.Join(h.state, testTempDir)
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.Open(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	original, err := dir.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
 	h.fc.addJob(h.job())
 	transcript := &lockedBuf{}
 	cfg := testConfig(h.fc.srv.URL, h.state, h.token, h.rootID, h.src, "worker")
@@ -892,7 +907,6 @@ func TestWorkerTestTempRootFollowsTheWorker(t *testing.T) {
 	if c := waitFor(t, h.fc.completeCh, 30*time.Second, "complete"); c.CleanupState != "confirmed" {
 		t.Fatalf("complete %+v", c)
 	}
-	parent := filepath.Join(h.state, testTempDir)
 	roots, err := os.ReadDir(parent)
 	if err != nil || len(roots) != 1 || !roots[0].IsDir() || len(roots[0].Name()) != 4 {
 		t.Fatalf("short temp roots %v, %v", roots, err)
@@ -913,6 +927,10 @@ func TestWorkerTestTempRootFollowsTheWorker(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		if _, err := os.Stat(root); os.IsNotExist(err) {
+			current, err := os.Stat(parent)
+			if err != nil || !os.SameFile(original, current) {
+				t.Fatalf("test temp parent removed or replaced: %v", err)
+			}
 			return
 		}
 		if time.Now().After(deadline) {
