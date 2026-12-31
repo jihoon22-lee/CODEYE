@@ -75,7 +75,7 @@
 | TC-1777 | `exclude`가 모듈 하나, 언어 하나를 통째로 빼는 저장소. 제외된 소스가 없는 모듈을 적은 기록, 표지가 없는 작업 | 보고서, 화면, Markdown·HTML이 모듈의 언어와 경로를 적는다. 맞지 않는 기록은 결과 manifest를 거절한다. 표지가 없으면 계획은 같고 기록에 적지 않는다 | REQ-007,060; [A219](../decisions/stages.md#분석-단계), [A220](../decisions/analyzers.md#분석기) |
 | TC-1810 | 맡은 약속과 점검 항목에 모두 결과를 적고 `partial`로 끝낸 대화. 하나를 `not_tried`로 적은 대화, `not_done`으로 끝낸 대화 | 앞은 `done`이고 대화가 적은 이유가 단계 기록에 남는다. 나머지는 `partial`이고 대화의 이유가 보인다 | REQ-056; [A240](../decisions/stages.md#분석-단계) |
 | TC-1811 | 첫 답이 화면 하나의 답보다 오래 걸리는 브라우저 | 뜰 때까지 기다리고, 뜬 뒤에는 화면마다 정한 시간만 기다린다 | REQ-055; [A206](../decisions/stages.md#분석-단계) |
-| TC-1812 | 다시 확인할 문제가 남았는데 분석 시간이 종합 몫만 남은 때 | 재확인 대화를 열지 않고 문제는 `unconfirmed`로, 단계의 이유에 시간이 남는다. 종합은 대화를 갖는다 | REQ-056; [A214](../decisions/stages.md#분석-단계) |
+| TC-1812 | 다시 확인할 문제가 남았는데 분석 시간이 종합 몫만 남은 때 | 재확인 대화를 열지 않고 문제는 `unconfirmed`로, 단계의 이유에 시간이 남는다. 종합은 대화를 갖는다. 실행 QA에서도 후속 판정과 편집 시간을 남긴다. 적용하지 않는 검사는 따로 시간을 남기지 않는다. 먼저 요청한 묶음과 그 안의 순서를 보존한다. 배정 대기 만료 시 이미 확인한 결과를 유지하고 나머지를 미완료로 남긴다 | REQ-056; [A214](../decisions/stages.md#분석-단계) |
 | TC-1813 | 연결은 받고 아무것도 보내지 않는 모델 서버 | 첫 메시지가 5분 뒤 끊기고 이어 보내지 않는다. 단계의 이유는 "모델이 5분 넘게 아무것도 보내지 않았다"이고 세션을 잃었다고 하지 않는다 | REQ-055,056; [A214](../decisions/stages.md#분석-단계) |
 | TC-1814 | 써 볼 항목 11개와 위험한 코드 3개가 섞인 점검 목록, 60개인 목록, 위험한 코드만 있는 목록. 묶음의 크기가 음수이거나 묶음으로 나누지 않는 단계에 적힘 | 앱 단계가 써 볼 항목을 10개씩 맡고 위험한 코드는 옆 항목과 함께 간다. 위험한 코드뿐이면 모두 센다. 잘못 적은 크기는 지침을 읽을 때 거절한다 | REQ-055; [A242](../decisions/stages.md#분석-단계) |
 | TC-1815 | 앞 대화가 못 해 본 항목이 있는 앱 단계의 뒤 대화 | 뒤 대화는 자기 몫만 답하고 `done`으로 끝낼 수 있다. 단계 전체는 `partial`이다 | REQ-055,056; [A242](../decisions/stages.md#분석-단계) |
@@ -424,7 +424,7 @@
 | `TestReasonIsAskedForInPlainWordsOnce`, `TestFinishSentBackForItsWordsCounts`, `TestWhatIsLeftIsToldInTheReportsWords` | TC-1874 | 없음 |
 | [`scripts/stage_smoke.py`](../../scripts/stage_smoke.py)의 `check_records` | TC-1873의 다시 적은 글 | 실제 OpenCode 2.x가 있을 때만. CI에는 없다 |
 | `TestSlowBrowserIsWaitedFor` | TC-1811 | 없음 |
-| `TestRecheckLeavesTimeForTheSummary` | TC-1812 | 없음 |
+| `TestRecheckLeavesTimeForTheSummary`, [실행 QA의 시간과 배정](../../internal/worker/stages/qa_time_test.go) | TC-1812, TC-1822 | 없음 |
 | `TestAppIsUsedTenItemsAtATime`, `TestLoadRefusesAGuideItCannotFollow` | TC-1814 | 없음 |
 | `TestShareOfTheAppAnswersForItself` | TC-1815 | 없음 |
 | `TestUntriedItemsAreSentBack`, `TestMissingTellsTheUntriedApart` | TC-1816 | 없음 |

@@ -13,7 +13,9 @@ import (
 // Reason codes of a stage whose work the platform could not hold.
 const (
 	// ReasonTimeUsed: the analysis's time limit was reached before the stage.
-	ReasonTimeUsed  = "stage_time_used"
+	ReasonTimeUsed = "stage_time_used"
+	// ReasonQAWindow: this check has no time left before the next work.
+	ReasonQAWindow  = "stage_qa_time_reserved"
 	ReasonWorkQueue = "stage_work_unavailable"
 	// ReasonWorkspace: the stages' own working copy could not be made.
 	ReasonWorkspace = "stage_workspace_unavailable"
@@ -108,6 +110,7 @@ var conditions = map[string]condition{
 
 	ReasonWorkQueue: {Reason: "에이전트 작업의 배정이나 결과 저장을 확인하지 못했다", Status: domain.TaskFailed, Unblock: unblockAgain},
 	ReasonTimeUsed:  {Reason: "이 분석의 전체 시간 한도를 다 썼다", Status: domain.TaskBudgetExhausted, Unblock: "볼 범위를 좁혀 다시 분석한다"},
+	ReasonQAWindow:  {Reason: "실행 결과 판정과 보고서 작성에 필요한 시간을 남기고 이 검사를 멈췄다", Status: domain.TaskBudgetExhausted, Unblock: "확인하지 못한 항목으로 범위를 좁혀 다시 분석한다"},
 	ReasonWorkspace: {Reason: "명령을 실행할 작업 사본을 만들지 못했다", Status: domain.TaskFailed, Unblock: "분석하는 컴퓨터의 남은 디스크 공간을 확인하고 다시 분석한다"},
 	ReasonStopped:   {Reason: "앞 단계의 프로그램이 모두 끝났는지 확인하지 못해 시작하지 않았다", Status: domain.TaskFailed, Unblock: "관리자가 남은 프로그램을 정리한 다음 다시 분석한다"},
 
