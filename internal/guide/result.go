@@ -58,6 +58,9 @@ type Earlier struct {
 	Promises  []Entry
 	// Problems are the problems it left, the most severe first.
 	Problems []Carried
+	// ChangedFiles is shared by all problems with FixInChanges. Only files
+	// that still exist may supply a line of evidence.
+	ChangedFiles map[string]bool `json:",omitempty"`
 }
 
 // NewStageResult is a stage with all its lists empty.

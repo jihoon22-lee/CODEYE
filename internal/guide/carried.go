@@ -18,10 +18,18 @@ type Carried struct {
 	Again bool
 	// Hidden: a person put it aside.
 	Hidden bool
-	// Fix reports a file a fix of the problem can be in, nil where none of the
-	// code it is about changed: it cannot be fixed then.
-	Fix func(path string) bool
+	Fix    FixScope
 }
+
+// FixScope says where a change can show that this problem was fixed. It is
+// part of the input to an agent, including when a previous verdict stands.
+type FixScope uint8
+
+const (
+	FixNowhere FixScope = iota
+	FixInChanges
+	FixAnywhere
+)
 
 // carried is the problem of an earlier analysis with that id, nil for none.
 func (r *Result) carried(id string) *Carried {
@@ -94,10 +102,13 @@ func (b *Book) fixed(e Entry) (field, text string) {
 	switch {
 	case c == nil:
 		return "verdict", "이번 분석에서 찾은 문제다. 일어나지 않으면 fixed가 아니라 증거와 함께 wrong으로 적는다"
-	case c.Fix == nil:
+	case c.Fix == FixNowhere:
 		return "verdict", "지난 분석 뒤 이 문제에 걸린 코드가 바뀌지 않았으니 고쳐진 것이 아니다. 일어나지 않는다는 증거가 있으면 wrong, 모자라면 unconfirmed로 적는다"
 	}
-	changed := slices.ContainsFunc(e.Strs("locations"), func(at string) bool { p, _ := ParsePlace(at); return c.Fix(p.Path) })
+	changed := slices.ContainsFunc(e.Strs("locations"), func(at string) bool {
+		p, _ := ParsePlace(at)
+		return c.Fix == FixAnywhere || c.Fix == FixInChanges && b.before.Earlier.ChangedFiles[p.Path]
+	})
 	if changed || b.tried(e) {
 		return "", ""
 	}

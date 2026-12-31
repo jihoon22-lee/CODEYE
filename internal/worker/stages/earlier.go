@@ -217,7 +217,16 @@ func (e *earlier) result() guide.Earlier {
 	}
 	out := guide.Earlier{Blockers: e.blockers, Documents: e.read, Promises: e.again}
 	for _, p := range e.problems {
-		out.Problems = append(out.Problems, guide.Carried{Entry: p.Entry, Verdict: p.Verdict, Again: p.Again(), Hidden: p.Hidden, Fix: e.fixes(p)})
+		scope := e.fixes(p)
+		if scope == guide.FixInChanges && out.ChangedFiles == nil {
+			out.ChangedFiles = make(map[string]bool)
+			for _, c := range e.changed {
+				if c.Kind != checklist.FileRemoved {
+					out.ChangedFiles[c.Path] = true
+				}
+			}
+		}
+		out.Problems = append(out.Problems, guide.Carried{Entry: p.Entry, Verdict: p.Verdict, Again: p.Again(), Hidden: p.Hidden, Fix: scope})
 	}
 	return out
 }

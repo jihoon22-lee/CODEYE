@@ -11,7 +11,7 @@ import (
 func carry(t *testing.T, id, item, severity string, set, verdict Entry) Carried {
 	t.Helper()
 	e := clone(t, Entry{"id": id, "result_item": item, "severity": severity, "occurs": OccursUsual, "title": "제목 " + id, "condition": "x", "impact": "x", "fix": "x", "locations": []any{"app/loans.py:60-71"}}, set)
-	return Carried{Entry: e, Verdict: verdict, Again: true, Fix: func(p string) bool { return p == "app/loans.py" }}
+	return Carried{Entry: e, Verdict: verdict, Again: true, Fix: FixInChanges}
 }
 
 // argued is a verdict on a problem that harms a user, set over it.
@@ -115,7 +115,9 @@ func TestSeverityOfACarriedProblemStays(t *testing.T) {
 // to its end; without either nothing is confirmed.
 func TestFixedNeedsAChangeAndAProof(t *testing.T) {
 	unchanged := carry(t, "old-unchanged", "error", "high", nil, argued(t, VerdictUnconfirmed, nil))
-	unchanged.Fix = nil
+	unchanged.Fix = FixNowhere
+	unknown := carry(t, "old-uncompared", "error", "high", nil, nil)
+	unknown.Fix = FixAnywhere
 	verdict := func(id string, set Entry) Entry {
 		return clone(t, Entry{"problem_id": id, "verdict": VerdictFixed, "occurs": OccursNone, "reason": "이제 거절한다", "locations": []any{"app/loans.py:61"}}, set)
 	}
@@ -124,6 +126,7 @@ func TestFixedNeedsAChangeAndAProof(t *testing.T) {
 		want  string
 	}{
 		"a changed line":                      {verdict("old-changed", nil), ""},
+		"no comparison, another file":         {verdict("old-uncompared", Entry{"locations": []any{"app/db.py:3"}}), ""},
 		"a changed line among others":         {verdict("old-changed", Entry{"locations": []any{"app/db.py:3", "app/loans.py:61"}}), ""},
 		"a command that ended well":           {verdict("old-changed", Entry{"locations": nil, "evidence": []any{"C901"}}), ""},
 		"a command that ended with an error":  {verdict("old-changed", Entry{"locations": nil, "evidence": []any{"C900"}}), ""},
@@ -140,7 +143,8 @@ func TestFixedNeedsAChangeAndAProof(t *testing.T) {
 		"not confirmed needs no proof":        {verdict("old-changed", Entry{"verdict": VerdictUnconfirmed, "locations": nil}), ""},
 	} {
 		b, h, r := bookAt(t, "recheck", nil)
-		r.Earlier.Problems = []Carried{carry(t, "old-changed", "error", "high", nil, nil), unchanged}
+		r.Earlier.Problems = []Carried{carry(t, "old-changed", "error", "high", nil, nil), unchanged, unknown}
+		r.Earlier.ChangedFiles = map[string]bool{"app/loans.py": true}
 		command(b, "C900", 1)
 		command(b, "C901", 0)
 		old := b.world.Command
