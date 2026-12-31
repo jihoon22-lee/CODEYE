@@ -276,7 +276,10 @@ func (a *attempt) useCases(out outcome) (map[string]string, []guide.Entry) {
 		return nil, nil
 	}
 	reviewed := map[string]bool{}
-	problems := a.guide.Problems(a.before)
+	// A verdict made in this attempt needs the same proof of use for
+	// a reopened claim as for a new one. Keep settled and hidden claims
+	// outside this review, just as in the first judgment.
+	problems := a.guide.JudgmentCandidates(a.before)
 	verifyRule := map[string]bool{}
 	if a.initial != nil {
 		for _, v := range a.initial.first.lists[listVerdicts] {

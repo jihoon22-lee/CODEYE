@@ -281,10 +281,10 @@ func TestSharesFollowTheGuide(t *testing.T) {
 		t.Errorf("load in batches of %v", got)
 	}
 	got, over, _ := sizes("recheck", "")
-	if !slices.Equal(got, []int{1, 1, 1}) || over != len(p.toRecheck(r))-3 {
+	if !slices.Equal(got, []int{1, 1, 1}) || over != len(p.JudgmentCandidates(r))-3 {
 		t.Errorf("recheck %v, %d over", got, over)
 	}
-	if got, want := len(p.toRecheck(r)), len(p.Problems(r)); got != want {
+	if got, want := len(p.JudgmentCandidates(r)), len(p.Problems(r)); got != want {
 		t.Errorf("%d of %d problems are argued again", got, want)
 	}
 }
@@ -300,7 +300,7 @@ func TestImprovementsAreArguedAgainLast(t *testing.T) {
 		problems = append(problems, Entry{"id": f[2], "result_item": f[0], "severity": f[1]})
 	}
 	r := resultOf(problems, nil)
-	if got := strings.Join(fields(p.toRecheck(r), "id"), ""); got != "hdcgbafe" {
+	if got := strings.Join(fields(p.JudgmentCandidates(r), "id"), ""); got != "hdcgbafe" {
 		t.Errorf("argued again in the order %s", got)
 	}
 	shares, over, _ := p.Shares(p.Stage("recheck"), r, 6, 6)

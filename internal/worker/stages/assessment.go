@@ -30,16 +30,6 @@ type trialRequest struct {
 	Basis   string      `json:"reason"`
 }
 
-func allClaims(g *guide.Pack, r *guide.Result) []guide.Entry {
-	var out []guide.Entry
-	st := g.Stage("recheck")
-	shares, _, _ := g.Shares(st, r, 1, len(g.Problems(r))+len(r.Earlier.Problems))
-	for _, share := range shares {
-		out = append(out, share[st.Each[0]]...)
-	}
-	return out
-}
-
 // A present key with an empty stage requests automatic routing. Additional
 // coverage selected by the platform is not a requirement of the reviewer.
 func requestedTrials(talks []stagedoc.Conversation) map[string]string {
@@ -128,7 +118,7 @@ func (a *attempt) assess(out outcome) *assessment {
 	stages := requestedTrials(out.talks)
 	checks := a.before.List("checklist.items")
 	seen := map[string]bool{}
-	for _, e := range allClaims(a.guide, a.before) {
+	for _, e := range a.guide.JudgmentCandidates(a.before) {
 		id := e.Str("id")
 		h.original[id] = true
 		v := decisions[id]
@@ -345,7 +335,7 @@ func (h *assessment) observations(id string) []stagedoc.Trial {
 func (a *attempt) afterTrials(ctx context.Context, st *guide.Stage, f facts, runner executor.Runner) outcome {
 	h := a.initial
 	var changed []guide.Entry
-	for _, p := range allClaims(a.guide, a.before) {
+	for _, p := range a.guide.JudgmentCandidates(a.before) {
 		id := p.Str("id")
 		if !h.original[id] || len(h.observations(id)) > 0 {
 			changed = append(changed, p)
