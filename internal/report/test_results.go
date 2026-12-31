@@ -45,14 +45,17 @@ func testResult(task Task, execution Execution) string {
 	if !confirmedTestExit(execution) {
 		return TestNotRun
 	}
-	switch {
-	case task.Status == string(domain.TaskSucceeded) && *execution.ExitCode == 0:
+	if task.Status == string(domain.TaskSucceeded) && *execution.ExitCode == 0 {
 		return TestPassed
-	case task.Status == string(domain.TaskFailed) && (*execution.ExitCode != 0 || execution.TestCases != nil && execution.TestCases.Counts.Failed > 0) && deref(task.Reason) != "no_tests_executed":
-		return TestFailed
-	default:
+	}
+	if task.Status != string(domain.TaskFailed) || deref(task.Reason) == "no_tests_executed" {
 		return TestNotRun
 	}
+	if *execution.ExitCode != 0 || deref(task.Reason) == resultdoc.ReasonSuiteFailed ||
+		execution.TestCases != nil && execution.TestCases.Counts.Failed > 0 {
+		return TestFailed
+	}
+	return TestNotRun
 }
 
 func overallTestStatus(tasks []Task, executions map[string]Execution) string {

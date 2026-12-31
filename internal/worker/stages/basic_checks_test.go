@@ -158,3 +158,46 @@ func TestBasicChecksSeparateTestsFromCollection(t *testing.T) {
 		})
 	}
 }
+
+func TestBasicChecksPreserveMissingFilesAlongsideAssertions(t *testing.T) {
+	const key = "test.javascript-unit"
+	const gap = "개별 시험 결과 없이 실패한 파일 2개"
+	for _, tc := range []struct {
+		name   string
+		counts resultdoc.Counts
+		note   string
+	}{
+		{"no tests collected", resultdoc.Counts{}, "실행 결과 미확인"},
+		{"skipped", resultdoc.Counts{Skipped: 3}, "건너뜀 3"},
+		{"passed", resultdoc.Counts{Passed: 4}, "통과 4, 실패 0"},
+		{"also failed", resultdoc.Counts{Passed: 4, Failed: 1}, "통과 4, 실패 1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, testBase(), Limits{}, analyse)
+			r.peer()
+			w := r.h.attempt(r.job).tools
+			putTask(t, w, "ruff", domain.StageStaticAnalysis, domain.TaskSucceeded, "", analysis.MediaObservations, cleanRuffResult())
+			var doc any
+			if tc.counts.Total() > 0 {
+				doc = resultdoc.Document{Runner: "vitest", Counts: tc.counts}
+			}
+			putTask(t, w, key, domain.StageStaticAnalysis, domain.TaskFailed, resultdoc.ReasonSuiteFailed, resultdoc.MediaType, doc)
+			result := w.results[key]
+			result.UncollectedSuites = 2
+			w.put(analysis.TaskSpec{Key: key, Stage: domain.StageStaticAnalysis}, result)
+			r.run(stageTask("static_analysis"))
+			p := r.parts["static_analysis"]
+			tools := p.Lists["tools"]
+			if p.Status != "partial" || !strings.Contains(p.Reason, key) || len(tools) != 2 {
+				t.Fatalf("missing scope: %+v", p)
+			}
+			note := tools[1]["note"].(string)
+			if !strings.Contains(note, tc.note) || !strings.Contains(note, gap) || strings.Contains(note, "모두 건너") {
+				t.Fatalf("incorrect case or file totals: %s", note)
+			}
+			if !strings.Contains(r.model.chats[0].texts[0], gap) {
+				t.Fatal("the reviewer was not told about the missing test files")
+			}
+		})
+	}
+}

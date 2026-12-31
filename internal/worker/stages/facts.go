@@ -669,8 +669,15 @@ func existingSuite(s analysis.TaskSpec) bool {
 	return s.Stage == domain.StageTest || s.Stage == domain.StageStaticAnalysis && strings.HasPrefix(s.Key, "test.")
 }
 
+func testOutcome(t work) string {
+	if t.result.Reason == resultdoc.ReasonSuiteFailed && t.result.UncollectedSuites > 0 {
+		return fmt.Sprintf("개별 시험 결과 없이 실패한 파일 %d개", t.result.UncollectedSuites)
+	}
+	return whyText(t.result.Status, t.result.Reason)
+}
+
 func testTarget(t work) string {
-	line := t.spec.Key + ": " + whyText(t.result.Status, t.result.Reason)
+	line := t.spec.Key + ": " + testOutcome(t)
 	for _, e := range t.result.Executions {
 		if e.Name != "test.run" {
 			continue

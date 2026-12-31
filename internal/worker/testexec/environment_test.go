@@ -22,10 +22,11 @@ import (
 // both probes answer with their exit codes, and the test command marks its
 // launch the way the launcher does and returns the given output.
 type sandboxRunner struct {
-	accountExit    int
-	exit           int
-	stdout, stderr string
-	specs          []executor.Spec
+	accountExit     int
+	exit            int
+	stdout, stderr  string
+	frameworkReport []byte
+	specs           []executor.Spec
 }
 
 func (r *sandboxRunner) Run(_ context.Context, spec executor.Spec) executor.Result {
@@ -36,6 +37,11 @@ func (r *sandboxRunner) Run(_ context.Context, spec executor.Spec) executor.Resu
 	case at >= 0:
 		if err := os.WriteFile(spec.Args[at+2], nil, 0o600); err != nil {
 			panic(err)
+		}
+		if r.frameworkReport != nil {
+			if err := os.WriteFile(filepath.Join(filepath.Dir(spec.Args[at+2]), "framework-report"), r.frameworkReport, 0o600); err != nil {
+				panic(err)
+			}
 		}
 		code = r.exit
 		out.Stdout.Data, out.Stderr.Data = []byte(r.stdout), []byte(r.stderr)

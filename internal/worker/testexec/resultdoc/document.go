@@ -21,6 +21,10 @@ const (
 	Passed    = "passed"
 	Failed    = "failed"
 	Skipped   = "skipped"
+
+	// ReasonSuiteFailed is the task reason for a runner failure that
+	// cannot be explained by the individual assertions alone.
+	ReasonSuiteFailed = "test_suite_failed"
 )
 
 var (

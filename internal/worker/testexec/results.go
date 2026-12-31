@@ -22,9 +22,11 @@ import (
 const maxResultFile = 8 << 20
 
 type testResults struct {
-	counts    resultdoc.Counts
-	cases     []resultdoc.Case
-	confirmed bool
+	counts            resultdoc.Counts
+	cases             []resultdoc.Case
+	confirmed         bool
+	frameworkFailed   bool
+	uncollectedSuites int
 }
 
 func (r *testResults) add(test resultdoc.Case) {
@@ -59,6 +61,8 @@ func (r *testResults) sample(test resultdoc.Case) {
 
 func (r *testResults) merge(part testResults) {
 	r.confirmed = r.confirmed || part.confirmed
+	r.frameworkFailed = r.frameworkFailed || part.frameworkFailed
+	r.uncollectedSuites += part.uncollectedSuites
 	r.counts.Passed += part.counts.Passed
 	r.counts.Failed += part.counts.Failed
 	r.counts.Skipped += part.counts.Skipped

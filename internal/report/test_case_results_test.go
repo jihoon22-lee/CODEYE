@@ -125,3 +125,21 @@ func TestReportedFailedCaseTakesPrecedenceOverZeroExit(t *testing.T) {
 		t.Fatal("failed assertion with successful wrapper exit was lost")
 	}
 }
+
+func TestReportedSuiteFailurePreservesCaseCountsAndRequiresConfirmedExit(t *testing.T) {
+	task := Task{Key: "test.javascript-unit", Status: "failed", Reason: new(resultdoc.ReasonSuiteFailed)}
+	e := Execution{Name: "test.run", TaskKey: task.Key, Status: "exited", Cleanup: "confirmed", ExitCode: new(0)}
+	for _, cases := range []*TestCaseResults{nil, {Runner: "vitest", Counts: resultdoc.Counts{Passed: 2}}} {
+		e.TestCases = cases
+		if testResult(task, e) != TestFailed || overallTestStatus([]Task{task}, testExecutions([]Execution{e})) != TestFailed {
+			t.Fatal("runner failure lost after wrapper returned zero")
+		}
+		if cases != nil && (cases.Counts.Passed != 2 || cases.Counts.Failed != 0) {
+			t.Fatal("runner failure changed individual case totals")
+		}
+	}
+	e.Cleanup = "uncertain"
+	if testResult(task, e) != TestNotRun {
+		t.Fatal("unconfirmed cleanup reported as a test result")
+	}
+}
