@@ -33,6 +33,18 @@ type File struct {
 	Size int64
 }
 
+// FileFilter selects a file or subtree and, optionally, a pattern within it.
+// The zero value includes the whole project.
+type FileFilter struct {
+	Prefix string
+	Glob   *regexp.Regexp
+}
+
+func (f FileFilter) Matches(p string) bool {
+	return (f.Prefix == "" || p == f.Prefix || strings.HasPrefix(p, f.Prefix+"/")) &&
+		(f.Glob == nil || f.Glob.MatchString(p))
+}
+
 // Source is the screened snapshot of one analysis.
 type Source interface {
 	// Files lists the paths that pass the path-level gates, sorted.
