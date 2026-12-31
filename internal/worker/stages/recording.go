@@ -156,7 +156,7 @@ func (p *pen) Definitions() []stagetools.Definition {
 				fields["setup"] = map[string]any{"type": "string", "enum": []string{"stated", "prepared"}, "description": "For a setup promise only. Use stated for an expressly supported starting environment, prepared only if it fails even after preparation."}
 			}
 			if term.kind == "setup" || term.checkScope() {
-				fields["scope_location"] = text("For stated setup or document.check_scope, the document location governing the starting condition or the input that differs from the control.")
+				fields["scope_location"] = text("For stated setup or document.check_scope, the document location governing the starting condition or the input under review.")
 				fields["scope_quote"] = text("Exact text establishing the scope. For document.check_scope, cite the qualifying clause separately from the promised effect in rule_quote.")
 			}
 		}
