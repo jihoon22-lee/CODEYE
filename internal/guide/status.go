@@ -232,7 +232,7 @@ func (p *Pack) Missing(stage *Stage, before *Result, lists map[string][]Entry, s
 		names, why := notTried(slices.Concat(lists["concurrent_checks"], lists["restart_checks"]))
 		skipped("해 보지 못한 것", names, why)
 	case "recheck":
-		problems := p.toRecheck(before)
+		problems := p.JudgmentCandidates(before)
 		if share != nil {
 			problems = nil
 			for _, l := range sortedKeys(share) {
@@ -395,10 +395,10 @@ func (p *Pack) Problems(r *Result) []Entry {
 
 var severities = []string{"critical", "high", "medium", "low"}
 
-// toRecheck are the problems to argue again: the improvements last, before
-// that the most severe first, and otherwise in the order they were found,
-// those of an earlier analysis after the ones of this one.
-func (p *Pack) toRecheck(r *Result) []Entry {
+// JudgmentCandidates returns the current and reopened problems before
+// batching and limits. Improvements come last. Among problems of the
+// same severity, new ones precede those from an earlier analysis.
+func (p *Pack) JudgmentCandidates(r *Result) []Entry {
 	out := p.Problems(r)
 	for _, c := range r.Earlier.Problems {
 		if c.Again {
@@ -426,7 +426,7 @@ func (p *Pack) Shares(stage *Stage, before *Result, batch, problems int) (shares
 	case PerOnce:
 		return nil, nil, true
 	case PerProblem:
-		all := p.toRecheck(before)
+		all := p.JudgmentCandidates(before)
 		if len(all) > problems {
 			all, over = all[:problems], all[problems:]
 		}
