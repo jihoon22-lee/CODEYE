@@ -51,8 +51,9 @@ type facts struct {
 	Findings map[string]stagedoc.Finding
 	Order    []string
 	// Entries are records that need no model: which tools ran.
-	Entries map[string][]guide.Entry
-	checks  *basicChecks
+	Entries     map[string][]guide.Entry
+	checks      *basicChecks
+	reviewRoots int
 }
 
 // known are a stage's lists with what the platform records by itself in the
@@ -231,6 +232,9 @@ func (w *toolWork) environment(f *facts) {
 		f.add(fmt.Sprintf("모듈 %d개", len(lines)), lines...)
 		if d.Environment == nil {
 			continue
+		}
+		if w.job.Revision != nil && t.result.Status == domain.TaskSucceeded && len(d.Modules) > 1 {
+			f.reviewRoots = w.implementationRoots(d.Modules)
 		}
 		lines = nil
 		for _, r := range d.Environment.Requirements {

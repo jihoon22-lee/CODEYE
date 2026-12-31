@@ -348,7 +348,7 @@ func (a *attempt) checkUse(ctx context.Context, st *guide.Stage, runner executor
 	answers := map[string]guide.Entry{}
 	partial := false
 	if out.status == domain.TaskSucceeded && ctx.Err() == nil && a.halted == "" && time.Until(a.judgmentDeadline()) > shortestMessage {
-		jobs := judgingReaders(st, a.before, []guide.Share{{st.Each[0]: cases}}, planReview(a.before).judges, min(6, a.limits.Batch))
+		jobs := judgingReaders(st, a.before, []guide.Share{{st.Each[0]: cases}}, a.planReview().judges, min(6, a.limits.Batch))
 		for i := range jobs {
 			jobs[i].role = "usage"
 		}
