@@ -157,7 +157,7 @@ func (a *attempt) reservedProblems() map[string]bool {
 }
 
 func (a *attempt) structureReview(ctx context.Context, st *guide.Stage, f facts, runner executor.Runner) outcome {
-	jobs := roles([]string{"architecture", "flow", "recovery"}, planReview(a.before).structure)
+	jobs := roles([]string{"architecture", "flow", "recovery"}, a.planReview().structure)
 	replies := a.readers(ctx, st, f, runner, jobs)
 	m := a.newMerge(st, f, replies)
 	m.identified(listProblems, a.reservedProblems())
@@ -170,7 +170,7 @@ func (a *attempt) structureReview(ctx context.Context, st *guide.Stage, f facts,
 }
 
 func (a *attempt) discover(ctx context.Context, st *guide.Stage, f facts, runner executor.Runner) outcome {
-	jobs := roles([]string{"contract_scan", "behavior_scan", "state_scan", "boundary_scan"}, planReview(a.before).discovery)
+	jobs := roles([]string{"contract_scan", "behavior_scan", "state_scan", "boundary_scan"}, a.planReview().discovery)
 	replies := a.readers(ctx, st, f, runner, jobs)
 	return a.combineChecklist(st, f, replies)
 }
@@ -262,7 +262,7 @@ func (a *attempt) combineChecklist(st *guide.Stage, f facts, replies []submissio
 
 func (a *attempt) inspect(ctx context.Context, st *guide.Stage, f facts, runner executor.Runner) outcome {
 	before := a.change.before(st.ID, a.before)
-	jobs := pairedReaders(before, st.Each[0], planReview(a.before).pairs, a.limits.Batch)
+	jobs := pairedReaders(before, st.Each[0], a.planReview().pairs, a.limits.Batch)
 	if len(jobs) == 0 {
 		return a.nothing(st, f)
 	}

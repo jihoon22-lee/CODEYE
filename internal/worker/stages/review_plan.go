@@ -3,10 +3,14 @@ package stages
 import (
 	"cmp"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/review/record"
 )
 
 // Size the crew by independently executable units, distinct paths through the
@@ -16,13 +20,63 @@ type reviewPlan struct {
 	structure, discovery, pairs, judges int
 }
 
-func planReview(before *guide.Result) reviewPlan {
+const largeReviewUnits = 4
+
+// A manifest alone does not establish a separate implementation. Count a
+// directory once, only for source it owns in this review. A nested module
+// also blocks its parent when the nested module itself is out of scope.
+func (w *toolWork) implementationRoots(modules []envdoc.Module) int {
+	type key struct{ dir, ecosystem string }
+	owners := make(map[key]bool, len(modules))
+	for _, m := range modules {
+		for _, dir := range m.ExcludedPaths {
+			owners[key{dir, m.Ecosystem}] = false
+		}
+	}
+	for _, m := range modules {
+		owners[key{m.Path, m.Ecosystem}] = m.InScope
+	}
+	seen := map[string]bool{}
+	for _, e := range w.job.Snapshot.Manifest.Entries {
+		if e.Kind != "file" || e.ExcludedReason != "" || e.Size != nil && *e.Size == 0 || !w.change.touches(e.Path) {
+			continue
+		}
+		eco := record.SourceEcosystem(e.Path)
+		if eco == "" {
+			continue
+		}
+		for dir := path.Dir(e.Path); ; dir = path.Dir(dir) {
+			if active, ok := owners[key{dir, eco}]; ok {
+				// Most files belong to an already counted directory. Only
+				// classify paths that can still change the assignment.
+				if active && !seen[dir] && !pack.UnderDataDir(e.Path) && !record.IsTestPath(e.Path) &&
+					pack.PathInScope(e.Path, w.job.Scope) && !w.job.RepositorySettings.Excludes(e.Path) {
+					seen[dir] = true
+					if len(seen) == largeReviewUnits {
+						return len(seen)
+					}
+				}
+				break
+			}
+			if dir == "." || dir == "/" {
+				break
+			}
+		}
+	}
+	return len(seen)
+}
+
+func (a *attempt) planReview() reviewPlan {
+	before := a.before
 	units := map[string]bool{}
 	for _, item := range before.List("environment.components") {
 		if item.Str("kind") != "documents" {
 			units[item.Str("id")] = true
 		}
 	}
+	// The project and the environment reader can describe the same unit.
+	// Take the larger count, never add the two.
+	n := max(len(units), a.reviewRoots)
 	flows := len(before.List("structure.flows"))
 	entries := len(before.List("environment.entry_points"))
 	state := 0
@@ -33,19 +87,19 @@ func planReview(before *guide.Result) reviewPlan {
 		}
 	}
 	p := reviewPlan{structure: 1, discovery: 2, pairs: 2, judges: 1}
-	if len(units) > 1 || entries > 6 {
+	if n > 1 || entries > 6 {
 		p.structure = 2
 	}
-	if len(units) > 3 || len(units) > 1 && entries >= 12 {
+	if n >= largeReviewUnits || n > 1 && entries >= 12 {
 		p.structure = 3
 	}
 	if p.structure >= 2 || flows >= 8 && state >= 2 {
 		p.discovery, p.pairs, p.judges = 3, 3, 2
-		if flows >= 8 || len(units) > 2 {
+		if flows >= 8 || n > 2 {
 			p.pairs = 4
 		}
 	}
-	if p.structure == 3 || len(units) > 1 && state >= 4 && flows >= 12 {
+	if p.structure == 3 || n > 1 && state >= 4 && flows >= 12 {
 		p.discovery, p.pairs, p.judges = 4, 5, 3
 	}
 	return p

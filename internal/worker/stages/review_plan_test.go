@@ -9,7 +9,10 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/checklist"
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
+	"github.com/jihoon22-lee/CODEYE/internal/reposettings"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/discovery/envdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/source"
 )
 
 func TestReviewTeamTracksExecutableBoundaries(t *testing.T) {
@@ -33,7 +36,7 @@ func TestReviewTeamTracksExecutableBoundaries(t *testing.T) {
 			architecture["risks"] = append(architecture["risks"], guide.Entry{"kind": "shared_state"})
 		}
 		in := &guide.Result{Stages: map[string]*guide.StageResult{"environment": {Lists: env}, "structure": {Lists: architecture}}}
-		if got := planReview(in); got != tc.want {
+		if got := (&attempt{before: in}).planReview(); got != tc.want {
 			t.Errorf("plan %+v want %+v", got, tc.want)
 		}
 		for _, n := range []int{0, 1, 9, 51, 200} {
@@ -436,5 +439,114 @@ func TestNewAnalysisOrderPreservesOldTaskNames(t *testing.T) {
 	}
 	if domain.TaskStages[6] != domain.StageTest {
 		t.Fatal("mutated legacy order")
+	}
+}
+
+// TC-1953: ownership is per language and directory. A workspace with
+// only manifests or nested implementations cannot claim a child's code.
+func TestImplementationRootsUseOnlyTheAssignedSource(t *testing.T) {
+	ms := []envdoc.Module{
+		{Path: ".", Ecosystem: "python", InScope: true, ExcludedPaths: []string{"service", "generated", "outside", "omitted"}},
+		{Path: "service", Ecosystem: "python", InScope: true},
+		{Path: "service", Ecosystem: "javascript", InScope: true},
+		{Path: "web", Ecosystem: "javascript", InScope: true},
+		{Path: "outside", Ecosystem: "python"},
+		{Path: "generated", Ecosystem: "python", InScope: true},
+		{Path: "tools", Ecosystem: "go", InScope: true},
+	}
+	var w toolWork
+	for _, file := range []string{"service/api/main.py", "service/extra.py", "service/index.ts", "web/src/view.tsx", "web/src/router.ts", "outside/app.py", "generated/store.py", "omitted/app.py", "tools/util_test.go", "tools/testdata/main.go", "tools/.cache/util.go", "tests/test_server.py", "vendor/main.py", "web/node_modules/a/x.js", "pyproject.toml", "Makefile", "notes.md"} {
+		w.job.Snapshot.Manifest.Entries = append(w.job.Snapshot.Manifest.Entries, source.Entry{Kind: "file", Path: file})
+	}
+	var empty int64
+	w.job.Snapshot.Manifest.Entries = append(w.job.Snapshot.Manifest.Entries,
+		source.Entry{Kind: "file", Path: "empty.py", Size: &empty},
+		source.Entry{Kind: "file", Path: "large.py", ExcludedReason: "large"},
+		source.Entry{Kind: "symlink", Path: "link.py"})
+	w.job.RepositorySettings = reposettings.Build(reposettings.Settings{Exclude: []string{"generated/"}}, w.job.Scope)
+	assertRoots := func(want int) {
+		t.Helper()
+		if got := w.implementationRoots(ms); got != want {
+			t.Fatalf("counted %d implementation directories, want %d", got, want)
+		}
+	}
+	assertRoots(2)
+	slices.Reverse(ms)
+	slices.Reverse(w.job.Snapshot.Manifest.Entries)
+	assertRoots(2)
+	w.job.Scope = domain.Scope{Kind: "paths", Paths: []string{"web/src/"}}
+	assertRoots(1)
+	w.change = &change{now: map[string]source.ChangedFile{"service/api/main.py": {}, "generated/store.py": {}}}
+	assertRoots(0)
+	w.job.Scope = domain.Scope{Kind: "full"}
+	assertRoots(1)
+	w.change = nil
+	w.job.Snapshot.Manifest.Entries = append(w.job.Snapshot.Manifest.Entries, source.Entry{Kind: "file", Path: "worker.py"})
+	assertRoots(3)
+}
+
+// Count proposed components and source roots independently. They can
+// describe the same application, and the reader may omit a component.
+func TestReviewTeamDoesNotDoubleCountModules(t *testing.T) {
+	env := &guide.StageResult{Lists: map[string][]guide.Entry{"components": {{"kind": "api_server", "id": "shop"}, {"kind": "worker", "id": "dispatch"}}}}
+	a := &attempt{before: &guide.Result{Stages: map[string]*guide.StageResult{"environment": env}}}
+	for _, tc := range []struct {
+		roots int
+		want  reviewPlan
+	}{
+		{0, reviewPlan{2, 3, 3, 2}}, {2, reviewPlan{2, 3, 3, 2}}, {3, reviewPlan{2, 3, 4, 2}}, {4, reviewPlan{3, 4, 5, 3}},
+	} {
+		a.reviewRoots = tc.roots
+		if got := a.planReview(); got != tc.want {
+			t.Errorf("%d roots: got %+v, want %+v", tc.roots, got, tc.want)
+		}
+	}
+}
+
+func TestReviewTeamUsesCompletedDiscovery(t *testing.T) {
+	for _, mode := range []string{"modules", "failed", "legacy"} {
+		t.Run(mode, func(t *testing.T) {
+			r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+				return c.finish("not_done", "확인하지 못했다", "다시 확인한다")
+			})
+			files := map[string]string{}
+			var modules []envdoc.Module
+			for _, dir := range []string{"api", "worker", "common", "dispatch", "reports"} {
+				files[dir+"/main.py"] = "print('hello')\n"
+				modules = append(modules, envdoc.Module{Path: dir, Ecosystem: "python", InScope: true})
+			}
+			r.project(files)
+			var assigned *assignments
+			if mode != "legacy" {
+				assigned = r.peer()
+			}
+			status := domain.TaskSucceeded
+			if mode == "failed" {
+				status = domain.TaskFailed
+			}
+			a := r.h.attempt(r.job)
+			putTask(t, a.tools, envdoc.TaskEnvironment, domain.StageEnvironment, status, "", envdoc.MediaType, envdoc.Document{Environment: &envdoc.Environment{}, Modules: modules})
+			r.run(stageTask("environment"))
+			if mode != "modules" {
+				if a.reviewRoots != 0 {
+					t.Fatal("used a failed or legacy module report")
+				}
+				return
+			}
+			r.run(stageTask("structure"))
+			r.run(stageTask("checklist"))
+			got := map[string]int{}
+			for _, w := range assigned.work {
+				got[w.Role]++
+			}
+			for _, role := range []string{"architecture", "flow", "recovery", "contract_scan", "behavior_scan", "state_scan", "boundary_scan"} {
+				if got[role] != 1 {
+					t.Errorf("role %s: got %v", role, got)
+				}
+			}
+			if a.planReview() != (reviewPlan{3, 4, 5, 3}) {
+				t.Errorf("unexpected team %+v", a.planReview())
+			}
+		})
 	}
 }

@@ -12,7 +12,7 @@ import (
 )
 
 func (a *attempt) judge(ctx context.Context, st *guide.Stage, f facts, runner executor.Runner, shares []guide.Share, over []guide.Entry) outcome {
-	jobs := judgingReaders(st, a.before, shares, planReview(a.before).judges, min(4, a.limits.Batch))
+	jobs := judgingReaders(st, a.before, shares, a.planReview().judges, min(4, a.limits.Batch))
 	if len(jobs) == 0 {
 		return a.nothing(st, f)
 	}
@@ -86,7 +86,7 @@ func (a *attempt) settleJudgments(ctx context.Context, st *guide.Stage, f facts,
 	}
 	reconsidered := map[string]guide.Entry{}
 	if len(follow) > 0 && ctx.Err() == nil && !recovering && time.Until(a.judgmentDeadline()) > shortestMessage {
-		more := judgingReaders(st, a.before, follow, planReview(a.before).judges, min(4, a.limits.Batch))
+		more := judgingReaders(st, a.before, follow, a.planReview().judges, min(4, a.limits.Batch))
 		for i := range more {
 			more[i].role = "referee"
 		}

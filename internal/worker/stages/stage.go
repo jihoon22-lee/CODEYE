@@ -59,6 +59,7 @@ type attempt struct {
 	role        string
 	citations   *documentReader
 	partition   int
+	reviewRoots int
 	prior       string
 	disputes    map[string][]string
 	initial     *assessment
@@ -255,6 +256,9 @@ func (a *attempt) stage(ctx context.Context, order int, spec analysis.TaskSpec, 
 	a.tell = tell
 	a.prepare()
 	f := a.tools.of(st.ID)
+	if st.ID == "environment" {
+		a.reviewRoots = f.reviewRoots
+	}
 	a.tellPreparation(st.ID, &f)
 	if a.change != nil && domain.Stage(st.ID) == domain.StageChecklist {
 		a.kept = a.change.pick(a.kept, a.tools.goImports())
