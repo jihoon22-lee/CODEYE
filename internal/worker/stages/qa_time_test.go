@@ -157,7 +157,7 @@ func TestQARequestsMoveWholeBatchesOnce(t *testing.T) {
 		{Stage: "app", Item: "d"}, {Stage: "app", Item: "f"}, {Stage: "app"},
 	}}
 	for stage, want := range map[string][]int{"app": {2, 3, 0, 1}, "test": {1, 0, 2, 3}, "load": {0, 1, 2, 3}} {
-		got := h.requestedFirst(stage, groups)
+		got, _ := h.requestedFirst(stage, groups)
 		if len(got) != len(want) || inputHash(groups) != old {
 			t.Fatal("lost or changed a batch")
 		}

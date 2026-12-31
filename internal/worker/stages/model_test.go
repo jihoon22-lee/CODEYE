@@ -192,6 +192,9 @@ func (c *chat) finish(status, reason, unblock string) opencode.Reply {
 func (c *chat) share() []string {
 	_, rest, ok := strings.Cut(c.texts[0], "이 대화는 다음만 맡는다: ")
 	if !ok {
+		_, rest, ok = strings.Cut(c.texts[0], "\n점검 기록(checklist_id) · ")
+	}
+	if !ok {
 		return nil
 	}
 	line, _, _ := strings.Cut(rest, "\n")
