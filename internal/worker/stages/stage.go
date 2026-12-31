@@ -522,6 +522,17 @@ func (a *attempt) without(st *guide.Stage, f facts, c condition, status string) 
 // hold holds the stage's conversations one after another and settles what
 // they recorded.
 func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner executor.Runner, shares []guide.Share, over []guide.Entry, commands bool, lacking string) outcome {
+	qa := a.job.Revision != nil && a.initial != nil && executionStage(st.ID)
+	deadline := a.deadline
+	if qa {
+		deadline = a.qaDeadline(st.ID)
+		if time.Until(deadline) < shortestMessage {
+			return a.without(st, f, conditionOf(ReasonQAWindow), guide.StatusNotDone)
+		}
+	} else if st.Per == guide.PerProblem {
+		// However many problems there are, the summary still gets its turn.
+		deadline = deadline.Add(-a.limits.closing())
+	}
 	out := outcome{first: len(a.evidence.commands())}
 	before := a.change.before(st.ID, a.before)
 	dir := filepath.Join(a.dir(), strings.TrimPrefix(a.currentTask, stagedoc.TaskPrefix), a.role)
@@ -556,10 +567,8 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 	if !a.screened {
 		limit(LimNotScreened)
 	}
-	deadline := a.deadline
-	if st.Per == guide.PerProblem {
-		// However many problems there are, the summary still gets its turn.
-		deadline = deadline.Add(-a.limits.closing())
+	if qa {
+		shares = a.initial.requestedFirst(st.ID, shares)
 	}
 	// again is what a conversation that was shown pictures left when the
 	// model's server failed it: the next one goes on with that.
@@ -591,6 +600,9 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		code := a.stopped()
 		if code == "" && (time.Until(deadline) < shortestMessage || review != nil && within < shortestMessage) {
 			code = ReasonTimeUsed
+			if qa {
+				code = ReasonQAWindow
+			}
 		}
 		if code != "" || ctx.Err() != nil {
 			c := conditionOf(code)
@@ -646,6 +658,23 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			}}
 		r, queueErr := a.converse(ctx, runner, t)
 		if queueErr != nil {
+			// Expiry while waiting cannot invalidate earlier acknowledged
+			// trials. A lost receipt after execution is a different failure.
+			if qa && ctx.Err() == nil && r.record.WorkKey == "" && errors.Is(queueErr, context.DeadlineExceeded) {
+				c := conditionOf(ReasonWorkQueue)
+				if time.Until(deadline) < shortestMessage {
+					c = conditionOf(ReasonQAWindow)
+				}
+				if len(out.talks) == 0 {
+					return a.without(st, f, c, guide.StatusNotDone)
+				}
+				out.begun = out.begun[:len(out.begun)-1]
+				for _, left := range shares[i:] {
+					turns = append(turns, guide.Turn{Share: left, Cut: c.Reason, Unblock: c.Unblock})
+				}
+				limit(c.Code)
+				break
+			}
 			// A missing grant or an unaccepted result cannot support a
 			// verdict. No provisional decision from this turn is published.
 			if a.partition == 0 || len(turns) == 0 || r.uncertain || r.broken != nil {
