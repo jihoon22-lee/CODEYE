@@ -142,6 +142,11 @@ type submission struct {
 }
 
 func (a *attempt) readers(ctx context.Context, st *guide.Stage, f facts, runner executor.Runner, jobs []reader) []submission {
+	// A seat whose process may still be alive stays reserved. Stop the
+	// other readers of this round so a queued reader cannot keep the
+	// coordinator from reporting the attempt for recovery.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	results := make([]submission, len(jobs))
 	var group sync.WaitGroup
 	for i, job := range jobs {
@@ -159,6 +164,9 @@ func (a *attempt) readers(ctx context.Context, st *guide.Stage, f facts, runner 
 				if recover() != nil {
 					r.outcome = child.without(st, f, conditionOf(ReasonWorkQueue), guide.StatusNotDone)
 					r.status, r.reason = domain.TaskFailed, nodeRecovery
+				}
+				if r.reason == nodeRecovery {
+					cancel()
 				}
 			}()
 			stage, ok := child.assignment(st, job.role)
