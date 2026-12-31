@@ -264,6 +264,50 @@ func TestAgentWorkCleanupRequiresConfirmation(t *testing.T) {
 	}
 }
 
+func TestAgentRecoveryRetainsOnlyTheUncertainSeat(t *testing.T) {
+	e := newNodeEnv(t)
+	e.reviewLimits(1, 1)
+	n := e.reviewNode()
+	e.enqueue("active", fullRun)
+	e.enqueue("other", fullRun)
+	a, b := e.beginReview(n, 0), e.beginReview(n, 1)
+	x, y := a.work("reading"), b.work("other")
+	a.want(x, nodeproto.WorkRunning, "")
+	var peers []nodeproto.AgentWorkPayload
+	for i := range 7 {
+		p := a.work(fmt.Sprintf("waiting.%d", i))
+		a.want(p, nodeproto.WorkQueued, "agent_capacity")
+		peers = append(peers, p)
+	}
+	x.Operation, x.Outcome = nodeproto.FinishWork, nodeproto.WorkRecovery
+	a.want(x, nodeproto.WorkRecovery, "")
+	a.want(x, nodeproto.WorkRecovery, "")
+	for _, p := range peers {
+		p.Operation, p.Outcome = nodeproto.FinishWork, nodeproto.WorkCancelled
+		a.want(p, nodeproto.WorkCancelled, "")
+	}
+	reason := nodeproto.WorkRecovery
+	run, err := e.s.CompleteAttempt(e.ctx, n.id, a.o, Completion{
+		Outcome: nodeproto.OutcomeFailed, Cleanup: nodeproto.CleanupUncertain, Reason: &reason,
+	})
+	if err != nil || run.Status != domain.RunRecoveryRequired {
+		t.Fatalf("recovery: %s %v", run.Status, err)
+	}
+	if e.count("SELECT count(*) FROM agent_work WHERE state='cancelled' AND finished_at IS NOT NULL") != len(peers) ||
+		e.count("SELECT count(*) FROM agent_work WHERE state='recovery_required' AND finished_at IS NULL") != 1 {
+		t.Fatal("unexpected reservations before cleanup confirmation")
+	}
+	b.want(y, nodeproto.WorkQueued, "agent_capacity")
+	if _, err := e.s.ConfirmRecovery(e.ctx, UserPrincipal(e.user), a.run); err != nil {
+		t.Fatal(err)
+	}
+	b.want(y, nodeproto.WorkRunning, "")
+	b.want(finishWork(y), nodeproto.WorkSucceeded, "")
+	if e.count("SELECT count(*) FROM agent_work WHERE finished_at IS NULL") != 0 {
+		t.Fatal("reservations remained after cleanup confirmation")
+	}
+}
+
 func TestAgentWorkBlockedRegistrationAndConcurrentAcknowledgement(t *testing.T) {
 	e := newNodeEnv(t)
 	e.reviewLimits(0, 0)

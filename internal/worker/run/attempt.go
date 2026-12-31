@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -478,9 +479,14 @@ func (w *worker) execute(a *attempt) (string, string, *string) {
 	}
 	w.saveSourceExcerpts(a, tasks)
 	outcome, reason := decideOutcome(tasks)
+	// The controller cannot finalize a partial result with tasks still
+	// queued. A recovery that interrupted the plan keeps a failure
+	// manifest and the attempt's reservation until cleanup is confirmed.
+	if a.uncertain.Load() && slices.ContainsFunc(tasks, func(t *taskRun) bool { return !t.started }) {
+		outcome, reason = nodeproto.OutcomeFailed, nodeproto.WorkRecovery
+	}
 	if outcome == nodeproto.OutcomeFailed {
-		// Tasks ran but none succeeded: still upload the result manifest so the
-		// controller can report the real task states, raw streams and gaps.
+		// Preserve the task states, streams and gaps even when the attempt failed.
 		// The run is not advanced to finalizing; an upload failure only drops
 		// the manifest, never changes the failed outcome.
 		cleanup, _ := w.cleanupState(a)
