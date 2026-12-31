@@ -2,6 +2,7 @@ package testexec
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -65,7 +66,10 @@ type playwrightSuite struct {
 }
 
 func playwrightResults(body []byte) (out testResults) {
-	var report struct{ Suites []playwrightSuite }
+	var report struct {
+		Config struct{ RootDir string }
+		Suites []playwrightSuite
+	}
 	if json.Unmarshal(body, &report) != nil {
 		return out
 	}
@@ -99,6 +103,21 @@ func playwrightResults(body []byte) (out testResults) {
 		}
 	}
 	walk(report.Suites, 0)
+	// Playwright's JSON reporter makes spec.file relative to config.rootDir,
+	// which can be a nested testDir. Resolve only the retained sample. The
+	// usual workspace, module, scope and source checks still apply.
+	if root := report.Config.RootDir; root != "" {
+		for i, c := range out.cases {
+			if c.Path == "" || filepath.IsAbs(c.Path) {
+				continue
+			}
+			if len(root) > 4096 || !filepath.IsAbs(root) && !filepath.IsLocal(root) {
+				out.cases[i].Path, out.cases[i].Line = "", 0
+				continue
+			}
+			out.cases[i].Path = filepath.Join(root, c.Path)
+		}
+	}
 	return out
 }
 

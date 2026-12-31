@@ -441,6 +441,7 @@ func workerHandlersFacts(ctx context.Context, h *workerproto.Hello, runner execu
 			testPython = depCfg.Python
 		}
 		testTools := testexec.Config{TempRoot: h.TestTempRoot, Go: h.GoExecutable, GoModCache: h.GoModCache, Node: h.AnalyzerTools["node"], Npm: testNpm,
+			Pnpm: depCfg.PnpmScript, Yarn: depCfg.YarnScript, AccountHome: h.AccountHome,
 			Python: testPython, Cargo: h.AnalyzerTools["cargo"], Java: h.AnalyzerTools["java"], ToolPath: h.ToolPath, DependencyCacheRoot: cfg.DependencyCacheRoot}
 		if t := h.Tests; t != nil {
 			testTools.GoTestRun, testTools.GoRace = t.GoRun, t.GoRace

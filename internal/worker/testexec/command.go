@@ -67,12 +67,16 @@ func (h *Handler) commandWith(goTool *govet.Handler, job analysis.Job, p testPla
 			args := append([]string{"--test", "--test-reporter=tap", "--test-concurrency=1", "--"}, p.args...)
 			return executor.Spec{Executable: h.tools.Node, Args: args, Env: env}, ""
 		}
+		if err := h.packageCommands(scratch, env); err != nil {
+			return executor.Spec{}, "scratch_unavailable"
+		}
 		env["npm_config_offline"] = "true"
 		env["npm_config_audit"] = "false"
 		env["npm_config_fund"] = "false"
 		env["CI"] = "true"
 		args := []string{h.tools.Npm, "--offline", "run", p.args[0]}
 		report := filepath.Join(scratch, "framework-report")
+		redact := []string{h.tools.Npm, h.tools.Pnpm, h.tools.Yarn}
 		switch p.runner {
 		case "jest":
 			args = append(args, "--", "--json", "--testLocationInResults", "--outputFile", report)
@@ -81,6 +85,10 @@ func (h *Handler) commandWith(goTool *govet.Handler, job analysis.Job, p testPla
 		case "playwright":
 			args = append(args, "--", "--reporter=json", "--retries=0")
 			env["PLAYWRIGHT_JSON_OUTPUT_FILE"] = report
+			if cache := h.playwrightCache(); cache != "" {
+				env["PLAYWRIGHT_BROWSERS_PATH"] = cache
+				redact = append(redact, filepath.Dir(cache))
+			}
 		case "node-test":
 			// Node 24 prints the spec reporter by default, also to a pipe.
 			// TAP is the format nodeResults reads. A script that
@@ -90,7 +98,7 @@ func (h *Handler) commandWith(goTool *govet.Handler, job analysis.Job, p testPla
 				env["NODE_OPTIONS"] = "--test-reporter=tap"
 			}
 		}
-		return executor.Spec{Executable: h.tools.Node, Args: args, Env: env, Redact: []string{h.tools.Npm}}, ""
+		return executor.Spec{Executable: h.tools.Node, Args: args, Env: env, Redact: redact}, ""
 	case key == "python" || key == pythonRootSuite:
 		if h.tools.Python == "" {
 			return executor.Spec{}, toolUnavailable
