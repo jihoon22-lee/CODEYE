@@ -187,6 +187,10 @@ func TestRealTscSideEffectAssetImports(t *testing.T) {
 	}
 }
 
+func TestRealMappedStylesheet(t *testing.T) {
+	jststest.MappedStylesheet(t, newReal(t), "tsc", "TS2322", `export const n: number = "x";`)
+}
+
 // TS7016 (an import of a JavaScript module without declarations) is not a
 // dependency gap: the module resolved and its type is any. The run reports
 // the other diagnostics, the TS7006 that follows from the any included,

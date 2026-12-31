@@ -210,7 +210,7 @@ func assemble(in assembleInput) obsdoc.Document {
 			limitations = append(limitations, "tool_errors_truncated")
 		}
 	}
-	read := func(exec string, r *executor.Result) {
+	read := func(exec string, r *executor.Result, chain *jsts.ConfigChain) {
 		if r == nil {
 			return
 		}
@@ -270,7 +270,7 @@ func assemble(in assembleInput) obsdoc.Document {
 				outsideFiles++
 				continue
 			}
-			if jsts.SideEffectAsset(rec.Code, rel, rec.Text, in.Files) {
+			if chain.SideEffectAsset(rec.Code, rel, rec.Text, in.Files) {
 				// A bundler loads the file; the program's types are complete.
 				limitations = append(limitations, jsts.LimAssetImports)
 				continue
@@ -321,7 +321,11 @@ func assemble(in assembleInput) obsdoc.Document {
 			cands = append(cands, o)
 		}
 	}
-	for _, p := range in.Projects {
+	for i, p := range in.Projects {
+		var chain *jsts.ConfigChain
+		if i < len(in.Chains) {
+			chain = &in.Chains[i]
+		}
 		suffix := ""
 		if p.Ref > 0 {
 			suffix = ".r" + pad2(p.Ref)
@@ -337,12 +341,12 @@ func assemble(in assembleInput) obsdoc.Document {
 				}
 			} else {
 				configFailed = true
-				read(execConfig+suffix, p.ConfigRun)
+				read(execConfig+suffix, p.ConfigRun, chain)
 			}
 		}
 		if p.CheckRun != nil {
 			checks++
-			read(execCheck+suffix, p.CheckRun)
+			read(execCheck+suffix, p.CheckRun, chain)
 			files, outside := p.rootFiles()
 			outsideFiles += outside
 			for _, f := range files {

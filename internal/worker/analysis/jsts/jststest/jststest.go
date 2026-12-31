@@ -14,14 +14,17 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/nativepath"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/jsts"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/obsdoc"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
@@ -334,4 +337,32 @@ func GeneratedModuleWithPackageFiles() map[string]string {
 	files := GeneratedModuleFiles(false)
 	files["src/h.ts"] = "import { z } from \"zod\";\n\nexport const h = z.string();\n"
 	return files
+}
+
+// MappedStylesheet puts the stylesheet in the module through an explicit
+// path mapping. The second run keeps the same mapping and drops the file.
+func MappedStylesheet(t *testing.T, a packtest.Planner, key, rule, main string) {
+	t.Helper()
+	files := map[string]string{
+		"package.json":        `{"name":"mapped-styles","private":true}`,
+		"tsconfig.json":       `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"Bundler","lib":["ES2022"],"strict":true,"paths":{"@/*":["./src/*"]}},"include":["src"]}`,
+		"src/main.ts":         "import \"@/styles/main.css\";\n" + main,
+		"src/styles/main.css": "body { margin: 0; }\n",
+	}
+	for _, present := range []bool{true, false} {
+		if !present {
+			delete(files, "src/styles/main.css")
+		}
+		job := packtest.NewFixture(t, "", files, domain.Scope{}).Job
+		job.AllowDependencyFetch = true
+		res := packtest.RunTask(t, a, job, key, &executor.Executor{})
+		doc, _ := ReadEnvelope(t, job, res)
+		if present {
+			if res.Status != domain.TaskSucceeded || packtest.Rules(doc)[rule] != 1 || !slices.Contains(doc.Limitations, jsts.LimAssetImports) {
+				t.Fatalf("mapped asset: %s/%s %v %v", res.Status, res.Reason, packtest.Rules(doc), doc.Limitations)
+			}
+		} else if res.Status != domain.TaskFailed || res.Reason != "dependency_unavailable" || len(doc.Observations) != 0 || slices.Contains(doc.Limitations, jsts.LimAssetImports) {
+			t.Fatalf("missing mapped asset: %s/%s %v %v", res.Status, res.Reason, packtest.Rules(doc), doc.Limitations)
+		}
+	}
 }

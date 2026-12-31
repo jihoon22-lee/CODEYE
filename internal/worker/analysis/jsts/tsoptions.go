@@ -90,7 +90,7 @@ func set(raw json.RawMessage) bool {
 
 // checkOptions records the path and write options of one config file
 // (JSONC already stripped) in the chain.
-func (c *ConfigChain) checkOptions(b []byte, dir, configDir string) error {
+func (c *ConfigChain) checkOptions(b []byte, dir, configDir string, top bool) error {
 	var raw struct {
 		Top             map[string]json.RawMessage
 		CompilerOptions map[string]json.RawMessage `json:"compilerOptions"`
@@ -153,6 +153,9 @@ func (c *ConfigChain) checkOptions(b []byte, dir, configDir string) error {
 	}
 	var mapping map[string][]string
 	if set(co["paths"]) && json.Unmarshal(co["paths"], &mapping) == nil {
+		if top && !set(raw.Top["extends"]) && !set(raw.Top["references"]) {
+			c.assetPaths = localAssetPaths(mapping, base, configDir)
+		}
 		keys := make([]string, 0, len(mapping))
 		for k := range mapping {
 			keys = append(keys, k)
@@ -199,7 +202,7 @@ func ChainPolicy(c ConfigChain, workspace string) (string, []string) {
 // false). It returns the offending option names.
 func CheckEffective(shown []byte, dir string) (write, outside []string, err error) {
 	var c ConfigChain
-	if err := c.checkOptions(shown, dir, dir); err != nil {
+	if err := c.checkOptions(shown, dir, dir, false); err != nil {
 		return nil, nil, err
 	}
 	var raw struct {

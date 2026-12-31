@@ -48,6 +48,9 @@ type ConfigChain struct {
 	// (the part before any glob); adapters check them for symlinks leaving
 	// the workspace copy.
 	Paths []string
+	// Only the selected config can resolve a side-effect import. Never
+	// combine aliases across an extends chain or referenced projects.
+	assetPaths map[string]string
 	// Unreadable reports a config whose bytes are not the manifest's or that
 	// is not JSONC (tsc reports the syntax error itself).
 	Unreadable bool
@@ -98,7 +101,7 @@ func ReadChain(snapshotDir string, files map[string]source.Entry, cfg string) (C
 			}
 		}
 		dir := path.Dir(p)
-		if c.checkOptions(StripJSONC(b), dir, path.Dir(cfg)) != nil {
+		if c.checkOptions(StripJSONC(b), dir, path.Dir(cfg), top) != nil {
 			c.Unreadable = true
 		}
 		for _, x := range ext {

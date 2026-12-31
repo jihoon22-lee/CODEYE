@@ -351,6 +351,10 @@ func TestRealESLintTypedSideEffectAssetImports(t *testing.T) {
 	}
 }
 
+func TestRealMappedStylesheet(t *testing.T) {
+	jststest.MappedStylesheet(t, newReal(t, true), "eslint-typed", "@typescript-eslint/require-await", `export async function later(): Promise<number> { return 1; }`)
+}
+
 // tsconfig plugins and repository node_modules: a module (or an ancestor)
 // holding node_modules is refused before ESLint runs, because module
 // resolution would feed repository dependency code into the program.
