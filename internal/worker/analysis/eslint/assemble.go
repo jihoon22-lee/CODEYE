@@ -384,7 +384,7 @@ func assemble(in assembleInput) obsdoc.Document {
 				case !ok:
 					addLim(&limitations, "tool_notices")
 					continue
-				case scope == "file" && jsts.SideEffectAsset(code, rel, body, in.Files):
+				case scope == "file" && in.Chain.SideEffectAsset(code, rel, body, in.Files):
 					addLim(&limitations, jsts.LimAssetImports)
 					continue
 				case scope == "file" && jsts.UntypedModule(code):

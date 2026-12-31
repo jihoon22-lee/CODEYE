@@ -319,6 +319,7 @@
 | [A333](decisions/execution.md#소스와-실행) | uv 작업 공간의 공통 패키지를 재사용하고 pytest의 시험 폴더를 나눠 실행한다 |
 | [A334](decisions/stages.md#분석-단계) | 접수 시점에서 후속 처리가 끝날 때까지 상태를 대조한다 |
 | [A335](decisions/execution.md#소스와-실행) | 하위 시험 명령에 등록된 패키지 관리자와 설치된 브라우저를 연결한다 |
+| [A336](decisions/analyzers.md#분석기) | 타입 검사에서 로컬 자산으로 확인한 경로 별칭을 구분한다 |
 
 ## 지운 기능의 결정
 
