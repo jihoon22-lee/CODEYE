@@ -129,6 +129,9 @@ func (a *attempt) converse(ctx context.Context, runner executor.Runner, t talk) 
 	scope := inputHash(a.job.Scope, t.stage.ID, shareIDs(t.share))
 	work := nodeproto.AgentWork{Key: key, Role: role, ScopeSHA256: scope, Predecessors: deps, Resource: talkResource(t), ConnectionSHA256: connection,
 		InputSHA256: inputHash(a.job.Revision, a.job.Snapshot.Digest, scope, role, t.share, a.before, t.targets, t.observations, t.book.Lists(), t.stage.Text, t.stage.Receives)}
+	if work.InputSHA256 == "" || work.ScopeSHA256 == "" {
+		return talked{}, domain.ErrInvalid
+	}
 	waitCtx, cancel := context.WithDeadline(ctx, t.deadline)
 	finish, err := a.takeWork(waitCtx, work)
 	cancel()

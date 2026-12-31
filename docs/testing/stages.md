@@ -375,7 +375,7 @@
 | `TestCarryLeavesOutTheLeastImportant`(`checklist`), `TestTheLastOfALargeAnalysisFits`(`httpapi`) | TC-1917 | 없음 |
 | `TestWhetherTheCodeOfAProblemChanged` | TC-1918 | 없음 |
 | `TestCarriedProblemsAreArguedWithTheNewOnes`, `TestSeverityOfACarriedProblemStays`(`guide`), `TestOnlyWhatChangedIsArguedAgain`, `TestAProblemTheRecheckDidNotComeToKeepsItsVerdict`, `TestNothingToArgueAgain`, `TestReportOfStages`(`skipbasis`) | TC-1919 | 없음 |
-| `TestFixedNeedsAChangeAndAProof`(`guide`), `TestWhatShowsThatAProblemIsFixed`, [`check_result.py`](../../prompts/guide/check_result.py)의 `--self-test` | TC-1920 | 없음 |
+| `TestFixedNeedsAChangeAndAProof`(`guide`), [`TestAgentWorkWithCarriedProblems`](../../internal/worker/stages/carried_work_test.go), `TestWhatShowsThatAProblemIsFixed`, [`check_result.py`](../../prompts/guide/check_result.py)의 `--self-test` | TC-1920 | 없음 |
 | `TestCarriedProblemIsNotRecordedAgain`(`guide`), `TestAStageKnowsTheProblemsThatWereLeft` | TC-1921 | 없음 |
 | `TestWhatIsToldOfTheProblemsThatWereLeft` | TC-1922 | 없음 |
 | `TestCandidatesToSeeFirst`, `TestPriorityIsACandidate`(`guide`), `check_problem_standing`, `TestSummaryTellsOldProblemsFromNewOnes` | TC-1923 | 없음 |
