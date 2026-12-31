@@ -106,3 +106,118 @@ func TestReconfirmedGroupNeverIncludesAnUnresolvedMember(t *testing.T) {
 		})
 	}
 }
+
+// TC-1995: a direct second reading can match unchanged decisions without
+// any new observation. All unresolved conditions keep their own identity.
+func TestRemainingClaimsRequireFreshAgreementOnTheWholeSet(t *testing.T) {
+	vote := func(role string, ids ...string) Conversation {
+		return Conversation{Role: role, Share: ids, Equivalence: &Equivalence{Groups: [][]string{ids}}, Finish: &Finish{Status: guide.StatusDone}}
+	}
+	for _, change := range []string{"agreed", "document", "missing-early", "bad-early", "missing-late", "duplicate", "fixed", "rejected", "reworded", "changed-location", "past-location", "from-qa", "no-lines", "aliased", "has-alias", "mixed", "improvement", "new-pair", "missing-peer", "missing-vote", "incomplete", "discarded", "overlap", "repeated", "subset", "other-match", "no-agreement"} {
+		t.Run(change, func(t *testing.T) {
+			group := []string{"a", "b", "held", "c", "other"}
+			code := ReviewedClaim{Standing: guide.Standing{Item: "error", Verdict: guide.VerdictByCode, Severity: "medium", Occurs: "usual"}, Lines: []guide.Place{{Path: "app.go", Start: 6, End: 7}}}
+			one := code
+			one.Standing.Severity = "high"
+			claims := map[string]ReviewedClaim{"a": code, "b": one, "c": code}
+			pre := []Conversation{vote(ByEffect, group...), vote(ByRemedy, "held", "a", "other", "b", "c")}
+			post := []Conversation{vote(ByEffect, "a", "c", "b"), vote(ByRemedy, "b", "a", "c")}
+			var before, after []guide.Entry
+			for _, id := range group {
+				v := guide.Entry{"problem_id": id, "verdict": guide.VerdictByCode, "locations": []any{"app.go:6"}, "reason": "reported cause"}
+				before = append(before, maps.Clone(v))
+				if _, ok := claims[id]; !ok {
+					v["verdict"] = guide.VerdictUnconfirmed
+				}
+				after = append(after, v)
+			}
+			switch change {
+			case "document":
+				for id, c := range claims {
+					c.Standing.Item = "doc_gap"
+					claims[id] = c
+				}
+			case "missing-early":
+				before = before[1:]
+			case "bad-early":
+				pre[1] = vote(ByRemedy, "a", "b", "held", "c")
+			case "missing-late":
+				after = after[:4]
+			case "duplicate":
+				after = append(after, after[1])
+			case "fixed":
+				after[4]["verdict"] = guide.VerdictFixed
+			case "rejected":
+				after[2]["verdict"] = guide.VerdictWrong
+			case "reworded":
+				after[0]["reason"] = "other condition"
+			case "changed-location":
+				after[1]["locations"] = []any{"app.go:6-7"}
+			case "past-location":
+				before[4]["locations"] = []any{"app.go:8"}
+			case "from-qa":
+				one.FromQA = true
+				claims["b"] = one
+			case "no-lines":
+				one.Lines = nil
+				claims["b"] = one
+			case "mixed":
+				one.Standing.Item = "doc_gap"
+				claims["b"] = one
+			case "improvement":
+				for id, c := range claims {
+					c.Standing.Item = guide.ItemImprovement
+					claims[id] = c
+				}
+			case "new-pair":
+				before[4]["verdict"] = guide.VerdictUnconfirmed
+			case "missing-peer":
+				delete(claims, "c")
+			case "missing-vote":
+				post = post[:1]
+			case "incomplete":
+				post[1].Finish.Status = guide.StatusPartial
+			case "discarded":
+				post[1].Discarded = true
+			case "overlap":
+				post[0] = vote(ByEffect, "a", "b", "c", "extra")
+			case "repeated":
+				post = append(post, post[1])
+			case "subset":
+				post = []Conversation{vote(ByEffect, "a", "b"), vote(ByRemedy, "b", "a")}
+			case "other-match":
+				post[1] = vote(ByRemedy, "a", "c")
+			case "no-agreement":
+				post = nil
+			}
+			first := CodeRepresentatives(pre, claims, nil)
+			if change == "aliased" {
+				first["a"] = "outside"
+			}
+			if change == "has-alias" {
+				first["outside"] = "c"
+			}
+			if change == "agreed" || change == "document" {
+				nominated := RemainingClaims(first, pre, claims, before, after)
+				if len(nominated) != 1 || !slices.Equal(nominated[0], []string{"a", "b", "c"}) {
+					t.Fatalf("nominated %v", nominated)
+				}
+			}
+			want := maps.Clone(first)
+			if change == "agreed" || change == "document" {
+				want["a"], want["c"] = "b", "b"
+			}
+			saved := maps.Clone(first)
+			for range 2 {
+				got := TrialRepresentatives(first, pre, post, claims, before, after)
+				if !maps.Equal(first, saved) || !maps.Equal(got, want) {
+					t.Fatalf("got %v, want %v", got, want)
+				}
+				slices.Reverse(before)
+				slices.Reverse(after)
+				slices.Reverse(pre)
+				slices.Reverse(post)
+			}
+		})
+	}
+}

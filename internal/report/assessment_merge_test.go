@@ -269,14 +269,25 @@ func TestAgreedFindingsKeepAllReferencesAfterQA(t *testing.T) {
 }
 
 func TestReconfirmedEvidenceLeavesUnresolvedQuestionVisible(t *testing.T) {
+	for _, kind := range []string{"reproduced", "unchanged", "no-second-match", "changed-decision"} {
+		t.Run(kind, func(t *testing.T) { checkRemainingEvidence(t, kind) })
+	}
+}
+
+func checkRemainingEvidence(t *testing.T, kind string) {
 	s := assessmentRun(t)
 	const hold = "unverified-limit"
 	const observed = "limit-observed"
 	confirmed := []string{"counter-limit", "display-limit"}
 	first := append(slices.Clone(confirmed), hold)
-	final := append(slices.Clone(confirmed), observed)
+	final := confirmed
+	all := first
+	if kind == "reproduced" {
+		final = append(slices.Clone(confirmed), observed)
+		all = append(slices.Clone(first), observed)
+	}
 	var prior []any
-	for _, id := range append(slices.Clone(first), observed) {
+	for _, id := range all {
 		stage := "structure"
 		p := maps.Clone(s.entry(t, "code_review", "problems", "id", "loan-limit"))
 		v := maps.Clone(s.entry(t, "recheck", "verdicts", "problem_id", "loan-limit"))
@@ -290,6 +301,9 @@ func TestReconfirmedEvidenceLeavesUnresolvedQuestionVisible(t *testing.T) {
 			v["verdict"] = "confirmed_by_code"
 			delete(v, "evidence")
 			prior = append(prior, maps.Clone(v))
+			if kind == "changed-decision" && id == confirmed[1] {
+				v["reason"] = "다시 확인한 처리 조건이 다릅니다."
+			}
 			if id == hold {
 				v["verdict"], v["reason"] = "unconfirmed", "다른 입력 조건을 대조하지 못했습니다."
 				delete(v, "broken_promise")
@@ -299,10 +313,12 @@ func TestReconfirmedEvidenceLeavesUnresolvedQuestionVisible(t *testing.T) {
 		s.set(stage, "problems", append(s.list(stage, "problems"), p))
 		s.set("recheck", "verdicts", append(s.list("recheck", "verdicts"), v))
 	}
-	for i, id := range []string{"C4", "C5"} {
-		cmd := s.commands[i+1]
-		cmd.ID = id
-		s.commands = append(s.commands, cmd)
+	if kind == "reproduced" {
+		for i, id := range []string{"C4", "C5"} {
+			cmd := s.commands[i+1]
+			cmd.ID = id
+			s.commands = append(s.commands, cmd)
+		}
 	}
 	agree := func(d *stagedoc.Document, ids []string) {
 		for _, role := range []string{stagedoc.ByEffect, stagedoc.ByRemedy} {
@@ -323,29 +339,49 @@ func TestReconfirmedEvidenceLeavesUnresolvedQuestionVisible(t *testing.T) {
 		setup(d)
 		switch d.Stage {
 		case "test":
+			if kind != "reproduced" {
+				return
+			}
 			c := &d.Conversations[0]
 			extra := c.Trials[0]
 			extra.ProblemID, extra.Normal, extra.Experiment = observed, "C4", "C5"
 			c.Trials = append(c.Trials, extra)
 		case "recheck":
-			agree(d, final)
+			if kind != "no-second-match" {
+				agree(d, final)
+			}
 		}
 	}
 	r := s.build(t)
-	if got := len(r.Analysis.Assessment.Cases); got != 5 {
-		t.Fatalf("expected three unrelated cases, one observation and one open question, got %d", got)
+	merged := kind == "reproduced" || kind == "unchanged"
+	want := 6
+	if merged {
+		want = 5
+	}
+	if got := len(r.Analysis.Assessment.Cases); got != want {
+		t.Fatalf("got %d cases, want %d", got, want)
 	}
 	question := r.finding(t, "problem_"+hold)
 	if question.Problem.Verdict != "unconfirmed" || len(question.Problem.Commands) != 0 || !strings.Contains(question.Problem.VerdictReason, "입력 조건") {
 		t.Fatal("lost the unanswered question")
 	}
-	issue := r.finding(t, "problem_"+observed)
-	if issue.Problem.Verdict != "reproduced" || !slices.Contains(issue.Problem.Commands, "C4") || !slices.Contains(issue.Problem.Commands, "C5") {
-		t.Fatal("lost paired execution")
-	}
-	for _, id := range confirmed {
-		if slices.Contains(r.Analysis.Results.Error.FindingIDs, "problem_"+id) {
-			t.Fatalf("duplicate %s", id)
+	if kind == "reproduced" {
+		issue := r.finding(t, "problem_"+observed)
+		if issue.Problem.Verdict != "reproduced" || !slices.Contains(issue.Problem.Commands, "C4") || !slices.Contains(issue.Problem.Commands, "C5") {
+			t.Fatal("lost paired execution")
+		}
+		for _, id := range confirmed {
+			if slices.Contains(r.Analysis.Results.Error.FindingIDs, "problem_"+id) {
+				t.Fatalf("duplicate %s", id)
+			}
+		}
+	} else {
+		issue := r.finding(t, "problem_"+confirmed[0])
+		if issue.Problem.Verdict != "confirmed_by_code" || len(issue.Problem.Commands) > 0 || (merged && len(issue.Claims[0].EvidenceIDs) < 2) {
+			t.Fatal("changed code verdict, invented a reproduction or lost a record")
+		}
+		if slices.Contains(r.Analysis.Results.Error.FindingIDs, "problem_"+confirmed[1]) == merged {
+			t.Fatal("lost a distinct finding or repeated an agreed one")
 		}
 	}
 	for _, code := range []bool{false, true} {

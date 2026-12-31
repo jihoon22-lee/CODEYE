@@ -1,6 +1,7 @@
 package stagedoc
 
 import (
+	"reflect"
 	"slices"
 
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
@@ -9,6 +10,87 @@ import (
 type comparisonRound struct {
 	sessions []Conversation
 	verdicts map[string]guide.Entry
+}
+
+func aliases(first map[string]string) map[string][]string {
+	out := map[string][]string{}
+	for id, head := range first {
+		if id != head {
+			out[head] = append(out[head], id)
+		}
+	}
+	return out
+}
+
+// RemainingClaims nominates the complete sets of unchanged code findings
+// left when QA makes part of a match uncertain. The second readers must
+// reach their own agreement before any of these can share a representative.
+func RemainingClaims(first map[string]string, initial []Conversation, claims map[string]ReviewedClaim, before, after []guide.Entry) [][]string {
+	if len(first) < 3 || len(before) < 3 || len(after) < 3 || len(claims) < 2 {
+		return nil
+	}
+	early := comparisonRound{initial, verdictIndex(before)}
+	return early.remaining(first, aliases(first), claims, verdictIndex(after))
+}
+
+func (early comparisonRound) remaining(first map[string]string, prior map[string][]string, claims map[string]ReviewedClaim, after map[string]guide.Entry) [][]string {
+	unconfirmed := func(id string) bool { return after[id].Str("verdict") == guide.VerdictUnconfirmed }
+	var groups [][]string
+	for _, c := range early.sessions {
+		if c.Role != ByEffect || c.Discarded || c.Equivalence == nil {
+			continue
+		}
+		for _, original := range c.Equivalence.Groups {
+			if len(original) < 3 || !slices.ContainsFunc(original, unconfirmed) {
+				continue
+			}
+			kept := early.unchanged(original, first, prior, claims, after)
+			if len(kept) >= 2 && len(kept) < len(original) && agreedGroup(original, early.sessions) {
+				groups = append(groups, kept)
+			}
+		}
+	}
+	return groups
+}
+
+func (early comparisonRound) unchanged(original []string, first map[string]string, prior map[string][]string, claims map[string]ReviewedClaim, after map[string]guide.Entry) []string {
+	var kept []string
+	var common []guide.Place
+	item := ""
+	for i, id := range original {
+		old, now := early.verdicts[id], after[id]
+		if first[id] != id || len(prior[id]) > 0 || old.Str("verdict") != guide.VerdictByCode {
+			return nil
+		}
+		lines := implementationPlaces(old.Strs("locations"))
+		if i == 0 {
+			common = lines
+		} else {
+			common = intersect(common, lines)
+		}
+		if len(common) == 0 {
+			return nil
+		}
+		q, found := claims[id]
+		if now.Str("verdict") == guide.VerdictUnconfirmed && !found {
+			continue
+		}
+		// An identical verdict label can hide a new trigger, location or
+		// explanation. Only an untouched decision qualifies here.
+		if !found || q.FromQA || q.Standing.Verdict != guide.VerdictByCode || !reflect.DeepEqual(old, now) {
+			return nil
+		}
+		if (q.Standing.Item != "error" && q.Standing.Item != "doc_gap") || (item != "" && item != q.Standing.Item) {
+			return nil
+		}
+		item = q.Standing.Item
+		common = intersect(common, q.Lines)
+		if len(common) == 0 {
+			return nil
+		}
+		kept = append(kept, id)
+	}
+	return kept
 }
 
 // A previously agreed group loses its representative if one finding becomes
