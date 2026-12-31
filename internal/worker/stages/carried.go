@@ -162,16 +162,14 @@ func (e *earlier) problem(id string) *carried {
 // fixes reports the files a fix of the problem can be in: the changed ones, and
 // any where those are not all known or where a file it named is gone. A problem
 // whose code is as it was has none.
-func (e *earlier) fixes(p carried) func(file string) bool {
+func (e *earlier) fixes(p carried) guide.FixScope {
 	switch {
 	case p.State == stagedoc.ProblemSame:
-		return nil
+		return guide.FixNowhere
 	case !e.compared || p.before || len(p.Gone) > 0:
-		return func(string) bool { return true }
+		return guide.FixAnywhere
 	}
-	return func(file string) bool {
-		return slices.ContainsFunc(e.changed, func(c checklist.FileChange) bool { return c.Path == file && c.Kind != checklist.FileRemoved })
-	}
+	return guide.FixInChanges
 }
 
 // hide masks the secret values this analysis knows of in the texts of the
