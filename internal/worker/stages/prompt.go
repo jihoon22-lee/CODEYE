@@ -3,6 +3,7 @@ package stages
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -31,6 +32,9 @@ type promptInput struct {
 	before *guide.Result
 	facts  facts
 	share  guide.Share
+	// targets is the same set the trial tool requires before it can
+	// accept a complete submission. It may include unlinked problems.
+	targets map[string]guide.Entry
 	// earlier are the lists the stage's earlier conversations recorded.
 	earlier map[string][]guide.Entry
 	// tools are the names the model sees, and lacking is what it cannot do
@@ -92,7 +96,15 @@ func prompt(in promptInput) (string, error) {
 				ids = append(ids, e.Str("id"))
 			}
 		}
-		end = append(end, "# 이 대화의 몫\n이 대화는 다음만 맡는다: "+strings.Join(ids, ", ")+"\n"+strings.Join(lists, "\n"))
+		label := "이 대화는 다음만 맡는다: "
+		if len(in.targets) > 0 {
+			label = "점검 기록(checklist_id) · "
+		}
+		end = append(end, "# 이 대화의 몫\n"+label+strings.Join(ids, ", ")+"\n"+strings.Join(lists, "\n"))
+	}
+	if len(in.targets) > 0 {
+		ids := slices.Sorted(maps.Keys(in.targets))
+		end = append(end, "# 이 대화에서 대조할 실행 조건(codeye_trial)\n실행 대조(problem_id) · "+in.mask(strings.Join(ids, ", ")))
 	}
 	if in.peer && in.stage.Per == guide.PerProblem && in.review == nil {
 		var pairs []string

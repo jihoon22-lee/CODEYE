@@ -270,14 +270,17 @@ func (h *assessment) collect(out outcome) {
 	}
 }
 
-func (h *assessment) work(st *guide.Stage, share guide.Share, f facts, first bool) (facts, map[string]guide.Entry) {
+func (h *assessment) work(st *guide.Stage, share guide.Share, f facts, batch int, unlinked map[string]int) (facts, map[string]guide.Entry) {
 	if h == nil || !executionStage(st.ID) {
 		return f, nil
 	}
 	assigned := map[string]guide.Entry{}
 	var lines []string
 	for _, q := range h.requests {
-		if q.Stage != st.ID || q.Item == "" && !first || q.Item != "" && share != nil && !slices.ContainsFunc(share["checklist.items"], func(item guide.Entry) bool { return item.Str("id") == q.Item }) {
+		if q.Stage != st.ID || q.Item == "" && unlinked[q.Problem.Str("id")] != batch {
+			continue
+		}
+		if q.Item != "" && share != nil && !slices.ContainsFunc(share["checklist.items"], func(item guide.Entry) bool { return item.Str("id") == q.Item }) {
 			continue
 		}
 		assigned[q.Problem.Str("id")] = q.Problem
@@ -293,26 +296,48 @@ func (h *assessment) work(st *guide.Stage, share guide.Share, f facts, first boo
 // Select targeted additional tests. Without a previous hypothesis,
 // sample entry points in different files for independent discovery.
 func (h *assessment) additional(before *guide.Result, limit int) ([]guide.Share, []guide.Entry) {
+	limit = max(1, limit)
 	var selected, rest []guide.Entry
-	requested := map[string]bool{}
+	requested := map[string]int{}
+	volume := 0
 	for _, q := range h.requests {
-		if q.Stage == "test" && q.Item != "" {
-			requested[q.Item] = true
+		if q.Stage == "test" {
+			if q.Item == "" {
+				volume++
+			} else {
+				requested[q.Item]++
+			}
 		}
 	}
 	paths := map[string]bool{}
 	for _, item := range before.List("checklist.items") {
 		path := pathOf(item.Str("location"))
-		if requested[item.Str("id")] || len(requested) == 0 && !paths[path] && len(selected) < limit {
+		if requested[item.Str("id")] > 0 || len(requested) == 0 && !paths[path] && len(selected) < limit {
 			selected = append(selected, item)
+			volume += min(limit, requested[item.Str("id")])
 			paths[path] = true
 		} else {
 			rest = append(rest, item)
 		}
 	}
+	// One item can require several independent experiments, each with
+	// its own control. Keep an item whole, even if it alone exceeds the
+	// target. Leave enough items for batches carrying unlinked requests.
+	wanted := min(len(selected), (volume+limit-1)/limit)
 	var shares []guide.Share
-	for part := range slices.Chunk(selected, max(1, limit)) {
-		shares = append(shares, guide.Share{"checklist.items": part})
+	for len(selected) > 0 {
+		count, weight := 1, requested[selected[0].Str("id")]
+		reserve := max(0, wanted-len(shares)-1)
+		for count < min(limit, len(selected)-reserve) {
+			next := requested[selected[count].Str("id")]
+			if weight+next > limit {
+				break
+			}
+			weight += next
+			count++
+		}
+		shares = append(shares, guide.Share{"checklist.items": selected[:count:count]})
+		selected = selected[count:]
 	}
 	return shares, rest
 }

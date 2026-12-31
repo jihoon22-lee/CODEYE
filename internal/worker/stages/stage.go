@@ -567,8 +567,9 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 	if !a.screened {
 		limit(LimNotScreened)
 	}
+	var unlinked map[string]int
 	if qa {
-		shares = a.initial.requestedFirst(st.ID, shares)
+		shares, unlinked = a.initial.requestedFirst(st.ID, shares)
 	}
 	// again is what a conversation that was shown pictures left when the
 	// model's server failed it: the next one goes on with that.
@@ -616,7 +617,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			a.tell(i+1, firstTurns)
 		}
 		out.begun = append(out.begun, len(a.evidence.commands()))
-		data, targets := a.initial.work(st, share, f, i == 0)
+		data, targets := a.initial.work(st, share, f, i, unlinked)
 		var observations []stagedoc.Trial
 		if st.Per == guide.PerProblem && a.initial != nil {
 			for _, e := range share[st.Each[0]] {
@@ -644,6 +645,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			unanswered: func() []guide.Entry { return a.guide.Unanswered(st, before, book.Lists()) },
 			prompt: func(tools []string, minutes int) (string, error) {
 				in := promptInput{peer: a.job.Revision != nil, review: review, pack: a.guide, stage: assigned, before: before, facts: a.earlier.known(st, share, a.earlier.missed(st.ID, share, book.Lists(), data)), share: a.reviewQuestions(st, share), tools: tools, restored: a.restored, minutes: minutes, limit: a.limits.PromptBytes, mask: a.mask}
+				in.targets = targets
 				if a.role == "usage" {
 					return usagePrompt(in, observations, terms)
 				}
