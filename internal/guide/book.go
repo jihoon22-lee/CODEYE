@@ -261,6 +261,9 @@ type Hand struct {
 	begin map[string][]kept
 	// asked are the problems of an earlier analysis it was asked about.
 	asked map[string]bool
+	// trialConditions fixes the input of a newly recorded problem once
+	// this conversation has planned an experiment for it.
+	trialConditions map[string]string
 }
 
 // Hand opens the records to a new conversation. A nil share means the stage
@@ -270,6 +273,28 @@ func (b *Book) Hand(share Share) *Hand {
 	defer b.mu.Unlock()
 	b.hands++
 	return &Hand{book: b, n: b.hands, share: share, begin: b.copyLists(), asked: map[string]bool{}}
+}
+
+// BindTrialCondition checks and binds the condition under the same lock as
+// Record. A concurrent edit may have changed the problem during planning.
+func (h *Hand) BindTrialCondition(id, condition string) bool {
+	b := h.book
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, row := range b.lists[listProblems] {
+		if row.entry.Str("id") != id {
+			continue
+		}
+		if row.entry.Str("result_item") == ItemImprovement || strings.Join(strings.Fields(row.entry.Str("condition")), " ") != condition {
+			return false
+		}
+		if h.trialConditions == nil {
+			h.trialConditions = map[string]string{}
+		}
+		h.trialConditions[id] = condition
+		return true
+	}
+	return false
 }
 
 func (b *Book) copyLists() map[string][]kept {
@@ -339,6 +364,11 @@ func (h *Hand) Record(list string, raw json.RawMessage) (Outcome, []Fault, error
 	at := slices.IndexFunc(b.lists[list], func(k kept) bool { return k.entry.key(keys) == key })
 	if at >= 0 && b.lists[list][at].hand != h.n && !b.preset[list][key] {
 		return Outcome{}, []Fault{{keys[0], "다른 대화가 이미 쓴 이름이다. 같은 문제면 그 id를 problem_ids에 적고, 다른 것이면 새 이름으로 기록한다"}}, nil
+	}
+	if list == listProblems {
+		if condition, bound := h.trialConditions[entry.Str("id")]; bound && strings.Join(strings.Fields(entry.Str("condition")), " ") != condition {
+			return Outcome{}, []Fault{{"condition", "실행을 계획한 문제의 발생 조건은 바꿀 수 없다. 다른 조건은 새 id로 기록하고 별도로 대조한다"}}, nil
+		}
 	}
 	if most := b.limit(list, true); at < 0 && len(b.lists[list]) >= most {
 		return Outcome{}, []Fault{{"list", fmt.Sprintf("이 목록은 %d개까지다. 같은 대상의 기록에 합쳐 그 id로 다시 기록한다", most)}}, nil

@@ -27,6 +27,7 @@ type trialLog struct {
 	mu       sync.Mutex
 	scope    map[string]guide.Entry
 	problems func() []guide.Entry
+	hand     *guide.Hand
 	evidence *evidence
 	stage    string
 	mask     func(string) string
@@ -153,20 +154,26 @@ func (l *trialLog) Call(_ context.Context, name string, raw json.RawMessage) sta
 		if t.Condition == t.Control || in.Experiment != "" || in.Normal != "" || in.Actual != "" || in.ControlActual != "" {
 			return refusedText(refuseEntry, "관측 전에 원래 조건과 구별되는 정상 입력을 정한다")
 		}
+		var keys []string
 		switch in.Format {
 		case "", "fields":
-			keys := observationFields(t.Expected)
+			keys = observationFields(t.Expected)
 			if len(keys) == 0 || !slices.Equal(keys, observationFields(t.ControlExpected)) {
 				return refusedText(refuseEntry, "두 기대값에 같은 순서로 이름=값 항목을 한 칸씩 띄어 쓴다. 이름은 영문자로 시작하며 영문, 숫자, 밑줄을 쓴다. 따옴표, 공백, 자리표시자가 없는 실제 값을 정한다. 예를 들어 result=ok count=1 과 result=ok count=2. 제품의 출력 문구 자체를 시험할 때만 format=line을 쓴다")
 			}
-			if l.fields == nil {
-				l.fields = map[string][]string{}
-			}
-			l.fields[in.ProblemID] = keys
 		case "line":
 			// The literal wording, including punctuation, is the test subject.
 		default:
 			return refusedText(refuseArguments, "계측값에는 format=fields, 제품 출력 문구 자체에는 format=line을 쓴다")
+		}
+		if l.scope[t.ProblemID] == nil && !l.hand.BindTrialCondition(t.ProblemID, t.Condition) {
+			return refusedText(refuseEntry, "문제의 발생 조건이 바뀌었다. 현재 기록과 정상 대조를 다시 확인하고 계획한다")
+		}
+		if len(keys) > 0 {
+			if l.fields == nil {
+				l.fields = map[string][]string{}
+			}
+			l.fields[t.ProblemID] = keys
 		}
 		t.PlannedAt = time.Now().UTC()
 		t.CommandsAtPlan = len(l.evidence.commands())
