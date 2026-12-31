@@ -40,6 +40,7 @@ type Config struct {
 	// TempRoot is a short directory the worker owns for the per-run home and
 	// temp of test commands (see tempParent); empty: the task scratch.
 	TempRoot                                                                string
+	Pnpm, Yarn, AccountHome                                                 string
 	Go, GoModCache, Node, Npm, Python, Cargo, ToolPath, DependencyCacheRoot string
 	CMake, CTest, Java, Maven, Gradle, MavenRepository, GradleHome, Nextest string
 	GoTestRun                                                               string
@@ -57,6 +58,7 @@ func New(base analysis.Handler, tools Config) *Handler {
 	g, _ := govet.New(govet.Config{GoExecutable: tools.Go, GoModCache: tools.GoModCache, DependencyCacheRoot: tools.DependencyCacheRoot})
 	r, _ := rustpack.New(rustpack.KindCheck, rustpack.Config{Cargo: tools.Cargo, ToolPath: tools.ToolPath, DependencyCacheRoot: tools.DependencyCacheRoot})
 	tools.Node, tools.Npm = regularPath(tools.Node, true), regularPath(tools.Npm, false)
+	tools.Pnpm, tools.Yarn = regularPath(tools.Pnpm, false), regularPath(tools.Yarn, false)
 	// Python discovers its virtual environment from the invoked interpreter path.
 	if regularPath(tools.Python, true) == "" {
 		tools.Python = ""

@@ -2,6 +2,9 @@ package testexec
 
 import (
 	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
@@ -9,6 +12,39 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/worker/analysis/pack/packtest"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/testexec/resultdoc"
 )
+
+func TestPlaywrightSpecRoots(t *testing.T) {
+	job := packtest.NewFixture(t, "", map[string]string{
+		"web/order.spec.js":       "// another test\n",
+		"web/e2e/order.spec.js":   "// actual test\n",
+		"other/e2e/order.spec.js": "// outside this module\n",
+	}, domain.Scope{}).Job
+	module := filepath.Join(job.Snapshot.WorkspaceDir, "web")
+	root := filepath.Join(module, "e2e")
+	for _, tc := range []struct{ name, base, file, want string }{
+		{"nested", root, "order.spec.js", "web/e2e/order.spec.js"},
+		{"relative", "e2e", "order.spec.js", "web/e2e/order.spec.js"},
+		{"absolute", root, filepath.Join(module, "order.spec.js"), "web/order.spec.js"},
+		{"legacy", "", "order.spec.js", "web/order.spec.js"},
+		{"wrong module", filepath.Join(job.Snapshot.WorkspaceDir, "other/e2e"), "order.spec.js", ""},
+		{"missing", filepath.Join(module, "absent"), "order.spec.js", ""},
+		{"oversized", strings.Repeat("a", 4097), "order.spec.js", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `{"config":{"rootDir":` + strconv.Quote(tc.base) + `},"suites":[{"specs":[{"file":` + strconv.Quote(tc.file) +
+				`,"line":1,"title":"add","tests":[{"results":[{"status":"passed"}]}]}]}]}`
+			r := playwrightResults([]byte(body))
+			linkResultCases(t.Context(), job, testPlan{dir: "web"}, "playwright", "", nil, r.cases)
+			want := resultdoc.Case{Name: "add", Status: resultdoc.Passed, Path: tc.want}
+			if tc.want != "" {
+				want.Line = 1
+			}
+			if len(r.cases) != 1 || r.cases[0] != want || r.counts.Passed != 1 {
+				t.Fatalf("got %+v, want %+v", r.cases, want)
+			}
+		})
+	}
+}
 
 const passedFile = `{"status":"passed","assertionResults":[{"title":"first","status":"passed"}]}`
 const brokenFile = `{"status":"failed","assertionResults":[],"message":"unavailable fixture"}`
