@@ -130,8 +130,9 @@ func (a *arguments) projectPath(name string) string {
 	return p
 }
 
-// selected are the files a listing or search looks at.
-func (r *ReadSet) selected(a *arguments) []explore.File {
+// selected includes the number of matching files an earlier read could
+// not serve. Only path-approved files can contribute to that count.
+func (r *ReadSet) selected(a *arguments) ([]explore.File, int) {
 	prefix, pattern := a.projectPath("path_prefix"), strings.TrimPrefix(strings.TrimSpace(a.text("glob")), "./")
 	var glob *regexp.Regexp
 	if pattern != "" {
@@ -141,16 +142,20 @@ func (r *ReadSet) selected(a *arguments) []explore.File {
 		}
 	}
 	if a.bad != "" {
-		return nil
+		return nil, 0
 	}
-	return slices.DeleteFunc(r.src.Files(), func(f explore.File) bool {
-		return prefix != "" && f.Path != prefix && !strings.HasPrefix(f.Path, prefix+"/") || glob != nil && !glob.MatchString(f.Path)
-	})
+	filter := explore.FileFilter{Prefix: prefix, Glob: glob}
+	if src, ok := r.src.(interface {
+		SelectFiles(explore.FileFilter) ([]explore.File, int)
+	}); ok {
+		return src.SelectFiles(filter)
+	}
+	return slices.DeleteFunc(r.src.Files(), func(f explore.File) bool { return !filter.Matches(f.Path) }), 0
 }
 
 func (r *ReadSet) list(a *arguments) Result {
 	all := len(a.values) == 0 || a.projectPath("path_prefix") == "" && a.text("glob") == ""
-	found := r.selected(a)
+	found, skipped := r.selected(a)
 	if bad, is := a.problem(); is {
 		return bad
 	}
@@ -166,8 +171,13 @@ func (r *ReadSet) list(a *arguments) Result {
 		if len(parts) > 0 {
 			note = "; not readable here: " + strings.Join(parts, ", ")
 		}
+	} else if skipped > 0 {
+		note = "; " + count(skipped, "matching file") + " not readable here"
 	}
 	if len(found) == 0 {
+		if note != "" {
+			return Result{Text: "(" + strings.TrimPrefix(note, "; ") + ")\n"}
+		}
 		return Result{Text: "no files\n"}
 	}
 	size := 0
@@ -318,7 +328,7 @@ func (r *ReadSet) search(ctx context.Context, a *arguments) Result {
 	case len(pattern) > maxPattern:
 		a.fail("pattern has to be at most %d bytes", maxPattern)
 	}
-	found := r.selected(a)
+	found, skipped := r.selected(a)
 	if bad, is := a.problem(); is {
 		return bad
 	}
@@ -349,6 +359,7 @@ search:
 			return Refused(RefuseToolFailed, "the project's files could not be read")
 		}
 		if code != "" {
+			skipped++
 			continue
 		}
 		first, hidden := true, r.hidden(f.Path)
@@ -377,6 +388,11 @@ search:
 				in++
 			}
 		}
+	}
+	if skipped == 1 {
+		note += "; 1 file not searched because its contents were not readable"
+	} else if skipped > 1 {
+		note += "; " + count(skipped, "file") + " not searched because their contents were not readable"
 	}
 	if hits == 0 {
 		if note += stopped; note != "" {

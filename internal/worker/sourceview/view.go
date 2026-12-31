@@ -50,15 +50,26 @@ func New(snapshot source.Snapshot, screen Screen, secrets []string) *View {
 // Files are the files a read may serve: every gate on the path passes and
 // no read refused the text so far.
 func (v *View) Files() []explore.File {
-	v.mu.Lock()
-	defer v.mu.Unlock()
+	files, _ := v.SelectFiles(explore.FileFilter{})
+	return files
+}
+
+// SelectFiles also counts matching files refused on reading their content.
+// A filter must never reveal a path withheld before the first read.
+func (v *View) SelectFiles(filter explore.FileFilter) ([]explore.File, int) {
 	var out []explore.File
 	for _, p := range v.paths {
-		if e := v.entries[p]; v.content[p].refused == "" && PathRefusal(e, v.screen.Withheld, nil) == "" {
+		if e := v.entries[p]; PathRefusal(e, v.screen.Withheld, nil) == "" && filter.Matches(p) {
 			out = append(out, explore.File{Path: p, Size: *e.Size})
 		}
 	}
-	return out
+	// Match patterns outside the lock, then take the list and the count at
+	// the same instant. A concurrent read can only move a file between them.
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	n := len(out)
+	out = slices.DeleteFunc(out, func(f explore.File) bool { return v.content[f.Path].refused != "" })
+	return out, n - len(out)
 }
 
 // Refused counts the files of the snapshot a read does not serve by the
