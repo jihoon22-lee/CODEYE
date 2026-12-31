@@ -30,6 +30,12 @@ func (w *worker) takeWork(a *attempt, taskID string) analysis.TakeWork {
 			return v.Work, nil
 		}
 		finish := func(outcome, digest string) error {
+			// Cleanup is a local observation. Even a lost finish receipt must
+			// stop new tasks and leave the attempt open for recovery.
+			if outcome == nodeproto.WorkRecovery {
+				a.uncertain.Store(true)
+				a.stopNew.Store(true)
+			}
 			receipt, err := request(nodeproto.FinishWork, outcome, digest)
 			if err != nil {
 				return err
@@ -39,23 +45,32 @@ func (w *worker) takeWork(a *attempt, taskID string) analysis.TakeWork {
 			}
 			return nil
 		}
+		stopped := func() error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if a.uncertain.Load() {
+				return errAborted
+			}
+			return nil
+		}
 		delay := 150 * time.Millisecond
 		queued := false
 		for {
-			if ctx.Err() != nil {
+			if err := stopped(); err != nil {
 				if queued {
 					_ = finish(nodeproto.WorkCancelled, "")
 				}
-				return nil, ctx.Err()
+				return nil, err
 			}
 			receipt, err := request(nodeproto.AcquireWork, "", "")
 			if err != nil {
 				return nil, err
 			}
 			if receipt.State == nodeproto.WorkRunning {
-				if ctx.Err() != nil {
+				if err := stopped(); err != nil {
 					_ = finish(nodeproto.WorkCancelled, "")
-					return nil, ctx.Err()
+					return nil, err
 				}
 				return finish, nil
 			}

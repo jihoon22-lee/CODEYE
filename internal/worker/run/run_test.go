@@ -173,6 +173,14 @@ func (fa *fakeAgent) loop() {
 				_ = json.Unmarshal(v.Payload, &p)
 				ver := p.ExpectedVersion + 1
 				resp.Version = &ver
+			case nodeproto.EventAgentWork:
+				var p nodeproto.AgentWorkPayload
+				_ = json.Unmarshal(v.Payload, &p)
+				state := nodeproto.WorkRunning
+				if p.Operation == nodeproto.FinishWork {
+					state = p.Outcome
+				}
+				resp.Work = &nodeproto.WorkReceipt{ID: p.ID, Epoch: v.Epoch, State: state}
 			}
 			_ = fa.conn.ReplyOK(v.ID, resp)
 		case *workerproto.Artifact:
