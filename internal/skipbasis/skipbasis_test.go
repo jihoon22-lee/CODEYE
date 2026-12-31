@@ -138,6 +138,7 @@ func TestReportOfStages(t *testing.T) {
 		{"what follows from a stage cut off", report(lims, stage("build", "partial", "stage_cut_short", ""), stage("app", "not_done", "stage_app_not_started", "stage_app_not_started")), "stage:build:stage_cut_short"},
 		{"left open", report(lims, stage("recheck", "partial", "stage_incomplete", "")), "stage:recheck:stage_incomplete"},
 		{"time reserved for judgments", report(lims, stage("app", "not_done", "stage_qa_time_reserved", "stage_qa_time_reserved")), "stage:app:stage_qa_time_reserved"},
+		{"time reserved for later checks", report(lims, stage("conformance", "not_done", "stage_review_time_reserved", "stage_review_time_reserved")), "stage:conformance:stage_review_time_reserved"},
 		{"no time left", report(lims, stage("summary", "not_done", "stage_time_used", "stage_time_used")), "stage:summary:stage_time_used"},
 		{"not started after a recovery", report(lims, stage("load", "not_done", "stage_not_started_after_recovery", "stage_not_started_after_recovery")), "stage:load:stage_not_started_after_recovery"},
 		{"provider gone", report(lims, stage("load", "not_done", "model_unavailable", "model_unavailable")), "stage:load:model_unavailable"},

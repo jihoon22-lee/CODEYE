@@ -167,7 +167,7 @@ var DeniedByDefault = []string{
 	"model_request_refused", "model_tools_not_verified", "model_tools_opencode_unknown", "model_tools_opencode_unsupported",
 	"checklist_without_added_files", "stage_checklist_from_change", "stage_checklist_unchanged", "stage_documents_unchanged",
 	"stage_conversation_timeout", "stage_conversation_unfinished", "stage_does_not_apply", "stage_held_without_commands", "stage_held_without_pictures",
-	"stage_not_started_after_recovery", "stage_outside_change", "stage_problems_unchanged", "stage_qa_time_reserved", "stage_time_used", "stage_work_unavailable", "stage_workspace_unavailable",
+	"stage_not_started_after_recovery", "stage_outside_change", "stage_problems_unchanged", "stage_qa_time_reserved", "stage_review_time_reserved", "stage_time_used", "stage_work_unavailable", "stage_workspace_unavailable",
 	// Another analysis may find the problems again that were left out.
 	"earlier_problems_left_out",
 }

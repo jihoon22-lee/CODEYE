@@ -655,6 +655,7 @@
     "stage_outside_change": "이 변경과 관련된 것이 없어 하지 않은 단계 (제외)",
     "stage_problems_unchanged": "새로 찾은 문제가 없고 지난 분석의 문제는 다시 따질 까닭이 없어 그때의 판정을 그대로 씀 (참고)",
     "stage_qa_time_reserved": "실행 결과 판정과 보고서 작성에 필요한 시간을 남겨 검사를 중단함 (미실행)",
+    "stage_review_time_reserved": "후속 판정과 검사, 보고서 작성에 필요한 시간을 남겨 검토를 중단함 (미실행)",
     "stage_time_used": "분석의 전체 시간 한도를 앞 단계에서 다 써 시작하지 않음 (미실행)",
     "stage_work_unavailable": "에이전트 배정이나 결과 저장을 확인하지 못함 (실패)",
     "stage_workspace_unavailable": "명령을 실행할 작업 사본을 만들지 못해 시작하지 않음 (실패)",

@@ -522,16 +522,9 @@ func (a *attempt) without(st *guide.Stage, f facts, c condition, status string) 
 // hold holds the stage's conversations one after another and settles what
 // they recorded.
 func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner executor.Runner, shares []guide.Share, over []guide.Entry, commands bool, lacking string) outcome {
-	qa := a.job.Revision != nil && a.initial != nil && executionStage(st.ID)
-	deadline := a.deadline
-	if qa {
-		deadline = a.qaDeadline(st.ID)
-		if time.Until(deadline) < shortestMessage {
-			return a.without(st, f, conditionOf(ReasonQAWindow), guide.StatusNotDone)
-		}
-	} else if st.Per == guide.PerProblem {
-		// However many problems there are, the summary still gets its turn.
-		deadline = deadline.Add(-a.limits.closing())
+	deadline, reserved := a.conversationWindow(st)
+	if reserved != "" && time.Until(deadline) < shortestMessage {
+		return a.without(st, f, conditionOf(reserved), guide.StatusNotDone)
 	}
 	out := outcome{first: len(a.evidence.commands())}
 	before := a.change.before(st.ID, a.before)
@@ -568,7 +561,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		limit(LimNotScreened)
 	}
 	var unlinked map[string]int
-	if qa {
+	if reserved == ReasonQAWindow {
 		shares, unlinked = a.initial.requestedFirst(st.ID, shares)
 	}
 	// again is what a conversation that was shown pictures left when the
@@ -601,8 +594,8 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		code := a.stopped()
 		if code == "" && (time.Until(deadline) < shortestMessage || review != nil && within < shortestMessage) {
 			code = ReasonTimeUsed
-			if qa {
-				code = ReasonQAWindow
+			if reserved != "" && time.Until(deadline) < shortestMessage {
+				code = reserved
 			}
 		}
 		if code != "" || ctx.Err() != nil {
@@ -661,11 +654,11 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		r, queueErr := a.converse(ctx, runner, t)
 		if queueErr != nil {
 			// Expiry while waiting cannot invalidate earlier acknowledged
-			// trials. A lost receipt after execution is a different failure.
-			if qa && ctx.Err() == nil && r.record.WorkKey == "" && errors.Is(queueErr, context.DeadlineExceeded) {
+			// results. A lost receipt after execution is a different failure.
+			if reserved != "" && ctx.Err() == nil && r.record.WorkKey == "" && errors.Is(queueErr, context.DeadlineExceeded) {
 				c := conditionOf(ReasonWorkQueue)
 				if time.Until(deadline) < shortestMessage {
-					c = conditionOf(ReasonQAWindow)
+					c = conditionOf(reserved)
 				}
 				if len(out.talks) == 0 {
 					return a.without(st, f, c, guide.StatusNotDone)

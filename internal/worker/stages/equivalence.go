@@ -263,7 +263,7 @@ func (a *attempt) requestAgreement(ctx context.Context, st *guide.Stage, runner 
 	}
 	received := 0
 	for batch := range slices.Chunk(jobs, planReview(a.before).judges) {
-		if time.Until(a.deadline) < a.limits.closing()+shortestMessage || ctx.Err() != nil || out.reason == nodeRecovery {
+		if time.Until(a.judgmentDeadline()) < shortestMessage || ctx.Err() != nil || out.reason == nodeRecovery {
 			break
 		}
 		for _, r := range a.readers(ctx, st, facts{}, runner, batch) {
