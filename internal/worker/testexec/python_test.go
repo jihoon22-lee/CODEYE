@@ -50,6 +50,30 @@ func TestPytestIncompleteReportCannotCountEarlierPasses(t *testing.T) {
 	}
 }
 
+func TestPytestFailurePhasesRequireAnUnambiguousError(t *testing.T) {
+	const setup = `<error message="failed on setup with &quot;not ready&quot;"/>`
+	const teardown = `<error message="failed on teardown with &quot;not empty&quot;"/>`
+	row := func(content string) string {
+		return `<testcase name="sample" classname="catalog" line="0">` + content + `</testcase>`
+	}
+	body := `<testsuite><testcase name="not-collected">` + setup + `</testcase>` +
+		strings.Repeat(row(`<failure message="failed on setup with misleading text"/>`), resultdoc.MaxCases) +
+		row(setup) + row(teardown) + row(setup+teardown) + row(setup+`<failure/>`) +
+		row(`<error xmlns:t="urn:test" t:message="failed on setup with unrelated text"/>`) +
+		row(`<error message="unknown">failed on teardown with another message</error>`) + `</testsuite>`
+	r, ok := xmlResults([]byte(body), "pytest")
+	if !ok || r.counts != (resultdoc.Counts{Failed: resultdoc.MaxCases + 6}) || len(r.cases) != resultdoc.MaxCases ||
+		r.pytestErrors != (analysis.PytestErrors{Setup: 1, Teardown: 1}) {
+		t.Fatalf("pytest: %+v, %+v", r.counts, r.pytestErrors)
+	}
+	if other, ok := xmlResults([]byte(body), "ctest"); !ok || other.counts.Failed != r.counts.Failed+1 || other.pytestErrors != (analysis.PytestErrors{}) {
+		t.Fatalf("ctest: %+v, %+v", other.counts, other.pytestErrors)
+	}
+	if bad, ok := xmlResults([]byte(strings.TrimSuffix(body, "</testsuite>")), "pytest"); ok || bad.pytestErrors != (analysis.PytestErrors{}) {
+		t.Fatal("a partial report left phase counts")
+	}
+}
+
 func TestPeerPythonImportsSourcesFromTheOwningModule(t *testing.T) {
 	python := availableTool(t, "python3")
 	files := map[string]string{

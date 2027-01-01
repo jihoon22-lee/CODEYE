@@ -680,8 +680,32 @@ func testOutcome(t work) string {
 	return whyText(t.result.Status, t.result.Reason)
 }
 
-func testTarget(t work) string {
+// The breakdown describes failure rows, not additional tests or a diagnosis
+// of the underlying cause. Never carry it without the matching totals.
+func pytestFailurePhases(t work, d resultdoc.Document) string {
+	n := t.result.PytestErrors
+	if t.result.Status != domain.TaskFailed || d.Runner != "pytest" ||
+		n.Setup < 0 || n.Teardown < 0 || n.Setup > d.Counts.Failed || n.Teardown > d.Counts.Failed-n.Setup {
+		return ""
+	}
+	var parts []string
+	if n.Setup > 0 {
+		parts = append(parts, fmt.Sprintf("시험 준비 오류 %d건", n.Setup))
+	}
+	if n.Teardown > 0 {
+		parts = append(parts, fmt.Sprintf("시험 정리 오류 %d건", n.Teardown))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "실패 기록 중 " + strings.Join(parts, ", ")
+}
+
+func testTarget(t work, phaseErrors string) string {
 	line := t.spec.Key + ": " + testOutcome(t)
+	if phaseErrors != "" {
+		line += " · " + phaseErrors
+	}
 	for _, e := range t.result.Executions {
 		if e.Name != "test.run" {
 			continue
@@ -698,7 +722,14 @@ func (w *toolWork) appPreparation(f *facts) {
 	f.add("자동 검사의 의존성 준비 결과(앱 실행 공간에서는 별도로 확인)", w.dependencies()...)
 	var lines []string
 	for _, t := range w.all(existingSuite) {
-		lines = append(lines, testTarget(t))
+		var phases string
+		if w.job.Revision != nil && t.result.PytestErrors != (analysis.PytestErrors{}) {
+			var d resultdoc.Document
+			if t.artifact(resultdoc.MediaType, &d) {
+				phases = pytestFailurePhases(t, d)
+			}
+		}
+		lines = append(lines, testTarget(t, phases))
 	}
 	f.add("자동 테스트 실행 결과(앱 기동은 별도로 확인)", lines...)
 }
@@ -707,7 +738,6 @@ func (w *toolWork) tests(f *facts) {
 	var lines []string
 	var parts report.GoTestParts
 	for _, t := range w.all(existingSuite) {
-		line := testTarget(t)
 		var d resultdoc.Document
 		hasCases := t.artifact(resultdoc.MediaType, &d)
 		var counts *resultdoc.Counts
@@ -715,8 +745,13 @@ func (w *toolWork) tests(f *facts) {
 			report.SkippedGoTests(t.result.Status, t.result.Reason, d.Counts)) {
 			counts = &d.Counts
 		}
+		var phases string
+		if w.job.Revision != nil && counts != nil {
+			phases = pytestFailurePhases(t, d)
+		}
+		line := testTarget(t, phases)
 		if f.checks != nil {
-			f.Entries["tools"] = append(f.Entries["tools"], f.checks.suite(t, counts, d.Runner))
+			f.Entries["tools"] = append(f.Entries["tools"], f.checks.suite(t, counts, d.Runner, phases))
 		}
 		part := parts.Add(t.spec.Key, counts)
 		if part > 0 {

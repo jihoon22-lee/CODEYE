@@ -24,7 +24,7 @@ func (b *basicChecks) analyzer(name string, total, ran, parsed int) {
 	}
 }
 
-func (b *basicChecks) suite(t work, c *resultdoc.Counts, runner string) guide.Entry {
+func (b *basicChecks) suite(t work, c *resultdoc.Counts, runner, phaseErrors string) guide.Entry {
 	e := guide.Entry{"name": t.spec.Key, "result": "ran"}
 	// A failed assertion is a result. A non-zero exit alone may mean
 	// collection failed before a single case ran.
@@ -52,6 +52,12 @@ func (b *basicChecks) suite(t work, c *resultdoc.Counts, runner string) guide.En
 		gap := testOutcome(t)
 		e["note"] = fmt.Sprintf("%s. %s", e["note"], gap)
 		b.gaps = append(b.gaps, fmt.Sprintf("%s (%s)", t.spec.Key, gap))
+	} else if phaseErrors != "" {
+		e["note"] = fmt.Sprintf("%s. %s", e["note"], phaseErrors)
+		if c.Skipped > 0 {
+			phaseErrors += fmt.Sprintf(", 시험 %d개 건너뜀", c.Skipped)
+		}
+		b.gaps = append(b.gaps, fmt.Sprintf("%s (%s)", t.spec.Key, phaseErrors))
 	} else if t.result.Status == domain.TaskFailed && c.Failed == 0 {
 		b.gaps = append(b.gaps, t.spec.Key+" (일부 시험 결과만 확인)")
 	} else if c.Skipped > 0 {
