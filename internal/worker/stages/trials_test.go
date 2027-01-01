@@ -17,6 +17,67 @@ func preliminary() analysis.TaskSpec {
 	return analysis.TaskSpec{Key: stagedoc.JudgmentTask, Stage: domain.StageRecheck, Title: "근거 판정"}
 }
 
+func TestTrialBindsTheConditionOfANewProblem(t *testing.T) {
+	for _, stage := range []string{"test", "app", "load"} {
+		t.Run(stage, func(t *testing.T) {
+			p, book := testPen(t, stage)
+			p.trials = &trialLog{stage: stage, scope: map[string]guide.Entry{}, hand: p.hand, mask: p.mask, evidence: &evidence{},
+				problems: func() []guide.Entry { return book.Lists()[listProblems] }}
+			raw := func(v any) json.RawMessage {
+				t.Helper()
+				b, err := json.Marshal(v)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return b
+			}
+			write := func(id, condition, impact string, quoted, accept bool) {
+				t.Helper()
+				var item any = problem(id, "error", "medium", object{"condition": condition, "impact": impact, "locations": []string{"app/main.py:1"}})
+				if quoted {
+					item = string(raw(item))
+				}
+				got := p.record(raw(object{"list": listProblems, "entry": item}))
+				if got.IsError == accept || !accept && !strings.Contains(got.Text, "condition") {
+					t.Fatalf("record %q (accept %t): %s", condition, accept, got.Text)
+				}
+			}
+			plan := func(expected string, accept bool) {
+				t.Helper()
+				got := p.trials.Call(t.Context(), "trial", raw(object{"action": "plan", "problem_id": "order", "expected": expected, "control": "양수 주문", "control_expected": "left=1"}))
+				if got.IsError == accept {
+					t.Fatalf("plan %q (accept %t): %s", expected, accept, got.Text)
+				}
+			}
+			write("order", "음수 주문", "수량이 늘어남", false, true)
+			plan("left=?", false)
+			// An edit wins the race between selecting a problem and accepting
+			// the plan. No stale plan or output format should be retained.
+			read := p.trials.problems
+			p.trials.problems = func() []guide.Entry {
+				old := read()
+				write("order", "할인 후 음수 주문", "수량이 늘어남", false, true)
+				return old
+			}
+			plan("left=2", false)
+			if len(p.trials.records) != 0 || len(p.trials.fields) != 0 {
+				t.Fatal("kept stale plan")
+			}
+			p.trials.problems = read
+			plan("left=2", true)
+			write("order", "취소 후 음수 주문", "다른 입력", false, false)
+			write("order", "할인 후  음수 주문", "재고가 늘어남", true, true)
+			write("order", "다른 입력", "다른 결과", true, false)
+			write("refund", "취소 후 음수 주문", "수량이 늘어남", false, true)
+			items := book.Lists()[listProblems]
+			if len(items) != 2 || len(p.trials.records) != 1 || items[0].Str("impact") != "재고가 늘어남" ||
+				normalized(items[0].Str("condition")) != p.trials.records[0].Condition {
+				t.Fatalf("changed the link between problem and plan: %+v, %+v", items, p.trials.records)
+			}
+		})
+	}
+}
+
 func TestNoSavedTrialOutputIsNotAReproduction(t *testing.T) {
 	for _, state := range []string{"cut", "not_saved", "missing"} {
 		session := []stagedoc.Conversation{{Trials: []stagedoc.Trial{{ProblemID: "old", Normal: "C1", Experiment: "C2", ControlActual: "ok", Actual: "different"}}}}

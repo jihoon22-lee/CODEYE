@@ -259,7 +259,7 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 			pen.unseen = t.unseen
 		}
 		if t.targets != nil {
-			trials := &trialLog{scope: t.targets, problems: func() []guide.Entry { return t.book.Lists()[listProblems] }, evidence: t.evidence, stage: t.stage.ID, mask: t.mask}
+			trials := &trialLog{scope: t.targets, problems: func() []guide.Entry { return t.book.Lists()[listProblems] }, hand: hand, evidence: t.evidence, stage: t.stage.ID, mask: t.mask}
 			defer func() {
 				if !out.record.Discarded && !out.uncertain && out.broken == nil {
 					trials.mu.Lock()
