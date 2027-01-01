@@ -23,6 +23,21 @@ type usageDocument struct {
 
 func (d usageDocument) checkScope() bool { return d.requireScope && d.kind != "setup" }
 
+// A local heading can still describe an earlier release. Point the reader
+// to the opening of the original document without supplying an interpretation
+// from another reader. Code comments do not have a document introduction.
+func (d usageDocument) opening() string {
+	at, ok := guide.ParsePlace(d.location)
+	if !ok || at.Start <= 1 || at.End < at.Start || !stagedoc.DocumentPath(at.Path) {
+		return ""
+	}
+	const introLines = 12
+	if at.Start == 2 {
+		return at.Path + ":1"
+	}
+	return fmt.Sprintf("%s:1-%d", at.Path, min(introLines, at.Start-1))
+}
+
 // A trial shows what happened. For an error tied to a promise, the
 // original passage must also support the expectation for that input.
 func observedPromise(p guide.Entry, trials []stagedoc.Trial) bool {
@@ -83,6 +98,9 @@ func usagePrompt(in promptInput, observations []stagedoc.Trial, documents map[st
 		question := guide.Entry{"id": id, "condition": p.Str("condition"), "locations": p.Strs("locations")}
 		if doc, ok := documents[id]; ok {
 			term := guide.Entry{"kind": doc.kind, "location": doc.location}
+			if opening := doc.opening(); opening != "" {
+				term["opening"] = opening
+			}
 			if doc.checkScope() {
 				term["check_scope"] = true
 			}
@@ -209,6 +227,9 @@ func (d *documentReader) documentGap(v guide.Entry, s *usageSource, doc usageDoc
 	at, located := guide.ParsePlace(s.RuleLocation)
 	if !located || at.Path != term.Path || at.Start < term.Start || at.End > term.End {
 		return "use.rule_location은 document.location 범위 안에서 보장한 결과를 인용한 위치여야 한다."
+	}
+	if opening := doc.opening(); opening != "" && !d.readLocation(opening) {
+		return "read_file로 document.opening 전체를 읽고 이 절의 적용 버전과 예외를 확인한다. 과거 설명만 근거로 현재 동작을 오류로 확정할 수 없다."
 	}
 	if doc.checkScope() {
 		// The qualifying clause can be in another document or on the

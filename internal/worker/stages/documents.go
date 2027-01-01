@@ -85,6 +85,12 @@ func (d *documentReader) verifiedQuote(location, quote string) (string, bool) {
 	return d.verifyPassage(location, quote, comparableQuote)
 }
 
+func (d *documentReader) readLocation(location string) bool {
+	d.seen.mu.Lock()
+	defer d.seen.mu.Unlock()
+	return d.seen.saw(location)
+}
+
 func (d *documentReader) verifyPassage(location, quote string, format func(string) string) (string, bool) {
 	q := format(quote)
 	if q == "" {
@@ -94,10 +100,7 @@ func (d *documentReader) verifyPassage(location, quote string, format func(strin
 	if !ok || at.Start < 1 || at.End < at.Start {
 		return "", false
 	}
-	d.seen.mu.Lock()
-	saw := d.seen.saw(location)
-	d.seen.mu.Unlock()
-	if !saw {
+	if !d.readLocation(location) {
 		return "", false
 	}
 	lines, code, err := d.view.Lines(at.Path)
