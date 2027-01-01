@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import flatExample from '../../examples/report-go-vet.json';
+import assessed from '../../examples/report-assessment.json';
 import sectionedExample from '../../examples/report.json';
 import comparisonExample from '../../examples/comparison.json';
 import { parseAnalysisReport } from './analysisReport';
@@ -31,6 +32,38 @@ function sectioned(project = true) {
 }
 
 describe('published report search', () => {
+  it.each(['heading', 'original'])('opens the exact %s before a finding that shares its words', source => {
+    const report = parseAnalysisReport(assessed, assessed.run_id);
+    const [first, second] = report.analysis!.assessment!.cases;
+    const target = report.findings.find(f => f.id === second.finding)!;
+    first.text!.heading = '대출 기한 연장 예외';
+    if (source === 'heading') second.text!.heading = '대출 기한 연장';
+    else target.title = '대출 기한 연장';
+    render(<ReportDocument report={report} />);
+    enter(' 대출   기한 연장 '.normalize('NFD'));
+    const hits = within(panel()).getAllByRole('listitem');
+    expect(hits).toHaveLength(2);
+    expect(hits[0].querySelector('strong')?.textContent).toBe(second.text!.heading);
+    fireEvent.submit(within(panel()).getByRole('search'));
+    const card = document.querySelector<HTMLDetailsElement>(`details[data-finding-id="${target.id}"]`)!;
+    expect(card.open).toBe(true);
+    expect(document.activeElement).toBe(card.querySelector('summary'));
+  });
+
+  it('prefers a displayed heading over an identical original title and keeps hidden titles out of search', () => {
+    const report = parseAnalysisReport(assessed, assessed.run_id);
+    const [first, second] = report.analysis!.assessment!.cases;
+    const original = report.findings.find(f => f.id === first.finding)!;
+    original.title = second.text!.heading;
+    const { rerender } = render(<ReportDocument report={report} />);
+    enter(original.title);
+    expect(within(panel()).getAllByRole('listitem')[0].textContent).toContain(second.text!.heading);
+    const findings = report.findings.map(f => f === original ? { ...f, title: 'HiddenTitleMarker' } : f);
+    rerender(<ReportDocument report={{ ...report, includesCode: false, findings }} />);
+    enter('HiddenTitleMarker');
+    expect(within(panel()).getByRole('status').textContent).toBe(s.empty);
+  });
+
   it('searches Korean and published source symbols and focuses the exact comparison from another tab', () => {
     const report = sectioned();
     const row = report.sections!.documents.comparisons[0];
