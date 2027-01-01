@@ -762,6 +762,9 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		} else if st.Per == guide.PerProblem {
 			for _, problem := range share[st.Each[0]] {
 				if check := proposedExclusion(problem, book, r, within); check != nil {
+					if a.job.Revision != nil {
+						check.linkPromise(before)
+					}
 					reviews = append(reviews, check)
 					shares = append(shares, guide.Share{st.Each[0]: {problem}})
 				}

@@ -185,6 +185,15 @@ func (p *pen) Definitions() []stagetools.Definition {
 			fields["behavior"] = map[string]any{"type": "string", "enum": []string{"present", "absent", "unknown"}, "description": "Does the original behavior occur on the same input? Answer independently of whether it is intended."}
 			fields["rule_location"] = text("For present only. A location in entry.locations explicitly requiring this result on this input, independent of the reported implementation.")
 			fields["rule_quote"] = text("For present only. Quote the exact requirement or existing test read there. An absent requirement is not a refutation.")
+			if p.review.problem.Str("promise_id") != "" {
+				fields["document"] = schema([]string{"relation"}, map[string]any{
+					"relation":       map[string]any{"type": "string", "enum": []string{"matches", "limited", "conflict", "unknown"}, "description": "For present only. Does the cited promise itself require this behavior, explicitly limit its scope, conflict with another current instruction, or remain unclear?"},
+					"location":       text("For limited, the disputed passage within promise_location. Include it in entry.locations."),
+					"quote":          text("For limited, the original clause read there."),
+					"scope_location": text("For limited, the documented restriction on that promise. Include it in entry.locations."),
+					"scope_quote":    text("For limited, the distinct passage read there specifying the governing version, input or exception."),
+				})
+			}
 		}
 		record["comparison"] = schema(required, fields)
 	}
