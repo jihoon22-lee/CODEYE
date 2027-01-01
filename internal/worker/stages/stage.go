@@ -568,8 +568,8 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 	if reserved == ReasonQAWindow {
 		shares, unlinked = a.initial.requestedFirst(st.ID, shares)
 	}
-	// again is what a conversation that was shown pictures left when the
-	// model's server failed it: the next one goes on with that.
+	// A fresh conversation can take the remainder of a share. Keep both
+	// receipts, but settle the share only once.
 	var again *remainder
 	// First give every problem a turn. Review only proposed exclusions with
 	// the remaining time, in a fresh session with an empty record book.
@@ -589,7 +589,8 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		}
 		// blind is why the conversation is shown no pictures, "" when it is.
 		pictures, blind := maxPictures, a.unpictured
-		if rest != nil {
+		resumeWithoutPictures := rest != nil && rest.failed != ""
+		if resumeWithoutPictures {
 			blind = rest.failed
 		}
 		if blind != "" {
@@ -646,7 +647,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 				if a.role == "usage" {
 					return usagePrompt(in, observations, terms)
 				}
-				if (i > 0 || rest != nil) && st.Per != guide.PerProblem && !(a.initial != nil && st.ID == "test") {
+				if (i > 0 || resumeWithoutPictures) && st.Per != guide.PerProblem && !(a.initial != nil && st.ID == "test") {
 					// Problems are argued again independently of each other.
 					in.earlier = book.Lists()
 				}
@@ -676,7 +677,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			}
 			// A missing grant or an unaccepted result cannot support a
 			// verdict. No provisional decision from this turn is published.
-			if a.partition == 0 || len(turns) == 0 || r.uncertain || r.broken != nil {
+			if a.partition == 0 || len(out.talks) == 0 || r.uncertain || r.broken != nil {
 				return a.queueFailure(st, f, r, queueErr)
 			}
 			// Only the unacknowledged conversation was rolled back. Keep
@@ -747,6 +748,14 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 			}
 		default:
 			a.failures = 0
+			if rest == nil && !commands && r.broken == nil && unansweredReview(r.record) {
+				left := within - r.record.EndedAt.Sub(r.record.StartedAt)
+				if left >= shortestMessage && time.Until(deadline) >= shortestMessage {
+					again = &remainder{share: share, limit: left}
+					i--
+					continue
+				}
+			}
 		}
 		if review != nil {
 			review.finish(book, r)
@@ -826,11 +835,19 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 
 const nodeRecovery = "recovery_required"
 
+// A paired reader that never used a tool has no evidence or partial
+// submission to carry over. Its replacement must obtain its own grant.
+func unansweredReview(c stagedoc.Conversation) bool {
+	return c.WorkKey != "" && (c.Role == "trace" || c.Role == "counterexample") &&
+		c.Ended == ReasonUnfinished && c.Messages == maxMessages && !c.Discarded &&
+		c.Finish == nil && c.Records == 0 && len(c.Tools) == 0
+}
+
 // remainder is what is left of a conversation's share and of its time.
 type remainder struct {
 	share guide.Share
 	limit time.Duration
-	// failed is the code the conversation was cut off with.
+	// failed names the provider failure that requires omitting pictures.
 	failed string
 }
 

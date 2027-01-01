@@ -161,6 +161,32 @@ func TestAgentQueueResourceDependencies(t *testing.T) {
 	a.want(finishWork(q), "succeeded", "")
 }
 
+func TestAgentQueueReassignsUnansweredReview(t *testing.T) {
+	e := newNodeEnv(t)
+	e.reviewLimits(1, 1)
+	n := e.reviewNode()
+	e.enqueue("one", fullRun)
+	a := e.beginReview(n, 0)
+	first, retry := a.work("first"), a.work("retry")
+	retry.InputSHA256 = first.InputSHA256
+	retry.Predecessors = []string{first.Key}
+	a.want(first, "running", "")
+	a.want(retry, "queued", "dependency")
+
+	failed := finishWork(first)
+	failed.Outcome = nodeproto.WorkFailed
+	a.want(failed, "failed", "")
+	a.want(retry, "running", "")
+	a.want(failed, "failed", "")
+	a.want(finishWork(retry), "succeeded", "")
+	a.want(finishWork(retry), "succeeded", "")
+	if e.count("SELECT count(*) FROM agent_work WHERE state='failed'") != 1 ||
+		e.count("SELECT count(*) FROM agent_work WHERE state='succeeded'") != 1 ||
+		e.count("SELECT count(*) FROM agent_work WHERE finished_at IS NULL") != 0 {
+		t.Fatal("expected one failure, one completed retry and no remaining reservation")
+	}
+}
+
 func TestAgentQueueContendedCapacity(t *testing.T) {
 	for _, limit := range []int{1, 4, 8, 16} {
 		t.Run(fmt.Sprint(limit), func(t *testing.T) {
