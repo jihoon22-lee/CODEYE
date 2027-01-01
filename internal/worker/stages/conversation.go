@@ -207,6 +207,7 @@ func (t talk) run(ctx context.Context, runner executor.Runner) (out talked) {
 		files.TrackLines = true
 		pen.review = newReviewEvidence(t.review.problem)
 		if t.role == "verify" {
+			pen.review.promiseLocation = t.review.promiseLocation
 			_, pen.review.differed = trialResults(t.review.problem, t.observations)
 			pen.rules = &documentReader{role: t.role, view: t.source, seen: pen.review}
 		}

@@ -129,6 +129,132 @@ func TestExclusionSeparatesObservationFromRequirement(t *testing.T) {
 	}
 }
 
+func TestExclusionChecksTheLinkedPromise(t *testing.T) {
+	const (
+		promise = "모든 주문은 취소 직후 환급합니다."
+		rule    = "모든 주문은 취소한 다음 날 환급합니다."
+		past    = "이 절은 이전 버전의 동작을 설명합니다."
+		term    = "guide.md:2-3"
+	)
+	for _, tc := range []struct {
+		name   string
+		accept bool
+	}{
+		{"another guide alone", false}, {"conflict", false}, {"unknown", false},
+		{"other passage", false}, {"neighbour", false}, {"same passage", true},
+		{"historical", true}, {"missing link", false}, {"scope not cited", false},
+		{"invented scope", false}, {"different source", false}, {"repeated rule", false},
+		{"unrelated quote", false}, {"implementation scope", false}, {"absent", true},
+		{"explicit exception", true}, {"unread scope", false}, {"same quote", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			original := promise
+			if tc.name == "same passage" {
+				original = rule
+			}
+			header := "현재 버전의 사용 안내입니다."
+			if tc.name == "historical" || tc.name == "scope not cited" || tc.name == "missing link" {
+				header = past
+			}
+			r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
+				c.use("read_file", object{"path": "app/main.py"})
+				v := object{"verdict": "wrong", "problem_id": "refund", "occurs": "none", "reason": "첫 결론", "locations": []string{"app/main.py:1"}}
+				if !strings.Contains(c.texts[0], "# 대조할 반박 근거") {
+					c.record("verdicts", v)
+					return c.finish("done", "", "")
+				}
+				if strings.Contains(c.texts[0], "첫 결론") || tc.name != "missing link" && !strings.Contains(c.texts[0], `"promise_location":"`+term+`"`) {
+					t.Error("the original location must be passed independently of the proposed verdict")
+				}
+				v["reason"] = "환급 규칙을 확인했다"
+				v["locations"] = []string{"app/main.py:1", "guide.md:1", "guide.md:2", "guide.md:3", "README.md:1"}
+				if tc.name == "explicit exception" {
+					v["locations"] = append(v["locations"].([]string), "limits.md:1")
+				}
+				args := reviewRecord(c, v)
+				check := args["comparison"].(object)
+				check["observed"] = "취소 다음 날 환급한다"
+				check["behavior"], check["rule_location"], check["rule_quote"] = "present", "README.md:1", rule
+				doc := object{"relation": "limited", "location": "guide.md:2", "quote": original, "scope_location": "guide.md:1", "scope_quote": past}
+				check["document"] = doc
+				switch tc.name {
+				case "another guide alone":
+					delete(check, "document")
+				case "conflict", "unknown", "other passage":
+					relation := tc.name
+					if relation == "other passage" {
+						relation = "matches"
+					}
+					check["document"] = object{"relation": relation}
+				case "neighbour", "same passage":
+					check["document"] = object{"relation": "matches"}
+					check["rule_location"] = "guide.md:2"
+					if tc.name == "neighbour" {
+						check["rule_location"] = "guide.md:3"
+					}
+				case "scope not cited":
+					v["locations"] = []string{"app/main.py:1", "README.md:1", "guide.md:2"}
+				case "explicit exception", "unread scope":
+					doc["scope_location"], doc["scope_quote"] = "limits.md:1", "즉시 환급은 현금 주문에만 적용합니다."
+					if tc.name == "unread scope" {
+						v["locations"] = append(v["locations"].([]string), "limits.md:1")
+					}
+				case "same quote":
+					doc["scope_location"], doc["scope_quote"] = "guide.md:2", original
+				case "invented scope":
+					doc["scope_quote"] = "적용되지 않는 예외입니다."
+				case "different source":
+					doc["location"], doc["quote"] = "README.md:1", rule
+				case "repeated rule":
+					doc["scope_location"], doc["scope_quote"] = "README.md:1", rule
+				case "unrelated quote":
+					doc["quote"] = rule
+				case "implementation scope":
+					doc["scope_location"], doc["scope_quote"] = "app/main.py:1", "delay = 1"
+				case "absent":
+					check["behavior"] = "absent"
+					check["observed"] = "이 입력은 접수 전에 거부된다"
+					delete(check, "document")
+					delete(check, "rule_location")
+					delete(check, "rule_quote")
+				}
+				msg, refused := c.try("record", args)
+				if refused == tc.accept {
+					t.Errorf("unexpected response: %s", msg)
+				}
+				if refused {
+					c.record("verdicts", object{"verdict": "unconfirmed", "problem_id": "refund", "reason": "원래 안내와의 차이가 남아 있다", "occurs": "usual"})
+				}
+				return c.finish("done", "", "")
+			})
+			r.project(map[string]string{
+				"app/main.py": "delay = 1\n", "README.md": rule + "\n",
+				"guide.md":  header + "\n" + original + "\n" + rule + "\n",
+				"limits.md": "즉시 환급은 현금 주문에만 적용합니다.\n",
+			})
+			r.peer()
+			if tc.name != "missing link" {
+				r.given("documents", "done", "", "", map[string][]object{"promises": {{"id": "when", "kind": "feature", "location": term, "text": original}}})
+			}
+			p := problem("refund", "error", "medium", object{"locations": []string{"guide.md:2", "app/main.py:1"}, "promise_id": "when", "condition": "주문을 취소할 때", "impact": "환급이 하루 늦다"})
+			r.given("conformance", "done", "", "", map[string][]object{"problems": {p}})
+			r.run(stageTask("recheck"))
+			decisions := r.parts["recheck"].Lists[listVerdicts]
+			want := guide.VerdictUnconfirmed
+			if tc.accept {
+				want = guide.VerdictWrong
+			}
+			if len(decisions) != 1 || decisions[0]["verdict"] != want {
+				t.Fatalf("unexpected decision: %v", decisions)
+			}
+			why := guide.Entry(decisions[0]).Str("reason")
+			if strings.Contains(why, promise) || strings.Contains(why, rule) || strings.Contains(why, past) || tc.name == "historical" && !strings.Contains(why, "guide.md:2 · guide.md:1") {
+				t.Errorf("unexpected retained explanation: %s", why)
+			}
+		})
+	}
+}
+
 func TestJudgmentIndependentlyChecksEveryExclusionInABatch(t *testing.T) {
 	r := newRig(t, testBase(), Limits{}, func(c *chat) opencode.Reply {
 		c.use("read_file", object{"path": "app/main.py", "start_line": 1, "end_line": 5})

@@ -21,9 +21,25 @@ import (
 // Both conversations share the original time allowance for the problem.
 type refutation struct {
 	problem, proposed guide.Entry
+	promiseLocation   string
 	remaining         time.Duration
 	decision          guide.Entry
 	doubt             string
+}
+
+// Bind the second reader to this run's source passage, not the wording
+// chosen by the first judge. A missing link cannot support an exclusion.
+func (r *refutation) linkPromise(before *guide.Result) {
+	id := r.problem.Str("promise_id")
+	if id == "" {
+		return
+	}
+	for _, p := range before.List("documents.promises") {
+		if p.Str("id") == id {
+			r.promiseLocation = p.Str("location")
+			return
+		}
+	}
 }
 
 func excludesProblem(v string) bool {
@@ -139,11 +155,12 @@ func linkedPlaces(path string, from, to []string) bool {
 // from the proposed verdict is not evidence that the reviewer inspected it.
 // Keep line ranges and command numbers, never a second copy of the text.
 type reviewEvidence struct {
-	problem  guide.Entry
-	differed bool
-	mu       sync.Mutex
-	lines    map[string][]stagetools.LineRange
-	commands map[string]bool
+	problem         guide.Entry
+	promiseLocation string
+	differed        bool
+	mu              sync.Mutex
+	lines           map[string][]stagetools.LineRange
+	commands        map[string]bool
 }
 
 func newReviewEvidence(problem guide.Entry) *reviewEvidence {
@@ -225,13 +242,82 @@ const reviewCitations = "코드 위치나 명령 결과, 또는 둘 다 근거�
 // comparison belongs to the recording tool only. The path and observation
 // are screened and validated as part of the ordinary verdict's reason.
 type comparison struct {
-	Condition    string `json:"condition"`
-	Impact       string `json:"impact"`
-	Path         string `json:"path"`
-	Observed     string `json:"observed"`
-	Behavior     string `json:"behavior"`
-	RuleLocation string `json:"rule_location"`
-	RuleQuote    string `json:"rule_quote"`
+	Condition    string            `json:"condition"`
+	Impact       string            `json:"impact"`
+	Path         string            `json:"path"`
+	Observed     string            `json:"observed"`
+	Behavior     string            `json:"behavior"`
+	RuleLocation string            `json:"rule_location"`
+	RuleQuote    string            `json:"rule_quote"`
+	Document     *comparedDocument `json:"document"`
+}
+
+// A second rule can describe the implementation perfectly while the
+// original instructions still contradict it. Require the original rule
+// itself, or evidence of the limits on that rule's applicability.
+type comparedDocument struct {
+	Relation      string `json:"relation"`
+	Location      string `json:"location"`
+	Quote         string `json:"quote"`
+	ScopeLocation string `json:"scope_location"`
+	ScopeQuote    string `json:"scope_quote"`
+}
+
+func (r *reviewEvidence) inPromise(location string) bool {
+	term, ok := guide.ParsePlace(r.promiseLocation)
+	at, valid := guide.ParsePlace(location)
+	if !ok || !valid || term.Start < 1 || term.Path != at.Path || at.Start < term.Start || at.End > term.End {
+		return false
+	}
+	// A promise can span several clauses. If the finding cited a narrower
+	// part of it, a neighbouring clause alone is not the disputed passage.
+	cited := false
+	for _, source := range r.problem.Strs("locations") {
+		where, ok := guide.ParsePlace(source)
+		if !ok || where.Path != term.Path || where.Start > term.End || where.End < term.Start {
+			continue
+		}
+		cited = true
+		if at.Start >= where.Start && at.End <= where.End {
+			return true
+		}
+	}
+	return !cited
+}
+
+func (d *documentReader) linkedRuleGap(v guide.Entry, c comparison) string {
+	doc := c.Document
+	if doc == nil || d.seen.promiseLocation == "" {
+		return "연결된 약속의 원문 위치와 comparison.document의 대조가 필요하다."
+	}
+	switch doc.Relation {
+	case "matches":
+		if !d.seen.inPromise(c.RuleLocation) {
+			return "matches에는 원래 지적한 약속 안에서 같은 동작을 명시한 rule_location이 필요하다."
+		}
+		return ""
+	case "limited":
+		places := v.Strs("locations")
+		if !d.seen.inPromise(doc.Location) || !slices.Contains(places, doc.Location) {
+			return "document.location과 entry.locations에는 원래 지적한 약속 안의 위치를 적는다."
+		}
+		if _, ok := d.verifyPassage(doc.Location, doc.Quote, normalized); !ok {
+			return "document.quote는 이 대화에서 직접 읽은 원래 약속의 구절이어야 한다."
+		}
+		at, _ := guide.ParsePlace(doc.Location)
+		scope, ok := guide.ParsePlace(doc.ScopeLocation)
+		if !ok || scope.Path != at.Path && !stagedoc.DocumentPath(scope.Path) || !slices.Contains(places, doc.ScopeLocation) {
+			return "document.scope_location과 entry.locations에 원래 약속의 적용 범위를 한정하는 문서 위치가 필요하다."
+		}
+		scopeQuote := comparableQuote(doc.ScopeQuote)
+		if _, ok := d.verifyPassage(doc.ScopeLocation, doc.ScopeQuote, normalized); !ok ||
+			overlappingQuotes(comparableQuote(doc.Quote), scopeQuote) || overlappingQuotes(comparableQuote(c.RuleQuote), scopeQuote) {
+			return "document.scope_quote에는 원래 약속과 다른 규칙의 결과를 반복하지 말고 적용을 한정하는 구절을 직접 읽고 인용한다."
+		}
+		return ""
+	default:
+		return "문서가 서로 다르거나 적용할 조건을 확인하지 못했다. 구현이 의도대로 동작해도 안내의 차이는 남긴다."
+	}
 }
 
 // Whether the behavior happens and whether it is intended are separate
@@ -242,7 +328,7 @@ func (d *documentReader) exclusionGap(v guide.Entry, c comparison) string {
 		if d.seen.differed {
 			return "정상 대조가 맞고 원래 조건에서 차이가 관측됐다. absent로 제외할 수 없다. 관측한 동작이 명세와 같다면 present로 해당 규칙을 인용한다."
 		}
-		if c.RuleLocation != "" || c.RuleQuote != "" {
+		if c.RuleLocation != "" || c.RuleQuote != "" || c.Document != nil {
 			return "원래 동작이 일어나지만 약속에 맞는다는 근거라면 comparison.behavior는 present다. absent에는 rule_location과 rule_quote를 쓰지 않는다."
 		}
 		return ""
@@ -265,6 +351,12 @@ func (d *documentReader) exclusionGap(v guide.Entry, c comparison) string {
 	}
 	if len(stagedoc.ImplementationLines(d.seen.problem.Strs("locations"), []string{c.RuleLocation})) != 0 {
 		return "지적된 구현 자체는 의도한 동작의 근거가 아니다. 해당 입력과 결과를 명시한 독립적인 약속이 필요하다."
+	}
+	if d.seen.problem.Str("promise_id") != "" {
+		return d.linkedRuleGap(v, c)
+	}
+	if c.Document != nil {
+		return "연결된 약속이 없으면 comparison.document를 쓰지 않는다."
 	}
 	return ""
 }
@@ -293,6 +385,9 @@ func (r *reviewEvidence) compare(raw json.RawMessage, c comparison, rules *docum
 		}
 		if c.Behavior == "present" {
 			reason += "\n같은 동작을 정한 약속: " + c.RuleLocation
+			if c.Document != nil && c.Document.Relation == "limited" {
+				reason += "\n원래 약속과 적용 범위: " + c.Document.Location + " · " + c.Document.ScopeLocation
+			}
 		}
 	}
 	v["reason"] = reason
