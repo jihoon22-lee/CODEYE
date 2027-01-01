@@ -27,6 +27,7 @@ type testResults struct {
 	confirmed         bool
 	frameworkFailed   bool
 	uncollectedSuites int
+	pytestErrors      analysis.PytestErrors
 }
 
 func (r *testResults) add(test resultdoc.Case) {
@@ -63,6 +64,8 @@ func (r *testResults) merge(part testResults) {
 	r.confirmed = r.confirmed || part.confirmed
 	r.frameworkFailed = r.frameworkFailed || part.frameworkFailed
 	r.uncollectedSuites += part.uncollectedSuites
+	r.pytestErrors.Setup += part.pytestErrors.Setup
+	r.pytestErrors.Teardown += part.pytestErrors.Teardown
 	r.counts.Passed += part.counts.Passed
 	r.counts.Failed += part.counts.Failed
 	r.counts.Skipped += part.counts.Skipped
@@ -255,15 +258,52 @@ func cargoResults(stdout []byte) (out testResults) {
 	return out
 }
 
+// Decode just the error phase. A message may contain a long exception,
+// and more than one error in a single row is ambiguous.
+type junitError uint8
+
+const (
+	junitNoError junitError = iota
+	junitUnknownError
+	junitSetupError
+	junitTeardownError
+)
+
+func (e *junitError) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	if *e != junitNoError {
+		*e = junitUnknownError
+		return d.Skip()
+	}
+	*e = junitUnknownError
+	for _, a := range start.Attr {
+		if a.Name.Local != "message" || a.Name.Space != "" {
+			continue
+		}
+		if *e != junitUnknownError {
+			*e = junitUnknownError
+			break
+		}
+		switch {
+		case strings.HasPrefix(a.Value, "failed on setup with "):
+			*e = junitSetupError
+		case strings.HasPrefix(a.Value, "failed on teardown with "):
+			*e = junitTeardownError
+		default:
+			return d.Skip()
+		}
+	}
+	return d.Skip()
+}
+
 type junitCase struct {
-	Name    string    `xml:"name,attr"`
-	Class   string    `xml:"classname,attr"`
-	Failure *struct{} `xml:"failure"`
-	Error   *struct{} `xml:"error"`
-	Skipped *struct{} `xml:"skipped"`
-	Status  string    `xml:"status,attr"`
-	Path    string    `xml:"file,attr"`
-	Line    string    `xml:"line,attr"`
+	Name    string     `xml:"name,attr"`
+	Class   string     `xml:"classname,attr"`
+	Failure *struct{}  `xml:"failure"`
+	Error   junitError `xml:"error"`
+	Skipped *struct{}  `xml:"skipped"`
+	Status  string     `xml:"status,attr"`
+	Path    string     `xml:"file,attr"`
+	Line    string     `xml:"line,attr"`
 }
 
 func xmlResults(body []byte, runner string) (out testResults, valid bool) {
@@ -297,7 +337,7 @@ func xmlResults(body []byte, runner string) (out testResults, valid bool) {
 				}
 				status := resultdoc.Passed
 				switch {
-				case c.Failure != nil || c.Error != nil:
+				case c.Failure != nil || c.Error != junitNoError:
 					status = resultdoc.Failed
 				case c.Skipped != nil || c.Status == "notrun" || c.Status == "disabled" || c.Status == "skipped":
 					status = resultdoc.Skipped
@@ -309,8 +349,18 @@ func xmlResults(body []byte, runner string) (out testResults, valid bool) {
 				test := resultdoc.Case{Name: name, Status: status}
 				if runner == "pytest" {
 					line, err := strconv.Atoi(c.Line)
-					if c.Error != nil && (err != nil || c.Class == "") {
+					if c.Error != junitNoError && (err != nil || c.Class == "") {
 						continue // collection error, so no test case ran
+					}
+					// Use only the runner's phase marker, never exception or
+					// traceback text. Count before limiting the case sample.
+					if c.Failure == nil && c.Skipped == nil {
+						switch c.Error {
+						case junitSetupError:
+							out.pytestErrors.Setup++
+						case junitTeardownError:
+							out.pytestErrors.Teardown++
+						}
 					}
 					if err == nil && line >= 0 && line < 1_000_000 {
 						test.Path, test.Line = c.Path, line+1

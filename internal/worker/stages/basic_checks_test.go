@@ -159,6 +159,59 @@ func TestBasicChecksSeparateTestsFromCollection(t *testing.T) {
 	}
 }
 
+func TestBasicChecksDescribePytestFailurePhases(t *testing.T) {
+	const key = "test.python.m01"
+	for _, tc := range []struct {
+		name   string
+		counts resultdoc.Counts
+		errors analysis.PytestErrors
+		want   string
+	}{
+		{"mixed", resultdoc.Counts{Passed: 5, Failed: 4, Skipped: 2}, analysis.PytestErrors{Setup: 2, Teardown: 1}, "실패 기록 중 시험 준비 오류 2건, 시험 정리 오류 1건"},
+		{"setup only", resultdoc.Counts{Failed: 2}, analysis.PytestErrors{Setup: 2}, "실패 기록 중 시험 준비 오류 2건"},
+		{"cleanup only", resultdoc.Counts{Passed: 1, Failed: 1}, analysis.PytestErrors{Teardown: 1}, "실패 기록 중 시험 정리 오류 1건"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, testBase(), Limits{}, analyse)
+			r.peer()
+			w := r.h.attempt(r.job).tools
+			putTask(t, w, "ruff", domain.StageStaticAnalysis, domain.TaskSucceeded, "", analysis.MediaObservations, cleanRuffResult())
+			putTask(t, w, key, domain.StageStaticAnalysis, domain.TaskFailed, "test_command_failed", resultdoc.MediaType, resultdoc.Document{Runner: "pytest", Counts: tc.counts})
+			result := w.results[key]
+			result.PytestErrors = tc.errors
+			w.put(analysis.TaskSpec{Key: key, Stage: domain.StageStaticAnalysis}, result)
+			r.run(stageTask("static_analysis"))
+			p := r.parts["static_analysis"]
+			tools := p.Lists["tools"]
+			if p.Status != "partial" || !strings.Contains(p.Reason, tc.want) || strings.Count(p.Reason, key) != 1 || len(tools) != 2 || tools[1]["result"] != "ran" {
+				t.Fatalf("missing scope: %+v", p)
+			}
+			note := tools[1]["note"].(string)
+			if !strings.HasSuffix(note, tc.want) || tc.name == "mixed" && !strings.Contains(note, "통과 5, 실패 4, 건너뜀 2") {
+				t.Fatalf("unexpected failure total: %s", note)
+			}
+			for _, text := range []string{r.model.chats[0].texts[0], w.of("code_review").text(), w.of("test").text(), w.of("app").text()} {
+				if strings.Count(text, tc.want) != 1 {
+					t.Errorf("expected one breakdown for %q in %s", key, text)
+				}
+			}
+		})
+	}
+}
+
+func TestPytestFailurePhasesRequireMatchingTotals(t *testing.T) {
+	task := work{result: analysis.TaskResult{Status: domain.TaskFailed, PytestErrors: analysis.PytestErrors{Setup: 1, Teardown: 1}}}
+	for _, d := range []resultdoc.Document{
+		{},
+		{Runner: "pytest", Counts: resultdoc.Counts{Failed: 1}},
+		{Runner: "unittest", Counts: resultdoc.Counts{Failed: 2}},
+	} {
+		if note := pytestFailurePhases(task, d); note != "" {
+			t.Errorf("reported errors without matching totals: %s", note)
+		}
+	}
+}
+
 func TestBasicChecksPreserveMissingFilesAlongsideAssertions(t *testing.T) {
 	const key = "test.javascript-unit"
 	const gap = "개별 시험 결과 없이 실패한 파일 2개"

@@ -212,6 +212,12 @@ type Execution struct {
 // ArtifactFile is an extra file produced by the handler, inside Job.Scratch.
 type ArtifactFile struct{ Path, Role, MediaType string }
 
+// PytestErrors counts JUnit failure records with an explicit pytest phase.
+// These are already included in the test report's failed count.
+type PytestErrors struct {
+	Setup, Teardown int
+}
+
 // TaskResult is the handler's structured outcome for one task. Status is never
 // succeeded if a required execution did not exit (except a process the
 // handler names in StoppedAtLimit), its output was truncated/unparsed, or
@@ -226,6 +232,7 @@ type TaskResult struct {
 	// UncollectedSuites counts failed test files without individual
 	// results for the worker's basic checks. It is not a test case count.
 	UncollectedSuites int
+	PytestErrors      PytestErrors
 
 	// StoppedAtLimit names, by process identity, the processes the
 	// handler's own calls ended at a limit they apply (a model call's time

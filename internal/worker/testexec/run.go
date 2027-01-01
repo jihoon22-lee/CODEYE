@@ -347,6 +347,9 @@ func (h *Handler) run(ctx context.Context, job analysis.Job, p testPlan, runner 
 			linkResultCases(ctx, job, p, name, goModulePath, res.Stdout.Data, results.cases)
 			if artifact, ok := resultArtifact(job, p, scratch, name, res, results); ok {
 				out.Artifacts = append(out.Artifacts, artifact)
+				if job.Revision != nil {
+					out.PytestErrors = results.pytestErrors
+				}
 			} else {
 				out.Status, out.Reason = domain.TaskFailed, analysis.ReasonHandlerError
 				return out

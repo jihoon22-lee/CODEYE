@@ -132,8 +132,43 @@ def test_optional():
 			}
 		}
 		stdout := task.Executions[len(task.Executions)-1].Result.Stdout.Data
-		if setup != 2 || !strings.Contains(string(stdout), "cart setup failed") {
+		if setup != 2 || task.PytestErrors != (analysis.PytestErrors{Setup: 2}) || !strings.Contains(string(stdout), "cart setup failed") {
 			t.Fatalf("missing setup error details: %+v", doc.Cases)
+		}
+	})
+}
+
+func TestPytestTeardownIsPartOfTheFailureTotal(t *testing.T) {
+	python := availableTool(t, "python3")
+	if err := exec.CommandContext(t.Context(), python, "-m", "pytest", "--version").Run(); err != nil {
+		t.Skip("pytest is not installed")
+	}
+	job := packtest.NewFixture(t, "", map[string]string{
+		"pytest.ini": "[pytest]\n",
+		"test_cart.py": `import pytest
+
+@pytest.fixture
+def cart():
+    yield []
+    raise RuntimeError("cleanup failed")
+
+def test_cleanup(cart):
+    assert not cart
+
+def test_message():
+    raise RuntimeError("failed on setup with the same text")
+
+def test_empty():
+    pass
+`,
+	}, domain.Scope{}).Job
+	rev := domain.NewAnalysisRevision(strings.Repeat("a", 64))
+	job.Revision, job.AllowRepositoryCode = &rev, true
+	job.RunID, job.AttemptID = domain.NewID(), domain.NewID()
+	runFrameworkJob(t, Config{Python: python}, job, pythonKey, func(doc resultdoc.Document, task analysis.TaskResult) {
+		if doc.Counts != (resultdoc.Counts{Passed: 1, Failed: 2}) || task.PytestErrors != (analysis.PytestErrors{Teardown: 1}) ||
+			task.Status != domain.TaskFailed || task.Reason != "test_command_failed" {
+			t.Fatalf("unexpected counts: %+v, %+v, %s %s", doc.Counts, task.PytestErrors, task.Status, task.Reason)
 		}
 	})
 }
