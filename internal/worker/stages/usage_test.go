@@ -270,7 +270,7 @@ func TestDocumentedStartAndPromisedResultAreSeparate(t *testing.T) {
 			}
 			got := out.lists[listVerdicts][0]
 			if len(out.talks) != 1 || out.talks[0].Finish == nil || out.talks[0].Finish.Status != "done" || got.Str("verdict") != want ||
-				!strings.Contains(got.Str("reason"), "독립 검토") || out.Status != guide.StatusDone {
+				!strings.HasPrefix(got.Str("reason"), "첫 판단 / 사용 경로 독립 검토 · ") || out.Status != guide.StatusDone {
 				t.Fatalf("%s: got %v (%s)", mode, got, out.Status)
 			}
 		})
@@ -304,6 +304,60 @@ func TestUsageSeparatesTrialObservationFromExpectedBehavior(t *testing.T) {
 		if strings.Contains(text, value) {
 			t.Errorf("assumption supplied to the reviewer %q", value)
 		}
+	}
+}
+
+func TestUsageKeepsBothOpinionsAndNamesItsOwnReview(t *testing.T) {
+	first := guide.Entry{
+		"problem_id": "order", "verdict": guide.VerdictReproduced, "reason": "재고가 늘어났다",
+		"broken_promise": "반품된 수량만 더한다", "user_harm": "주문 가능 수량이 달라진다",
+		"evidence": []any{"C1", "C2"}, "locations": []any{"order.py:11"},
+	}
+	referee := guide.Entry{"verdict": guide.VerdictByCode, "reason": "수량을 두 번 반영한다", "locations": []any{"stock.py:12"}}
+	prior := settleChallenge(first, referee)
+	const original = "첫 판단 · 재고가 늘어났다 / 독립 검토 · 수량을 두 번 반영한다"
+	for _, tc := range []struct {
+		name, verdict, note string
+		check               guide.Entry
+	}{
+		{"supported", guide.VerdictReproduced, "사용 경로 독립 검토 · 반품 화면에서 같은 요청을 보낸다",
+			guide.Entry{"verdict": guide.VerdictByCode, "reason": "반품 화면에서 같은 요청을 보낸다", "locations": []any{"order.py:11", "form.py:3"}}},
+		{"uncertain", guide.VerdictUnconfirmed, "사용 경로 독립 검토 · 호출할 수 있는지 확인하지 못했다",
+			guide.Entry{"verdict": guide.VerdictUnconfirmed, "reason": "호출할 수 있는지 확인하지 못했다", "locations": []any{"form.py:3"}}},
+		{"missing", guide.VerdictUnconfirmed, "사용자가 이 조건에 이를 수 있는지 대조를 마치지 못했다", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := settleUse(prior, tc.check)
+			places := []string{"order.py:11", "stock.py:12"}
+			if tc.check != nil {
+				places = append(places, "form.py:3")
+			}
+			if got.Str("reason") != original+" / "+tc.note || got.Str("verdict") != tc.verdict ||
+				!slices.Equal(got.Strs("locations"), places) || !slices.Equal(got.Strs("evidence"), []string{"C1", "C2"}) {
+				t.Fatalf("review: %+v", got)
+			}
+			for _, field := range []string{"broken_promise", "user_harm"} {
+				want := first.Str(field)
+				if tc.verdict == guide.VerdictUnconfirmed {
+					want = ""
+				}
+				if got.Str(field) != want {
+					t.Fatalf("%s: %s", field, got.Str(field))
+				}
+			}
+			if prior.Str("reason") != original || prior.Str("verdict") != guide.VerdictReproduced || len(prior.Strs("locations")) != 2 {
+				t.Fatal("changed the earlier judgment")
+			}
+		})
+	}
+}
+
+func TestUsageDoesNotEditQuotedLabels(t *testing.T) {
+	const text = "화면에서 ‘첫 판단 · 신청 승인 / 독립 검토 · 취소’라고 표시한다"
+	got := settleUse(guide.Entry{"reason": text, "verdict": guide.VerdictByCode},
+		guide.Entry{"reason": "신청 이력에서 확인", "verdict": guide.VerdictByCode})
+	if got.Str("reason") != text+" / 사용 경로 독립 검토 · 신청 이력에서 확인" {
+		t.Fatal(got)
 	}
 }
 

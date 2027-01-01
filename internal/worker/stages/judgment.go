@@ -153,11 +153,19 @@ func (s submission) collectOpinions(dst map[string]guide.Entry) {
 }
 
 func settleChallenge(first, other guide.Entry) guide.Entry {
-	out := maps.Clone(first)
 	add := "다른 검토를 마치지 못해 이견이 남았다"
 	if other != nil {
 		add = other.Str("reason")
 	}
+	out := reconcileOpinions(first, other)
+	out["reason"] = fmt.Sprintf("첫 판단 · %s / 독립 검토 · %s", short(first.Str("reason"), 1200), short(add, 1200))
+	return out
+}
+
+// The referee and the usage reader apply the same rules to the decision
+// and its evidence. Each caller identifies its own contribution to the text.
+func reconcileOpinions(first, other guide.Entry) guide.Entry {
+	out := maps.Clone(first)
 	positive := func(e guide.Entry) bool {
 		return e.Str("verdict") == guide.VerdictReproduced || e.Str("verdict") == guide.VerdictByCode
 	}
@@ -176,6 +184,5 @@ func settleChallenge(first, other guide.Entry) guide.Entry {
 			unionFields(out, other, "locations", "evidence")
 		}
 	}
-	out["reason"] = fmt.Sprintf("첫 판단 · %s / 독립 검토 · %s", short(first.Str("reason"), 1200), short(add, 1200))
 	return out
 }

@@ -340,6 +340,18 @@ func (a *attempt) useCases(out outcome) (map[string]string, []guide.Entry) {
 	return pending, cases
 }
 
+func settleUse(first, check guide.Entry) guide.Entry {
+	out := reconcileOpinions(first, check)
+	note := "사용자가 이 조건에 이를 수 있는지 대조를 마치지 못했다"
+	if check != nil {
+		note = "사용 경로 독립 검토 · " + short(check.Str("reason"), 1200)
+	}
+	// The previous text can already contain both the original opinion
+	// and the referee's answer. Preserve it without interpreting its words.
+	out["reason"] = short(first.Str("reason"), 1200) + " / " + note
+	return out
+}
+
 func (a *attempt) checkUse(ctx context.Context, st *guide.Stage, runner executor.Runner, out *outcome) {
 	pending, cases := a.useCases(*out)
 	if len(cases) == 0 {
@@ -382,11 +394,7 @@ func (a *attempt) checkUse(ctx context.Context, st *guide.Stage, runner executor
 			if check == nil {
 				missed++
 			}
-			v := settleChallenge(first, check)
-			if check == nil {
-				v["reason"] = short(first.Str("reason"), 1200) + " / 사용자가 이 조건에 이를 수 있는지 대조를 마치지 못했다"
-			}
-			out.lists[listVerdicts][i] = v
+			out.lists[listVerdicts][i] = settleUse(first, check)
 		}
 	}
 	if missed > 0 {
