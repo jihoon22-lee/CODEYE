@@ -16,6 +16,7 @@ type SearchEntry = {
   section: string;
   places: string[];
   heading: string;
+  original?: string;
   locations: string;
   text: string;
 };
@@ -26,10 +27,15 @@ function normalize(value: string) {
   return value.normalize('NFKC').toLowerCase();
 }
 
-function entry(target: ReportSearchTarget, title: string, section: string, locations: string[], details: string[]): SearchEntry {
+function normalizedTitle(value: string) {
+  return normalize(value).trim().replace(/\s+/g, ' ');
+}
+
+function entry(target: ReportSearchTarget, title: string, section: string, locations: string[], details: string[], original?: string): SearchEntry {
   return {
     target, title, section, places: locations,
-    heading: normalize(title), locations: normalize(locations.join('\n')), text: normalize(details.join('\n')),
+    heading: normalizedTitle(title), original: original && normalizedTitle(original),
+    locations: normalize(locations.join('\n')), text: normalize(details.join('\n')),
   };
 }
 
@@ -58,16 +64,27 @@ function searchEntries(report: AnalysisReport, listName?: (finding: Finding) => 
         ...(row?.text ? [f.title, row.text.topic, row.text.impact, row.text.cause, row.text.action, row.text.verify] : []),
         ...(row?.trials.flatMap(q => [q.condition, q.expected, q.actual ?? '', q.control, q.controlActual ?? '']) ?? []),
         ...(row?.dissent.map(o => o.note) ?? []),
-        ...f.claims.map(c => c.assertion), ...f.evidence.map(e => e.excerpt?.text ?? '')] : []));
+        ...f.claims.map(c => c.assertion), ...f.evidence.map(e => e.excerpt?.text ?? '')] : [],
+      includesCode && row?.text ? f.title : undefined));
   }
   return entries;
 }
 
 function matchingEntries(entries: SearchEntry[], terms: string[]) {
+  const query = terms.join(' ');
   return entries.flatMap(e => {
-    const ranks = terms.map(word => e.heading.includes(word) ? 3 : e.locations.includes(word) ? 2 : e.text.includes(word) ? 1 : 0);
-    return ranks.includes(0) ? [] : [{ entry: e, rank: ranks.reduce<number>((a, b) => a + b, 0) }];
-  }).sort((a, b) => b.rank - a.rank).map(r => r.entry);
+    // Enter opens the first result. A complete title wins even when the
+    // editor has given the finding a different heading in the summary.
+    const exact = e.heading === query ? 2 : e.original === query ? 1 : 0;
+    let rank = 0;
+    for (const word of terms) {
+      if (e.heading.includes(word)) rank += 3;
+      else if (e.locations.includes(word)) rank += 2;
+      else if (e.text.includes(word)) rank++;
+      else return [];
+    }
+    return [{ entry: e, exact, rank }];
+  }).sort((a, b) => b.exact - a.exact || b.rank - a.rank).map(r => r.entry);
 }
 
 export function focusReportFinding(container: HTMLElement | null | undefined, id: string) {
