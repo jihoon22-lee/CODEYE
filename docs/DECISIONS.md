@@ -322,6 +322,7 @@
 | [A336](decisions/analyzers.md#분석기) | 타입 검사에서 로컬 자산으로 확인한 경로 별칭을 구분한다 |
 | [A337](decisions/stages.md#분석-단계) | 여러 입력과 처리 순서가 함께 만드는 발생 조건을 대조한다 |
 | [A338](decisions/execution.md#소스와-실행) | pytest의 시험 준비·정리 오류를 실패 합계 안에서 구분한다 |
+| [A339](decisions/stages.md#분석-단계) | 도구를 쓰지 않고 기록도 남기지 않은 독립 검토를 한 번 더 배정한다 |
 
 ## 지운 기능의 결정
 
