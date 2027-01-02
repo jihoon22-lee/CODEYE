@@ -254,6 +254,9 @@ func stagedStages(r Run, byStage map[domain.Stage][]Task, fixed bool) []Stage {
 			continue
 		}
 		s := taskStage(string(key), byStage[key], fixed)
+		if r.Review && key == domain.StageRecheck && s.State == Running {
+			s.State = pendingActivity(byStage[key])
+		}
 		if key == domain.StageSummary && s.FinishedAt != nil {
 			s = withReport(s, report(r))
 		}

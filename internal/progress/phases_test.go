@@ -92,6 +92,31 @@ func TestPhaseCompletionAndPublication(t *testing.T) {
 	}
 }
 
+func TestJudgmentWaitsForExecutionEvidence(t *testing.T) {
+	at := time.Now()
+	first := Task{Stage: domain.StageRecheck, Status: domain.TaskSucceeded, InitialJudgment: true, RecordStatus: "done", StartedAt: &at, FinishedAt: &at}
+	for _, status := range []domain.TaskStatus{domain.TaskQueued, domain.TaskBlocked, domain.TaskRunning} {
+		final := Task{Stage: domain.StageRecheck, Status: status}
+		want := Waiting
+		if status == domain.TaskRunning {
+			want = Running
+		}
+		for _, tasks := range [][]Task{{first, final}, {final, first}} {
+			r := Run{Staged: true, Review: true, Status: domain.RunRunning, Tasks: tasks}
+			v := Compute(r)
+			s := find(t, v, "recheck")
+			if s.State != want || v.Phases[3].State != want || s.RecordStatus != "" || s.FinishedAt != nil ||
+				s.StartedAt == nil || s.Finished != 1 || s.Succeeded != 1 || s.Planned == nil || *s.Planned != 2 {
+				t.Fatalf("final task %s: %+v, %+v", status, s, v.Phases[3])
+			}
+			r.Review = false
+			if find(t, Compute(r), "recheck").State != Running {
+				t.Fatal("changed the earlier task aggregation")
+			}
+		}
+	}
+}
+
 // TC-1972. A final decision wins even if the earlier task has a later
 // UUID. An interrupted decision cannot turn a whole phase into "done".
 func TestJudgmentProgressUsesTheFinalRecord(t *testing.T) {

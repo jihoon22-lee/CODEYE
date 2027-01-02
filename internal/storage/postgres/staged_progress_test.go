@@ -53,6 +53,34 @@ func TestStagedRunProgress(t *testing.T) {
 	}
 }
 
+func TestReviewProgressWhileQAIsRunning(t *testing.T) {
+	e := newNodeEnv(t)
+	e.reviewLimits(1, 1)
+	n := e.reviewNode()
+	e.enqueue("review", stagedRun)
+	o, run := e.startRun(n, n.workers[0])
+	tasks := e.plan(n, o, true, taskDecl{domain.InitialJudgmentTask, "recheck"}, taskDecl{"stage.recheck", "recheck"}, taskDecl{"stage.app", "app"})
+	first := tasks[domain.InitialJudgmentTask]
+	e.move(n, o, first, "running", "")
+	e.move(n, o, first, "succeeded", "")
+	check := func(judgment, app progress.State) {
+		t.Helper()
+		for _, v := range []progress.View{e.runStages(run).View, *e.activity(e.project.ID).Stages} {
+			s := stageOf(t, v, "recheck")
+			if s.State != judgment || s.RecordStatus != "" || s.Finished != 1 || s.Planned == nil || *s.Planned != 2 ||
+				stageOf(t, v, "app").State != app || v.Phases[3].State != judgment || v.Phases[4].State != app {
+				t.Fatalf("expected judgment %s and app %s, got %+v, %+v", judgment, app, s, v.Phases)
+			}
+		}
+	}
+	e.move(n, o, tasks["stage.app"], "running", "")
+	check(progress.Waiting, progress.Running)
+	e.move(n, o, tasks["stage.app"], "succeeded", "")
+	check(progress.Waiting, progress.Succeeded)
+	e.move(n, o, tasks["stage.recheck"], "running", "")
+	check(progress.Running, progress.Succeeded)
+}
+
 // TC-1972: the published assessment overrules a worker observation that
 // did not survive publication. Read both screens through the real query.
 func TestPublishedProgressMatchesAssessment(t *testing.T) {
