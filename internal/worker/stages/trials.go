@@ -58,7 +58,7 @@ func (l *trialLog) Definitions() []stagetools.Definition {
 			"format":           map[string]any{"type": "string", "enum": []string{"fields", "line"}, "description": "Plan only. Default fields: identical ordered name=value fields in all four lines. Use line only when testing the exact text produced by the application."},
 			"problem_id":       text("An assigned problem ID, or a new problem already recorded here."),
 			"expected":         text("Plan only. Exact single output line expected for correct application behaviour under the original condition."),
-			"control":          text("Plan only. The ordinary input on the same path for comparison."),
+			"control":          text("Plan only. Name the ordinary input on the same path, the one factor changed and the important values held fixed. Isolate the alleged cause from other limits or changes in timing."),
 			"control_expected": text("Plan only. Exact output line expected from the ordinary input."),
 			"experiment":       text("Observe only. Command ID of the original condition."),
 			"actual":           text("Observe only. Exact observed line in the experiment output."),

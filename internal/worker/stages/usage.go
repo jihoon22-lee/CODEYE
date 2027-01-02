@@ -10,6 +10,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/domain"
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/executor"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/explore"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
 )
 
@@ -17,11 +18,58 @@ import (
 // reviewer. The original passage must be read independently, including
 // any prerequisites missing from the first reviewer's paraphrase.
 type usageDocument struct {
-	kind, location string
-	requireScope   bool
+	kind, location, opening string
+	requireScope            bool
 }
 
 func (d usageDocument) checkScope() bool { return d.requireScope && d.kind != "setup" }
+
+// A local heading can still describe an earlier release. Point the reader
+// to the opening of the original document without supplying an interpretation
+// from another reader. Code comments do not have a document introduction.
+func usageOpening(location string, source explore.Source, ends map[string]int) string {
+	at, ok := guide.ParsePlace(location)
+	if !ok || at.Start <= 1 || at.End < at.Start || !stagedoc.DocumentPath(at.Path) {
+		return ""
+	}
+	if at.Start == 2 {
+		return at.Path + ":1"
+	}
+	// An example or a table can put the first governing paragraph well
+	// below the title. Bound the read, and reuse the range for this batch.
+	const minimum, maximum = 12, 64
+	end := min(maximum, at.Start-1)
+	if end > minimum && source != nil {
+		if _, cached := ends[at.Path]; !cached {
+			ends[at.Path] = maximum
+			if lines, refused, err := source.Lines(at.Path); err == nil && refused == "" {
+				ends[at.Path] = max(minimum, introBoundary(lines[:min(maximum, len(lines))]))
+			}
+		}
+		end = min(end, ends[at.Path])
+	}
+	return fmt.Sprintf("%s:1-%d", at.Path, end)
+}
+
+// A section heading is a reading hint only. Avoid shortening the
+// introduction on a comment inside a fenced example.
+func introBoundary(lines []string) int {
+	var fence string
+	for i, line := range lines {
+		s := strings.TrimSpace(line)
+		switch {
+		case fence != "":
+			if strings.HasPrefix(s, fence) && strings.Trim(s, fence[:1]) == "" {
+				fence = ""
+			}
+		case strings.HasPrefix(s, "```") || strings.HasPrefix(s, "~~~"):
+			fence = s[:len(s)-len(strings.TrimLeft(s, s[:1]))]
+		case strings.HasPrefix(s, "## ") || strings.HasPrefix(s, "== "):
+			return i
+		}
+	}
+	return len(lines)
+}
 
 // A trial shows what happened. For an error tied to a promise, the
 // original passage must also support the expectation for that input.
@@ -31,8 +79,9 @@ func observedPromise(p guide.Entry, trials []stagedoc.Trial) bool {
 	})
 }
 
-func usageDocuments(before *guide.Result, share guide.Share, trials []stagedoc.Trial) map[string]usageDocument {
+func usageDocuments(before *guide.Result, share guide.Share, trials []stagedoc.Trial, source explore.Source) map[string]usageDocument {
 	var documents, byID map[string]usageDocument
+	ends := map[string]int{}
 	for _, subjects := range share {
 		for _, subject := range subjects {
 			// A claim that cites a promise needs support for its input even
@@ -53,6 +102,7 @@ func usageDocuments(before *guide.Result, share guide.Share, trials []stagedoc.T
 			// claim, for which the contract can also come from its callers.
 			doc := byID[subject.Str("promise_id")]
 			doc.requireScope = requireScope
+			doc.opening = usageOpening(doc.location, source, ends)
 			documents[subject.Str("id")] = doc
 		}
 	}
@@ -83,6 +133,9 @@ func usagePrompt(in promptInput, observations []stagedoc.Trial, documents map[st
 		question := guide.Entry{"id": id, "condition": p.Str("condition"), "locations": p.Strs("locations")}
 		if doc, ok := documents[id]; ok {
 			term := guide.Entry{"kind": doc.kind, "location": doc.location}
+			if doc.opening != "" {
+				term["opening"] = doc.opening
+			}
 			if doc.checkScope() {
 				term["check_scope"] = true
 			}
@@ -209,6 +262,9 @@ func (d *documentReader) documentGap(v guide.Entry, s *usageSource, doc usageDoc
 	at, located := guide.ParsePlace(s.RuleLocation)
 	if !located || at.Path != term.Path || at.Start < term.Start || at.End > term.End {
 		return "use.rule_location은 document.location 범위 안에서 보장한 결과를 인용한 위치여야 한다."
+	}
+	if doc.opening != "" && !d.readLocation(doc.opening) {
+		return "read_file로 document.opening 전체를 읽고 이 절의 적용 버전과 예외를 확인한다. 과거 설명만 근거로 현재 동작을 오류로 확정할 수 없다."
 	}
 	if doc.checkScope() {
 		// The qualifying clause can be in another document or on the

@@ -625,7 +625,7 @@ func (a *attempt) hold(ctx context.Context, st *guide.Stage, f facts, runner exe
 		assigned := a.checklistContext(st, share)
 		var terms map[string]usageDocument
 		if a.role == "usage" {
-			terms = usageDocuments(before, share, observations)
+			terms = usageDocuments(before, share, observations, a.view)
 		}
 		t := talk{terms: terms, targets: targets, observations: observations, role: a.role, citations: a.citations, review: review, number: len(out.talks) + 1, stage: assigned, share: share, book: book, source: a.view, mask: a.mask, commands: commands,
 			packages: st.ID == string(domain.StageBuild), database: st.ID == string(domain.StageApp), evidence: a.evidence, spaces: a.evidence.spaces, model: a.h.cfg.Model,

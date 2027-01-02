@@ -10,6 +10,7 @@ import (
 	"github.com/jihoon22-lee/CODEYE/internal/guide"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/opencode"
 	"github.com/jihoon22-lee/CODEYE/internal/worker/stages/stagedoc"
+	"github.com/jihoon22-lee/CODEYE/internal/worker/stagetools"
 )
 
 func TestObservedPromiseUsesOriginalRuleAfterCodeReview(t *testing.T) {
@@ -43,7 +44,7 @@ func checkPromiseScope(t *testing.T, observed bool) {
 					}
 				}
 				c.use("read_file", object{"path": "app/main.py", "start_line": 1, "end_line": 4})
-				c.use("read_file", object{"path": "README.md", "start_line": 1, "end_line": 3})
+				c.use("read_file", object{"path": "README.md", "start_line": 2, "end_line": 3})
 				decision := object{
 					"problem_id": "case-0", "verdict": guide.VerdictByCode, "reason": "정기 구독에 적용할 약속을 확인했다",
 					"occurs": "usual", "broken_promise": rule, "user_harm": "알림 누락",
@@ -62,6 +63,14 @@ func checkPromiseScope(t *testing.T, observed bool) {
 				}
 				evidence["rule_location"] = "README.md:2"
 				if mode == "supported" || mode == "related" {
+					if !strings.Contains(text, `"opening":"README.md:1"`) {
+						t.Error("missing document opening")
+					}
+					c.use("read_file", object{"path": "terms.md", "start_line": 1, "end_line": 1})
+					if hint, blocked := c.try("record", proof); !blocked || !strings.Contains(hint, "document.opening") {
+						t.Errorf("another file cannot supply the introduction: %s", hint)
+					}
+					c.use("read_file", object{"path": "README.md", "start_line": 1, "end_line": 1})
 					for _, bad := range []struct {
 						fields object
 						hint   string
@@ -215,13 +224,70 @@ func TestUsageDocumentsKeepSetupAndPlainCodeDistinct(t *testing.T) {
 		{"id": "gap", "result_item": "doc_gap", "promise_id": "operation"},
 		{"id": "plain", "result_item": "error"},
 	}}
-	got := usageDocuments(before, scope, nil)
+	got := usageDocuments(before, scope, nil, nil)
 	if len(got) != 3 || !got["claim"].checkScope() || got["claim"].location != "README.md:5" || got["gap"].checkScope() || got["gap"].location != "README.md:5" ||
 		got["setup"].kind != "setup" || got["setup"].checkScope() || got["setup"].location != "README.md:8" {
 		t.Fatalf("unexpected document checks: %v", got)
 	}
 	if _, has := got["plain"]; has {
 		t.Error("unlinked error received a document requirement")
+	}
+}
+
+func TestUsageOpeningStaysWithinTheOriginalDocument(t *testing.T) {
+	for location, want := range map[string]string{
+		"": "", "README.md:1": "", "guide.md:0": "", "entry.py:50": "",
+		"docs/guide.md:2-8": "docs/guide.md:1", "terms.rst:6": "terms.rst:1-5",
+		"notes.ADOC:143-155": "notes.ADOC:1-64",
+	} {
+		if got := usageOpening(location, nil, nil); got != want {
+			t.Errorf("opening for %q = %q, want %q", location, got, want)
+		}
+	}
+}
+
+func TestUsageOpeningIncludesLimitsAfterFencedExamples(t *testing.T) {
+	for _, fence := range []string{"````", "~~~"} {
+		r := newRig(t, testBase(), Limits{}, nil)
+		files := maps.Clone(testProject)
+		files["guide.md"] = "# 주문\n" + fence + "sh\n" + strings.Repeat("## sample\n", 14) +
+			fence + "\n요금은 현행 요금표를 따른다.\n## 이전 표\n" + strings.Repeat("설명\n", 90)
+		r.project(files)
+		r.peer()
+		a := initialCases(r)
+		a.prepare()
+		cache := map[string]int{}
+		for _, tc := range []struct{ at, want string }{
+			{"guide.md:14", "guide.md:1-13"},
+			{"guide.md:80-81", "guide.md:1-18"},
+			{"guide.md:17", "guide.md:1-16"},
+		} {
+			if got := usageOpening(tc.at, a.view, cache); got != tc.want {
+				t.Errorf("%s with %s = %q, want %q", tc.at, fence, got, tc.want)
+			}
+		}
+	}
+}
+
+func TestUsageNeedsEveryLineOfTheOpeningInThisConversation(t *testing.T) {
+	const path = "docs/order.md"
+	doc := usageDocument{kind: "feature", location: path + ":84", opening: path + ":1-12"}
+	claim := guide.Entry{"broken_promise": "배송비를 면제한다"}
+	source := &usageSource{RuleLocation: doc.location}
+	d := newDocumentReader("usage", nil)
+	d.seen.lines[path] = []stagetools.LineRange{
+		{Path: path, Start: 5, End: 84},
+		{Path: path, Start: 1, End: 3},
+	}
+	if got := d.documentGap(claim, source, doc); !strings.Contains(got, "document.opening") {
+		t.Fatalf("accepted a gap in the introduction: %q", got)
+	}
+	d.seen.lines[path] = append(d.seen.lines[path], stagetools.LineRange{Path: path, Start: 4, End: 4})
+	if got := d.documentGap(claim, source, doc); got != "" {
+		t.Fatalf("adjacent reads left a gap: %s", got)
+	}
+	if got := newDocumentReader("usage", nil).documentGap(claim, source, doc); got == "" {
+		t.Fatal("borrowed another reader's introduction")
 	}
 }
 
