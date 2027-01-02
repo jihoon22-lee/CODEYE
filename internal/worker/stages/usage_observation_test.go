@@ -224,7 +224,7 @@ func TestUsageDocumentsKeepSetupAndPlainCodeDistinct(t *testing.T) {
 		{"id": "gap", "result_item": "doc_gap", "promise_id": "operation"},
 		{"id": "plain", "result_item": "error"},
 	}}
-	got := usageDocuments(before, scope, nil)
+	got := usageDocuments(before, scope, nil, nil)
 	if len(got) != 3 || !got["claim"].checkScope() || got["claim"].location != "README.md:5" || got["gap"].checkScope() || got["gap"].location != "README.md:5" ||
 		got["setup"].kind != "setup" || got["setup"].checkScope() || got["setup"].location != "README.md:8" {
 		t.Fatalf("unexpected document checks: %v", got)
@@ -238,17 +238,40 @@ func TestUsageOpeningStaysWithinTheOriginalDocument(t *testing.T) {
 	for location, want := range map[string]string{
 		"": "", "README.md:1": "", "guide.md:0": "", "entry.py:50": "",
 		"docs/guide.md:2-8": "docs/guide.md:1", "terms.rst:6": "terms.rst:1-5",
-		"notes.ADOC:143-155": "notes.ADOC:1-12",
+		"notes.ADOC:143-155": "notes.ADOC:1-64",
 	} {
-		if got := (usageDocument{location: location}).opening(); got != want {
+		if got := usageOpening(location, nil, nil); got != want {
 			t.Errorf("opening for %q = %q, want %q", location, got, want)
+		}
+	}
+}
+
+func TestUsageOpeningIncludesLimitsAfterFencedExamples(t *testing.T) {
+	for _, fence := range []string{"````", "~~~"} {
+		r := newRig(t, testBase(), Limits{}, nil)
+		files := maps.Clone(testProject)
+		files["guide.md"] = "# 주문\n" + fence + "sh\n" + strings.Repeat("## sample\n", 14) +
+			fence + "\n요금은 현행 요금표를 따른다.\n## 이전 표\n" + strings.Repeat("설명\n", 90)
+		r.project(files)
+		r.peer()
+		a := initialCases(r)
+		a.prepare()
+		cache := map[string]int{}
+		for _, tc := range []struct{ at, want string }{
+			{"guide.md:14", "guide.md:1-13"},
+			{"guide.md:80-81", "guide.md:1-18"},
+			{"guide.md:17", "guide.md:1-16"},
+		} {
+			if got := usageOpening(tc.at, a.view, cache); got != tc.want {
+				t.Errorf("%s with %s = %q, want %q", tc.at, fence, got, tc.want)
+			}
 		}
 	}
 }
 
 func TestUsageNeedsEveryLineOfTheOpeningInThisConversation(t *testing.T) {
 	const path = "docs/order.md"
-	doc := usageDocument{kind: "feature", location: path + ":84"}
+	doc := usageDocument{kind: "feature", location: path + ":84", opening: path + ":1-12"}
 	claim := guide.Entry{"broken_promise": "배송비를 면제한다"}
 	source := &usageSource{RuleLocation: doc.location}
 	d := newDocumentReader("usage", nil)
