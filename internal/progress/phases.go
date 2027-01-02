@@ -41,15 +41,7 @@ func phases(r Run, byStage map[domain.Stage][]Task, fixed bool, stages []Stage) 
 		case group.Key == domain.PhaseReport && state.FinishedAt != nil:
 			state = withReport(state, report(r))
 		case state.State == Running:
-			// A verdict may wait for QA after discovery has ended. A
-			// partially finished group need not have an active task.
-			state.State = Waiting
-			for _, t := range tasks {
-				if !t.Status.Terminal() && t.Status != domain.TaskBlocked && t.Status != domain.TaskQueued {
-					state.State = Running
-					break
-				}
-			}
+			state.State = pendingActivity(tasks)
 		}
 		p := Phase{Key: group.Key, Stages: group.Stages, State: state.State, Planned: state.Planned, Finished: state.Finished, Succeeded: state.Succeeded}
 		if result := domain.PhaseResult(results); result != "" {
@@ -58,4 +50,15 @@ func phases(r Run, byStage map[domain.Stage][]Task, fixed bool, stages []Stage) 
 		out = append(out, p)
 	}
 	return out
+}
+
+// A partially finished group need not have an active task. The initial
+// decision can be complete while the final decision awaits QA evidence.
+func pendingActivity(tasks []Task) State {
+	for _, t := range tasks {
+		if !t.Status.Terminal() && t.Status != domain.TaskBlocked && t.Status != domain.TaskQueued {
+			return Running
+		}
+	}
+	return Waiting
 }

@@ -557,6 +557,8 @@ task key와 단계의 대응. `review.*`는 이전 방식의 분석이 남긴 ta
 
 ### task 단계의 상태
 
+역할별 분석의 `recheck`는 초기 판정과 최종 판정 사이에 실행 QA를 기다린다. 이때는 첫 판정이 끝났어도 남은 판정 작업이 모두 `queued` 또는 `blocked`이면 `waiting`이다. 다른 기록의 일반 집계 규칙은 아래와 같다([A342](decisions/stages.md#분석-단계)).
+
 | 상태 | 조건 |
 |---|---|
 | `plan_pending` | 계획이 확정되지 않았고 그 단계의 task가 없다. `running`에 도달하기 전에 끝난 실행도 여기다. |

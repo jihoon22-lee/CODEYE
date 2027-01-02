@@ -586,6 +586,7 @@
   - 시각은 서버가 task 전이를 수용한 DB 시각이다.
   - `record_status`는 끝난 단계의 기록이 말한 결과 `done`, `partial`, `not_done`, `not_applicable`이다. 작업의 상태인 `state`와 따로다. 앱을 띄우지 못한 단계는 `state`가 `succeeded`이고 `record_status`가 `not_done`이다. 단계별 분석이 아니거나 끝나지 않은 단계와 기록을 남기지 못한 단계에서는 null이다. 교차 검토의 `recheck`는 최종 판정을 사용한다. 초기 판정만 남으면 초기 `done`을 `partial`로 표시한다. 게시 뒤에는 보고서가 채택한 세부 결과를 사용한다. 이 값이 없는 이전 게시나 게시 전에는 노드가 보낸 기록 상태만 읽고 상태가 없으면 null이다.
   - `conversation`은 대화를 여럿 여는 단계가 지금 하는 대화의 `{number, total}`이다. 대화가 하나인 단계와 진행 중이 아닌 단계에서는 null이다.
+  - 역할별 분석에서 `recheck`는 초기 판정과 최종 판정을 집계한다. 초기 판정만 끝나고 최종 판정이 배정을 기다리면 `state=waiting`, `finished=1`, `planned=2`다. 초기 판정의 시작 시각이 남아 있어도 진행 중으로 표시하지 않는다.
 - `key`와 `state`는 열린 문자열로 다룬다. 모르는 값을 성공으로 읽지 않는다.
 - 노드 이벤트 `task_created`의 선택 필드 `stage`가 알 수 없는 값이면 422다.
 
